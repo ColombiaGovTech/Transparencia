@@ -1,0 +1,62 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "usuario_organizacion",
+  "filas": [
+    {
+      "id": "5ab41e39-fc5b-53d1-bf2f-e5d8ec017595",
+      "usuario_id": "68e45615-0412-5f7c-b9fa-0e88e6c0e4e0",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "rol": "admin",
+      "nombre_visible": "Admin Alcaldía (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "6a76b4de-ace4-58db-85e0-5cbc5ad9b495",
+      "usuario_id": "e0381089-5cca-5a3b-9a1f-aece60b587f6",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "rol": "entidad",
+      "nombre_visible": "Analista Alcaldía (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "61c31784-8a01-50b1-951c-72b63bd041b5",
+      "usuario_id": "b50b8d70-8574-5439-8ac8-191b34215405",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "rol": "entidad",
+      "nombre_visible": "Analista Fundación (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "a82f07ef-4c1e-5aad-9b74-3adca54518f9",
+      "usuario_id": "f48cb050-c165-58d8-b2a1-b86f69fffc3b",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "rol": "entregador",
+      "nombre_visible": "Entregador Uno (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "c76037f3-e666-5be7-b109-7eede5b84e5a",
+      "usuario_id": "9779a7af-efa4-54cd-bfcc-594ab8a1234c",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "rol": "comerciante",
+      "nombre_visible": "Juan Comerciante (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

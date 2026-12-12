@@ -1,0 +1,16 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "entregador",
+  "filas": [
+    {
+      "id": "45064b0a-66e4-5a88-8e57-60b5dad25ab4",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "usuario_id": "f48cb050-c165-58d8-b2a1-b86f69fffc3b",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

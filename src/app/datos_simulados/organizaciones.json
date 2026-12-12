@@ -1,0 +1,25 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "organizacion",
+  "filas": [
+    {
+      "id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "nombre": "Alcaldía Ficticia de Cali (FICTICIO)",
+      "tipo": "alcaldia",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "nombre": "Fundación Esperanza Ficticia (FICTICIO)",
+      "tipo": "fundacion",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}
