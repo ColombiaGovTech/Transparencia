@@ -56,8 +56,8 @@ jobs:
         run: |
           mkdir -p ./source
           tar -xzf ./artifact/api-source.tar.gz -C ./source
-          test -f ./source/package.json
-          test -f ./source/package-lock.json
+          test -f ./source/requirements.txt
+          test -f ./source/app/main.py
 
       - name: Resolve target configuration
         id: target
@@ -67,7 +67,7 @@ jobs:
             DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
           else
             PORT=5001
-            DOMAIN="${NGINX_SERVER_NAME:-staging.transparencia-1ih.pages.dev}"
+            DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
           fi
           echo "port=$PORT" >> "$GITHUB_OUTPUT"
           echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
@@ -172,32 +172,29 @@ jobs:
           rsync -az --delete \
             --exclude node_modules \
             --exclude .next \
+            --exclude venv \
+            --exclude .venv \
+            --exclude __pycache__ \
             ./source/ "${VPS_USER}@${VPS_HOST}:${ROOT}/src/"
 
           rsync -az \
             ./appsettings.json "${VPS_USER}@${VPS_HOST}:${ROOT}/appsettings.json"
 
-      - name: Build on VPS (aarch64) and prepare runtime
+      - name: Install venv and dependencies on VPS
         run: |
           ssh "${VPS_USER}@${VPS_HOST}" "TARGET_ENV='${TARGET_ENV}' bash -s" <<'REMOTE'
           set -euo pipefail
           ROOT="/opt/transparencia-api-${TARGET_ENV}"
+          VENV="${ROOT}/venv"
 
           cd "${ROOT}/src"
-          export NEXT_TELEMETRY_DISABLED=1
-          npm ci --no-audit --no-fund
-          npm run build
+          python3 -m venv "${VENV}"
+          "${VENV}/bin/pip" install --upgrade pip
+          "${VENV}/bin/pip" install -r requirements.txt
+          "${VENV}/bin/python" -c "from app.main import app; print('FastAPI OK:', app.title)"
 
           rm -rf "${ROOT}/server"
-          cp -a .next/standalone "${ROOT}/server"
-          mkdir -p "${ROOT}/server/.next"
-          cp -a .next/static "${ROOT}/server/.next/"
-          if [ -d public ]; then
-            cp -a public "${ROOT}/server/"
-          fi
-
-          test -f "${ROOT}/server/server.js"
-          echo "Build listo en ${ROOT}/server"
+          echo "Venv listo en ${VENV}"
           REMOTE
 
       - name: Install systemd and nginx, restart service
@@ -218,7 +215,7 @@ jobs:
             echo "- Servidor: \`${VPS_HOST}\`"
             echo "- Usuario: \`${VPS_USER}\`"
             echo "- Código fuente: \`/opt/transparencia-api-${TARGET_ENV}/src\`"
-            echo "- Runtime: \`/opt/transparencia-api-${TARGET_ENV}/server\`"
+            echo "- Runtime: \`/opt/transparencia-api-${TARGET_ENV}/venv\`"
             echo "- Config: \`/opt/transparencia-api-${TARGET_ENV}/appsettings.json\`"
             echo "- Servicio: \`transparencia-api-${TARGET_ENV}\`"
             echo "- Puerto local: \`${{ steps.target.outputs.port }}\`"

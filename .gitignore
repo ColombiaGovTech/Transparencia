@@ -10,6 +10,12 @@ next-env.d.ts
 # Configuración real de la API (se genera en el deploy)
 src/appsettings.json
 
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
 # Logs
 *.log
 npm-debug.log*

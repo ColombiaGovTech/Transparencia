@@ -31,16 +31,10 @@ for env in staging production; do
   install -d -m 750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "/opt/transparencia-api-${env}"
 done
 
-echo "==> Node.js"
-if ! command -v node >/dev/null 2>&1; then
-  if ! (curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
-        DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs); then
-    echo "NodeSource no disponible; usando nodejs de Ubuntu" >&2
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
-  fi
-fi
-node --version
+echo "==> Python"
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y python3 python3-venv python3-pip
+python3 --version
 
 echo "==> nginx"
 if ! command -v nginx >/dev/null 2>&1; then

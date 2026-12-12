@@ -44,12 +44,18 @@ if ! [[ "$LISTEN_PORT" =~ ^[0-9]+$ ]] || [ "$LISTEN_PORT" -lt 1 ] || [ "$LISTEN_
 fi
 
 APP_ROOT="/opt/transparencia-api-${ENV}"
-APP_DIR="${APP_ROOT}/server"
+APP_DIR="${APP_ROOT}/src"
+VENV="${APP_ROOT}/venv"
 APPSETTINGS="${APP_ROOT}/appsettings.json"
 SERVICE="transparencia-api-${ENV}"
 
-if [ ! -f "${APP_DIR}/server.js" ]; then
-  echo "No existe ${APP_DIR}/server.js. Despliega el código antes de instalar el servicio." >&2
+if [ ! -f "${APP_DIR}/app/main.py" ]; then
+  echo "No existe ${APP_DIR}/app/main.py. Despliega el código antes de instalar el servicio." >&2
+  exit 1
+fi
+
+if [ ! -x "${VENV}/bin/uvicorn" ]; then
+  echo "No existe ${VENV}/bin/uvicorn. Instala el venv con pip install -r requirements.txt." >&2
   exit 1
 fi
 
@@ -71,11 +77,10 @@ Type=simple
 User=${DEPLOY_USER}
 Group=${DEPLOY_USER}
 WorkingDirectory=${APP_DIR}
-Environment=NODE_ENV=production
+Environment=PYTHONUNBUFFERED=1
 Environment=PORT=${PORT}
-Environment=HOSTNAME=127.0.0.1
 Environment=APPSETTINGS_PATH=${APPSETTINGS}
-ExecStart=/usr/bin/node ${APP_DIR}/server.js
+ExecStart=${VENV}/bin/uvicorn app.main:app --host 127.0.0.1 --port ${PORT}
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
@@ -87,14 +92,27 @@ ProtectHome=true
 WantedBy=multi-user.target
 EOF
 
-cat > "/etc/nginx/sites-available/${SERVICE}.conf" <<EOF
+NGINX_CONF="/etc/nginx/sites-available/transparencia-api.conf"
+
+cat > "$NGINX_CONF" <<EOF
+# Enruta según el Origin de la UI:
+#   staging  -> 127.0.0.1:5001
+#   resto    -> 127.0.0.1:3001 (production)
+map \$http_origin \$transparencia_api_upstream {
+    default                                       http://127.0.0.1:3001;
+    "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
+    "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
+    "https://staging.transparencia-1ih.pages.dev" http://127.0.0.1:5001;
+    "http://localhost:5173"                       http://127.0.0.1:3001;
+}
+
 server {
     listen ${LISTEN_PORT};
     listen [::]:${LISTEN_PORT};
     server_name ${SERVER_NAMES};
 
     location / {
-        proxy_pass http://127.0.0.1:${PORT};
+        proxy_pass \$transparencia_api_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
@@ -107,7 +125,14 @@ server {
 }
 EOF
 
-ln -sf "/etc/nginx/sites-available/${SERVICE}.conf" "/etc/nginx/sites-enabled/${SERVICE}.conf"
+ln -sf "$NGINX_CONF" "/etc/nginx/sites-enabled/transparencia-api.conf"
+
+# Eliminar las configuraciones antiguas por ambiente para no duplicar
+# server blocks escuchando en el mismo puerto.
+rm -f /etc/nginx/sites-enabled/transparencia-api-staging.conf \
+      /etc/nginx/sites-enabled/transparencia-api-production.conf \
+      /etc/nginx/sites-available/transparencia-api-staging.conf \
+      /etc/nginx/sites-available/transparencia-api-production.conf
 
 # Validar nginx antes de tocar los servicios.
 nginx -t
