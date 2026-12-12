@@ -42,6 +42,12 @@ Edita siempre `AGENTS.md`; no dupliques reglas en `CLAUDE.md`.
 - **Claude Code — carpeta canónica (`.claude/skills/<nombre-skill>/SKILL.md`):** fuente única de verdad donde viven las *skills* del proyecto.
 - **Antigravity, Gemini CLI y otros agentes (`.agents/skills`):** enlace simbólico relativo en Git (`../.claude/skills`) que apunta a la carpeta canónica.
 
+#### Skills disponibles y flujo SDD
+
+1. **`spec-generator`** — Define el *qué y por qué* (sin código), pide aprobación y publica la spec como **GitHub Issue** (`1 spec = 1 issue`).
+2. **`adr-generator`** *(cuando aplica decisión arquitectónica)* — Registra el ADR en `docs/adr/` con aprobación previa y actualiza `docs/adr/README.md`.
+3. **`issue-planner`** — A partir de un issue aprobado, genera el **Plan técnico + Tareas (`T1`, `T2`, ...)**, pide aprobación y lo publica como **comentario en el mismo Issue** antes de programar.
+
 #### Mantenimiento
 
 Edita y agrega nuevas *skills* únicamente dentro de `.claude/skills/`. Gracias al enlace simbólico, Antigravity, Gemini CLI y demás agentes compatibles con `.agents/skills` verán los cambios automáticamente.
