@@ -1,0 +1,20 @@
+# Dependencias
+node_modules/
+
+# Build output
+frontend/dist/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Entornos locales
+.env
+.env.local
+.env.*.local
+
+# Sistema operativo / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

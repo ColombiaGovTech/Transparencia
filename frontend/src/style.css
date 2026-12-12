@@ -1,0 +1,84 @@
+:root {
+  color-scheme: light dark;
+  --bg: #0b1020;
+  --surface: #141b33;
+  --text: #f5f7ff;
+  --muted: #a9b4d0;
+  --accent: #ffd84d;
+  --accent-strong: #f4c025;
+  --blue: #2f6bff;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 20% 20%, #1c2a52 0%, var(--bg) 55%);
+  color: var(--text);
+  padding: 2rem;
+}
+
+.hero {
+  width: min(720px, 100%);
+  padding: 3rem 2.5rem;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 35%, transparent);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+
+.eyebrow {
+  margin: 0 0 1rem;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: var(--accent);
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(2.2rem, 6vw, 3.6rem);
+  line-height: 1.05;
+}
+
+h1 span {
+  display: block;
+  background: linear-gradient(90deg, var(--accent), var(--blue));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.subtitle {
+  margin: 1.5rem auto 2rem;
+  max-width: 46ch;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.subtitle strong {
+  color: var(--text);
+}
+
+.badge {
+  display: inline-block;
+  margin: 0;
+  padding: 0.55rem 1.1rem;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--blue) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--blue) 40%, transparent);
+}
+
+.badge span {
+  color: var(--accent);
+  font-weight: 600;
+}
