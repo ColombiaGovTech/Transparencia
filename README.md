@@ -1,6 +1,6 @@
 # Transparencia - Colombia GovTech
 
-Sitio de demostración desplegado en **Cloudflare Pages** y API en **Next.js** desplegada en una VPS con **Nginx + systemd**, con entornos de **staging** y **production**.
+Sitio de demostración desplegado en **Cloudflare Pages** y API en **FastAPI** desplegada en una VPS con **Nginx + systemd**, con entornos de **staging** y **production**.
 
 ## Estructura
 
@@ -12,10 +12,11 @@ frontend/                     # Sitio Vite (demo "Hello World Colombia GovTech")
   vite.config.js
   package.json
   package-lock.json
-src/                          # API Next.js
-  app/api/health/route.ts     # GET /api/health
-  app/api/hello/route.ts      # GET /api/hello
-  lib/config.ts               # Lee appsettings.json con recarga en caliente
+src/                          # API FastAPI
+  app/main.py                 # GET /api/health y /api/hello
+  app/config.py               # Lee appsettings.json con recarga en caliente
+  app/cors.py                 # CORS por Origin
+  requirements.txt            # fastapi, uvicorn
   appsettings.example.json
 deploy/vps/
   bootstrap-vps.sh            # Aprovisionamiento inicial del VPS (root)
@@ -76,6 +77,21 @@ npm run build      # genera frontend/dist/
 npm run preview    # sirve el build
 ```
 
+### API local (FastAPI)
+
+Requiere Python 3.11+. En PowerShell:
+
+```powershell
+cd src
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+$env:APPSETTINGS_PATH="appsettings.example.json"
+uvicorn app.main:app --reload --port 5001
+```
+
+Endpoints locales: `http://127.0.0.1:5001/api/health` y `/api/hello`.
+
 ### Consumo de la API desde la UI
 
 La interfaz consume `VITE_API_BASE_URL` (por defecto `https://api.arkoiot.com`) y muestra:
@@ -98,7 +114,7 @@ Requisitos para que la UI vea los datos:
 3. El puerto 8000 debe estar abierto en el firewall de Hetzner.
 4. Si la UI es HTTPS, la API también debe servirse por HTTPS (Cloudflare lo resuelve al terminar TLS).
 
-## API Next.js en la VPS
+## API FastAPI en la VPS
 
 ### Endpoints
 
@@ -109,28 +125,42 @@ Requisitos para que la UI vea los datos:
 
 ### Cómo se despliega
 
-La VPS es **aarch64**, por lo que la API **se compila en el propio servidor** (arm64) a partir del código fuente; el artefacto de CI (`api-source`) solo viaja como fuente, no como binario.
+La API es Python/FastAPI y corre con un **venv por ambiente**. No hay build de binarios: el CI valida la app y empaqueta el código fuente; el CD crea/actualiza el venv en la VPS con `requirements.txt`.
 
 | Entorno      | Directorio                          | Servicio systemd               | Puerto local |
 | ------------ | ----------------------------------- | ------------------------------ | ------------ |
 | `production` | `/opt/transparencia-api-production` | `transparencia-api-production` | `3001`       |
 | `staging`    | `/opt/transparencia-api-staging`    | `transparencia-api-staging`    | `5001`       |
 
-**Nginx escucha en `:8000` y enruta por `Host` (`server_name`).** Las APIs solo escuchan en `127.0.0.1`; el único puerto público es 8000:
+**Nginx escucha en `:8000` y enruta según el header `Origin` de la UI.** Las APIs solo escuchan en `127.0.0.1`:
 
-| Host (`server_name`) | Upstream | Ambiente |
+| Host (`server_name`) | `Origin` | Upstream |
 | --- | --- | --- |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `127.0.0.1:3001` | production |
-| `staging.transparencia-1ih.pages.dev` | `127.0.0.1:5001` | staging |
+| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://hackathon.arkoiot.com` | `127.0.0.1:3001` (production) |
+| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://transparencia-1ih.pages.dev` | `127.0.0.1:3001` (production) |
+| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://staging.transparencia-1ih.pages.dev` | `127.0.0.1:5001` (staging) |
+| `api.arkoiot.com`, `hackathon.arkoiot.com` | *(sin Origin / otro)* | `127.0.0.1:3001` (production) |
 
-CORS es independiente: lo aplica la API para el origen de la UI (`CORS_ALLOWED_ORIGINS`). Nginx no puede enrutar por CORS.
+El mapeo vive en `/etc/nginx/sites-available/transparencia-api.conf`:
+
+```nginx
+map $http_origin $transparencia_api_upstream {
+    default                                       http://127.0.0.1:3001;
+    "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
+    "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
+    "https://staging.transparencia-1ih.pages.dev" http://127.0.0.1:5001;
+    "http://localhost:5173"                       http://127.0.0.1:3001;
+}
+```
+
+La API sigue aplicando CORS para el origen de la UI (`CORS_ALLOWED_ORIGINS`). El `Origin` lo envía el navegador; clientes sin `Origin` (curl, server-to-server) van a production por defecto.
 
 Cada directorio contiene:
 
 ```
 /opt/transparencia-api-<env>/
-  src/                 # código fuente
-  server/              # salida standalone de Next.js (lo que ejecuta systemd)
+  src/                 # código fuente (FastAPI)
+  venv/                # virtualenv con requirements.txt
   appsettings.json     # configuración del ambiente (0600, dueño hackathon)
 ```
 
@@ -139,7 +169,7 @@ Flujo del CD (`cd-api.yml`):
 1. Descarga el artefacto `api-source` del CI (o del `run_id` indicado).
 2. Genera `appsettings.json` a partir de `src/appsettings.example.json` y las variables del environment seleccionado.
 3. Sube fuente y configuración a `/opt/transparencia-api-<env>/`.
-4. Ejecuta `npm ci && npm run build` en la VPS y prepara `server/`.
+4. En la VPS crea/actualiza `venv/` e instala `requirements.txt`; luego arranca `uvicorn app.main:app` con systemd.
 5. Ejecuta `sudo /usr/local/sbin/transparencia-deploy <env> <server_name>`, que crea/actualiza la unidad systemd y el site de Nginx, valida `nginx -t` y reinicia el servicio.
 6. Verifica `http://127.0.0.1:<puerto>/api/health`.
 
@@ -209,7 +239,7 @@ El CD declara `environment: ${{ inputs.environment }}`, por lo que los valores s
 | `VPS_HOST`             | `116.203.114.120`                        | `116.203.114.120`                |
 | `VPS_USER`             | `hackathon`                              | `hackathon`                      |
 | `CORS_ALLOWED_ORIGINS` | `https://staging.transparencia-1ih.pages.dev` | `https://hackathon.arkoiot.com` |
-| `NGINX_SERVER_NAME`    | `staging.transparencia-1ih.pages.dev`    | `api.arkoiot.com,hackathon.arkoiot.com` |
+| `NGINX_SERVER_NAME`    | `api.arkoiot.com,hackathon.arkoiot.com`  | `api.arkoiot.com,hackathon.arkoiot.com` |
 | `NGINX_LISTEN_PORT`    | `8000`                                   | `8000`                           |
 | `appName`              | `Transparencia API (staging)`            | `Transparencia API`              |
 | `greeting`             | `Hello World Colombia GovTech (staging)` | `Hello World Colombia GovTech`   |

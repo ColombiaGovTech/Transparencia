@@ -4,3 +4,7 @@
 # Workflows y YAML también con LF.
 *.yml text eol=lf
 *.yaml text eol=lf
+
+# Python y requirements con LF.
+*.py text eol=lf
+*.txt text eol=lf
