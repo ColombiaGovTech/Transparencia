@@ -48,7 +48,9 @@ Igual que en DengueAlertas, **no hay ramas Git por entorno**: siempre se trabaja
 | ------------------------- | --------------- | ----------------------------------------- |
 | `CLOUDFLARE_PROJECT_NAME` | `transparencia` | Nombre del proyecto en Cloudflare Pages.  |
 
-### 3. Crear el proyecto en Cloudflare Pages
+### 3. Proyecto en Cloudflare Pages
+
+No es necesario crearlo a mano: el CD verifica si el proyecto existe y, si no, lo crea automáticamente en el primer despliegue con `main` como rama de producción. Si prefieres crearlo antes, puedes ejecutar:
 
 ```bash
 npx wrangler pages project create transparencia --production-branch=main
