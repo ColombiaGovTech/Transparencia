@@ -66,6 +66,7 @@ npm run preview    # sirve el build
 
 ## Notas
 
+- El repositorio usa **SHA-256** como formato de objetos. Los runners de GitHub inicializan git en SHA-1, por lo que el CI define `GIT_DEFAULT_HASH: sha256` para que `actions/checkout` pueda resolver el commit. Si el repo se migra a SHA-1, elimina esa variable.
 - El badge del sitio muestra el ambiente (`local`, `staging` o `production`) detectado por el dominio; `VITE_APP_ENV` permite forzarlo en un build manual.
 - El despliegue manual sin `run_id` toma la última ejecución exitosa de `ci-frontend.yml` en `main`.
 - Los artefactos se retienen 7 días.

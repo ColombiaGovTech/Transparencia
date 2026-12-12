@@ -17,6 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
+      # El repositorio usa SHA-256, pero el runner inicializa git en SHA-1 y
+      # actions/checkout no puede resolver el commit (64 caracteres). Forzamos
+      # SHA-256 para que el checkout funcione.
+      GIT_DEFAULT_HASH: sha256
 
     steps:
       - name: Check out repository
