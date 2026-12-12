@@ -1,0 +1,41 @@
+# Base local de TRAZA: PostgreSQL con PostGIS, solo para desarrollo y pruebas.
+# Datos exclusivamente ficticios. El puerto queda atado a 127.0.0.1.
+#
+# La imagen oficial postgis/postgis publica solo amd64; imresamu/postgis es la
+# construcción multiarquitectura del mismo proyecto (docker-postgis) y sirve en
+# Apple Silicon y en la VPS arm64. Se puede cambiar con TRAZA_POSTGIS_IMAGE
+# (por ejemplo postgis/postgis:17-3.6 en un equipo amd64).
+name: traza
+
+services:
+  db:
+    image: ${TRAZA_POSTGIS_IMAGE:-imresamu/postgis:17-3.6.1-bookworm}
+    container_name: traza-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: traza_admin
+      POSTGRES_PASSWORD: ${TRAZA_ADMIN_PASSWORD:-traza_admin_local}
+      POSTGRES_DB: traza
+    ports:
+      - "127.0.0.1:${TRAZA_DB_PORT:-54340}:5432"
+    volumes:
+      - traza_pgdata:/var/lib/postgresql/data
+    # Los registros de PostgreSQL no llevan sentencias ni parámetros
+    # (arquitectura/seguridad-y-privacidad.md, control 10).
+    command:
+      - postgres
+      - -c
+      - log_statement=none
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_parameter_max_length_on_error=0
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U traza_admin -d traza"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  traza_pgdata:
+    name: traza_pgdata
