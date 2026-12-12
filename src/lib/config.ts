@@ -6,6 +6,7 @@ export type AppSettings = {
   appName: string;
   greeting: string;
   features?: Record<string, boolean>;
+  cors?: { allowedOrigins?: string[] | string };
   database?: { url?: string };
   [key: string]: unknown;
 };

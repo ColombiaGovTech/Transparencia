@@ -1,0 +1,6 @@
+# Los scripts de shell deben usar LF aunque se editen en Windows.
+*.sh text eol=lf
+
+# Workflows y YAML también con LF.
+*.yml text eol=lf
+*.yaml text eol=lf

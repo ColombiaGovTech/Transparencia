@@ -1,0 +1,230 @@
+name: CD Pipeline - API Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Entorno de despliegue en la VPS (staging / production)"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - staging
+          - production
+      run_id:
+        description: "ID de la ejecución de CI que generó el artefacto (opcional, si se deja vacío toma el último de la rama main)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  deploy-api:
+    name: Deploy API (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+    concurrency:
+      group: cd-api-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      TARGET_ENV: ${{ inputs.environment }}
+      # Prioridad: variable del environment -> secret -> valor por defecto.
+      VPS_HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER || secrets.VPS_USER }}
+      # Dominio/host que Nginx usa como server_name (no es el origen CORS).
+      NGINX_SERVER_NAME: ${{ vars.NGINX_SERVER_NAME || secrets.NGINX_SERVER_NAME }}
+      NGINX_LISTEN_PORT: ${{ vars.NGINX_LISTEN_PORT || '8000' }}
+      # Orígenes de la UI permitidos por CORS. API_DOMAIN se mantiene como alias.
+      CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS || vars.API_DOMAIN || secrets.CORS_ALLOWED_ORIGINS || secrets.API_DOMAIN }}
+
+    steps:
+      - name: Download API source
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          workflow: ci-api.yml
+          run_id: ${{ inputs.run_id }}
+          branch: main
+          name: api-source
+          path: ./artifact
+          search_artifacts: true
+
+      - name: Extract source
+        run: |
+          mkdir -p ./source
+          tar -xzf ./artifact/api-source.tar.gz -C ./source
+          test -f ./source/package.json
+          test -f ./source/package-lock.json
+
+      - name: Resolve target configuration
+        id: target
+        run: |
+          if [ "$TARGET_ENV" = "production" ]; then
+            PORT=3001
+            DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
+          else
+            PORT=5001
+            DOMAIN="${NGINX_SERVER_NAME:-staging.transparencia-1ih.pages.dev}"
+          fi
+          echo "port=$PORT" >> "$GITHUB_OUTPUT"
+          echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
+          echo "listen_port=$NGINX_LISTEN_PORT" >> "$GITHUB_OUTPUT"
+          echo "Ambiente: $TARGET_ENV, puerto upstream: $PORT, server_name: $DOMAIN, Nginx: $NGINX_LISTEN_PORT"
+
+      - name: Build appsettings.json from template, variables and secrets
+        env:
+          SETTINGS_VARS: ${{ toJSON(vars) }}
+          SECRET_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          template=./source/appsettings.example.json
+          test -f "$template"
+
+          printf '%s' "$SETTINGS_VARS" > /tmp/vars.json
+
+          # Secretos con nombre conocido: se usan solo si la variable no existe.
+          jq -n \
+            --arg database_url "${SECRET_DATABASE_URL:-}" \
+            '{
+              database__url: $database_url
+            } | with_entries(select(.value != ""))' > /tmp/secret-vars.json
+
+          cat > /tmp/merge-appsettings.jq <<'JQ'
+          def coerce:
+            if test("^(true|false|null)$") then fromjson
+            elif test("^-?[0-9]+(\\.[0-9]+)?$") then fromjson
+            elif test("^[\\[{]") then (try fromjson catch .)
+            else . end;
+
+          . as $template
+          | ($vars[0] // {} | with_entries(.key |= ascii_downcase)) as $v
+          | ($sec[0] // {} | with_entries(.key |= ascii_downcase)) as $s
+          | .environment = $env
+          | reduce (paths(type != "object" and type != "array")) as $p (
+              .;
+              ($p | join("__") | ascii_downcase) as $name
+              | if $v[$name] != null then setpath($p; ($v[$name] | coerce))
+                elif $s[$name] != null then setpath($p; ($s[$name] | coerce))
+                else . end
+            )
+          | ($v["appsettings_overrides"] // "") as $raw
+          | if ($raw | test("^\\s*\\{")) then
+              reduce (
+                $raw | fromjson | paths(type != "object" and type != "array") as $p
+                | { path: $p, value: (getpath($p)) }
+              ) as $o (.; setpath($o.path; $o.value))
+            else
+              reduce (
+                $raw
+                | split("\n")
+                | map(split(";")[])
+                | map(select(test("^\\s*[^#].*=")))
+                | map(capture("^\\s*(?<k>[^=]+?)\\s*=\\s*(?<v>.*?)\\s*$"))
+                | .[]
+              ) as $o (.;
+                ($o.k | split(".")) as $p
+                | setpath($p; ($o.v | coerce))
+              )
+            end
+          | if $cors != "" then
+              .cors.allowedOrigins = (
+                $cors | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
+              )
+            else . end
+          JQ
+
+          jq --arg env "$TARGET_ENV" \
+            --arg cors "$CORS_ALLOWED_ORIGINS" \
+            --slurpfile vars /tmp/vars.json \
+            --slurpfile sec /tmp/secret-vars.json \
+            -f /tmp/merge-appsettings.jq "$template" > ./appsettings.json
+
+          jq empty ./appsettings.json
+          echo "appsettings.json generado para $TARGET_ENV. Claves:"
+          jq -r 'paths(type != "object" and type != "array") | join(".")' ./appsettings.json
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          if [ -n "${VPS_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::VPS_KNOWN_HOSTS no está definido; usando ssh-keyscan (menos seguro)."
+            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload source and appsettings to VPS
+        run: |
+          ROOT="/opt/transparencia-api-${TARGET_ENV}"
+
+          ssh "${VPS_USER}@${VPS_HOST}" "mkdir -p '${ROOT}/src'"
+
+          rsync -az --delete \
+            --exclude node_modules \
+            --exclude .next \
+            ./source/ "${VPS_USER}@${VPS_HOST}:${ROOT}/src/"
+
+          rsync -az \
+            ./appsettings.json "${VPS_USER}@${VPS_HOST}:${ROOT}/appsettings.json"
+
+      - name: Build on VPS (aarch64) and prepare runtime
+        run: |
+          ssh "${VPS_USER}@${VPS_HOST}" "TARGET_ENV='${TARGET_ENV}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          ROOT="/opt/transparencia-api-${TARGET_ENV}"
+
+          cd "${ROOT}/src"
+          export NEXT_TELEMETRY_DISABLED=1
+          npm ci --no-audit --no-fund
+          npm run build
+
+          rm -rf "${ROOT}/server"
+          cp -a .next/standalone "${ROOT}/server"
+          mkdir -p "${ROOT}/server/.next"
+          cp -a .next/static "${ROOT}/server/.next/"
+          if [ -d public ]; then
+            cp -a public "${ROOT}/server/"
+          fi
+
+          test -f "${ROOT}/server/server.js"
+          echo "Build listo en ${ROOT}/server"
+          REMOTE
+
+      - name: Install systemd and nginx, restart service
+        run: |
+          ssh "${VPS_USER}@${VPS_HOST}" \
+            "sudo /usr/local/sbin/transparencia-deploy '${TARGET_ENV}' '${{ steps.target.outputs.domain }}' '${{ steps.target.outputs.listen_port }}'"
+
+      - name: Health check
+        run: |
+          ssh "${VPS_USER}@${VPS_HOST}" \
+            "for i in \$(seq 1 15); do curl -fsS http://127.0.0.1:${{ steps.target.outputs.port }}/api/health && exit 0; sleep 2; done; journalctl -u transparencia-api-${TARGET_ENV} -n 50 --no-pager; exit 1"
+
+      - name: Deployment summary
+        run: |
+          {
+            echo "### API desplegada: ${TARGET_ENV}"
+            echo
+            echo "- Servidor: \`${VPS_HOST}\`"
+            echo "- Usuario: \`${VPS_USER}\`"
+            echo "- Código fuente: \`/opt/transparencia-api-${TARGET_ENV}/src\`"
+            echo "- Runtime: \`/opt/transparencia-api-${TARGET_ENV}/server\`"
+            echo "- Config: \`/opt/transparencia-api-${TARGET_ENV}/appsettings.json\`"
+            echo "- Servicio: \`transparencia-api-${TARGET_ENV}\`"
+            echo "- Puerto local: \`${{ steps.target.outputs.port }}\`"
+            echo "- Nginx listen: \`${{ steps.target.outputs.listen_port }}\`"
+            echo "- Dominio nginx: \`${{ steps.target.outputs.domain }}\`"
+            if [ "${{ steps.target.outputs.domain }}" != "_" ]; then
+              echo "- URL directa: http://${{ steps.target.outputs.domain }}:${{ steps.target.outputs.listen_port }}/api/hello"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
