@@ -1,0 +1,62 @@
+name: CI Pipeline - API
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "src/**"
+      - ".github/workflows/ci-api.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "src/**"
+      - ".github/workflows/ci-api.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-package:
+    name: Package API
+    runs-on: ubuntu-latest
+    env:
+      # El repositorio usa SHA-256; el runner inicializa git en SHA-1.
+      GIT_DEFAULT_HASH: sha256
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: src/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./src
+        run: npm ci
+
+      - name: Build API
+        working-directory: ./src
+        run: npm run build
+
+      - name: Package source
+        working-directory: ./src
+        run: |
+          tar -czf ../api-source.tar.gz \
+            --exclude=node_modules \
+            --exclude=.next \
+            --exclude=appsettings.json \
+            .
+
+      - name: Upload API source artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-source
+          path: api-source.tar.gz
+          retention-days: 7
+          if-no-files-found: error
