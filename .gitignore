@@ -3,6 +3,12 @@ node_modules/
 
 # Build output
 frontend/dist/
+.next/
+api-build.tar.gz
+next-env.d.ts
+
+# Configuración real de la API (se genera en el deploy)
+src/appsettings.json
 
 # Logs
 *.log
