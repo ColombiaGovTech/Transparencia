@@ -1,0 +1,64 @@
+"""Contrato público del módulo identidad (issue 03).
+
+Es lo único de este módulo que otros módulos pueden importar. Todas las
+funciones reciben la sesión de datos abierta por quien llama, para que el cambio y
+sus eventos viajen en la misma transacción.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from uuid import UUID
+
+from ...nucleo.datos.protocolo import Fila, Sesion
+
+ISSUE = 3
+
+
+def obtener_organizacion(sesion: Sesion, organizacion_id: UUID | str) -> Fila | None:
+    """La organización, o None si no existe o la sesión no puede verla."""
+    return sesion.repo("identidad").obtener("organizacion", organizacion_id)
+
+
+def crear_beneficiario(
+    sesion: Sesion,
+    *,
+    tipo_documento: str,
+    numero_documento: str,
+    contacto: Mapping[str, str],
+    usuario_id: UUID | None = None,
+) -> Fila:
+    """Registra un beneficiario en la organización de la sesión.
+
+    Guarda el seudónimo del documento (`nucleo.seudonimo`) y el contacto cifrado con
+    `campo="contacto_cifrado"`; el documento y el contacto nunca quedan en claro.
+    Publica `BeneficiarioRegistrado` en la misma transacción.
+    """
+    raise NotImplementedError("Lo implementa el issue 3 (identidad).")
+
+
+def buscar_beneficiario_por_documento(
+    sesion: Sesion, tipo_documento: str, numero_documento: str
+) -> Fila | None:
+    """Busca por seudónimo con cada versión de llave configurada (`seudonimos_candidatos`)."""
+    raise NotImplementedError("Lo implementa el issue 3 (identidad).")
+
+
+def rol_en_organizacion(sesion: Sesion, usuario_id: UUID, organizacion_id: UUID) -> str | None:
+    """Rol del usuario en la organización (entidad, entregador, comerciante o admin), si lo tiene."""
+    raise NotImplementedError("Lo implementa el issue 3 (identidad).")
+
+
+def emitir_qr(sesion: Sesion, beneficiario_id: UUID) -> str:
+    """Código QR opaco y aleatorio del beneficiario; invalida el vigente. Regla 2."""
+    raise NotImplementedError("Lo implementa el issue 3 (identidad).")
+
+
+def revocar_qr(sesion: Sesion, beneficiario_id: UUID, motivo: str) -> None:
+    """Invalida el QR vigente sin borrarlo."""
+    raise NotImplementedError("Lo implementa el issue 3 (identidad).")
+
+
+def resolver_qr(sesion: Sesion, codigo: str) -> UUID | None:
+    """Beneficiario al que pertenece un QR vigente, o None si no existe o fue revocado."""
+    raise NotImplementedError("Lo implementa el issue 3 (identidad).")
