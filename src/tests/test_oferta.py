@@ -38,6 +38,8 @@ def test_el_catalogo_trae_las_ofertas_reales_con_fuente_y_fecha(almacen, persona
         assert o["url_fuente"].startswith(("https://", "http://")), o["codigo"]
         assert o["fecha_consulta"], o["codigo"]
         assert not CAMPOS_PERSONALES & set(o), o["codigo"]
+        # Los campos que lee el asistente.
+        assert {"codigo", "nombre", "entidad", "lugar", "foco", "fuente", "fecha"} <= set(o), o["codigo"]
 
 
 def test_por_defecto_solo_salen_las_publicadas(almacen, personas):

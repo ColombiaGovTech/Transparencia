@@ -37,6 +37,10 @@ def _publica(fila: Fila) -> dict[str, Any]:
     oferta = {c: fila.get(c) for c in CAMPOS_PUBLICOS}
     oferta["foco_etiqueta"] = reglas.ETIQUETAS_FOCO.get(fila["foco"], fila["foco"])
     oferta["nivel_etiqueta"] = reglas.ETIQUETAS_NIVEL.get(fila["nivel"], fila["nivel"])
+    # Nombres cortos que usa el asistente: entidad, fuente y fecha (de consulta de la fuente).
+    oferta["entidad"] = fila["oferente"]
+    oferta["fuente"] = fila["url_fuente"]
+    oferta["fecha"] = fila["fecha_consulta"]
     return oferta
 
 
