@@ -11,11 +11,12 @@ from fastapi.testclient import TestClient
 
 from app.main import crear_app
 from app.modulos.entregas import contrato as entregas
-from app.modulos.identidad import contrato as identidad
 from app.modulos.observatorio import _calculo, contrato as observatorio
 from app.nucleo import datos, simulacion
 from app.nucleo.claims import SIN_CLAIMS
 from app.nucleo.datos.protocolo import Prohibido
+
+from .ayuda_qr import qr_real
 
 pytestmark = pytest.mark.usefixtures("llaves_de_ejemplo")
 
@@ -175,10 +176,10 @@ def test_solo_una_entidad_ordena_un_corte(personas):
 
 
 def test_confirmar_una_entrega_sube_la_cifra_en_el_siguiente_corte_y_una_reportada_no(personas, ids):
+    qr = qr_real(personas, ids.b("z1-07"))
     with datos.sesion(personas["entidad_a"]) as s:
         observatorio.publicar_corte(s)
         antes = en_zona(observatorio.cifras_por_zona(s), "CALI-001")["entregas_confirmadas"]
-        qr = identidad.qr_vigente(s, UUID(ids.b("z1-07")))
     with datos.sesion(personas["entregador_a3"]) as s:
         entregas.confirmar_con_qr(s, UUID(ids.entrega("a2", "z1-07")), qr)
     with datos.sesion(SIN_CLAIMS) as s:  # todavía no hay corte nuevo

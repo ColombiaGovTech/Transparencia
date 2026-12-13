@@ -164,7 +164,7 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | Función | La necesita |
 | --- | --- |
 | `identidad.listar_beneficiarios`, `obtener_beneficiario`, `obtener_entregador` | conciliación, puntaje, entregas, observatorio |
-| `identidad.qr_vigente`, `estado_del_qr` | las rutas de QR y el error correcto de `confirmar_con_qr` |
+| `identidad.qr_vigente`, `estado_del_qr` | las rutas de QR de `identidad` (simuladas); `confirmar_con_qr` ya no las usa y solo acepta el QR opaco de `registro.resolver_qr` (#106) |
 | `identidad.tomar_registro`, `anular_toma`, `listar_tomas` | la entidad que ve un registro ciudadano |
 | `registro.negocios_de_zona` | los candidatos de una jornada |
 | `registro.registrar_comerciante` | el registro propio del comerciante, en una transacción |
@@ -212,16 +212,17 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | Entrega anulada o cancelada | `Conflicto` | 409 |
 | Entrega ya confirmada, con otra clave o sin clave | `Conflicto`: "Esta entrega ya fue confirmada." | 409 |
 | Entrega que no va en camino ni reportada | `Conflicto`: "Esta entrega está en estado <Estado> y no se puede escanear." | 409 |
-| QR que no existe o no se reconoce, o de otro beneficiario | `Conflicto`: "Este QR no corresponde a esta entrega." | 409 |
-| QR revocado o reemplazado por uno nuevo | `Prohibido`: "Este QR ya no es válido." | 403 |
+| QR que no existe o no se reconoce, revocado, reemplazado por uno nuevo o de otro beneficiario (incluido un código "QRS-..." de la lógica simulada de `identidad`) | `Conflicto`: "Este QR no corresponde a esta entrega." | 409 |
 | Misma clave de idempotencia que la primera petición | resultado de la primera, sin evento nuevo | 200 |
 | `aceptacion_beneficiario=False` | la entrega pasa a observada y no se confirma | 200 |
 
-Los errores se evalúan en ese orden. `escanear_qr` aplica las mismas validaciones sin confirmar. Cada rechazo posterior a la comprobación de que la entrega es de quien escanea queda en la auditoría como `entrega.escaneo_rechazado`, con el motivo (`ya_confirmada`, `estado_no_escaneable`, `qr_desconocido`, `qr_ajeno` o `qr_revocado`), el estado y la vía; se escribe en una transacción aparte, para que sobreviva a la reversión de la petición, y nunca lleva el código del QR ni datos personales (CL-6, CA-16). Por eso se escribe antes de cualquier escritura de la transacción de la petición.
+Los errores se evalúan en ese orden. `escanear_qr` aplica las mismas validaciones sin confirmar. Cada rechazo posterior a la comprobación de que la entrega es de quien escanea queda en la auditoría como `entrega.escaneo_rechazado`, con el motivo (`ya_confirmada`, `estado_no_escaneable`, `qr_desconocido` o `qr_ajeno`), el estado y la vía; se escribe en una transacción aparte, para que sobreviva a la reversión de la petición, y nunca lleva el código del QR ni datos personales (CL-6, CA-16). Por eso se escribe antes de cualquier escritura de la transacción de la petición.
 
 ### Observación, resolución y entregador desactivado (#19)
 
-La observación deja en el historial quién la pidió y de dónde viene: `origen` es "reporte del beneficiario" (el comerciante, con `motivo` `no_recibi` o `problema` y su `nota`), "confirmación alternativa" (el entregador, con `motivo` `sin_telefono`, `sin_qr` o `qr_ilegible` y su `nota`) o "el beneficiario no aceptó" (el escaneo sin aceptación). La nota queda en el historial y nunca en la auditoría, porque puede traer datos personales.
+La observación deja en el historial quién la pidió y de dónde viene: `origen` es "reporte del beneficiario" (el comerciante, con `motivo` `no_recibi` o `problema` y su `nota`), "el beneficiario no aceptó" (el escaneo sin aceptación). La nota queda en el historial y nunca en la auditoría, porque puede traer datos personales.
+
+`confirmar_sin_qr` (el entregador, con `motivo` `sin_telefono`, `sin_qr` o `qr_ilegible` y su `nota`) no observa la entrega: la deja reportada, con `origen` "confirmación alternativa" en el historial (#107). Desde reportada, el QR opaco de la persona (`confirmar_con_qr` o su aceptación en Mis apoyos) la pasa a confirmada; el reporte solo nunca confirma. La entidad la ve como reportada y puede dejarla observada con `cambiar_estado`.
 
 `resolver_observacion` agrega un evento de resolución (`tipo` "resolucion", con `resolucion` `se_sostiene` o `se_desestima` y el motivo). Si se sostiene, la entrega sigue observada y no cuenta; si se desestima, vuelve al estado que tenía antes de la observación según el historial (en camino, reportada o confirmada, nunca asignada ni programada). Una confirmación alternativa desestimada vuelve a reportada. Si el historial no conoce ese estado (la semilla no trae historial y el de la simulación se pierde al reiniciar), vuelve a reportada y el evento lo dice con `estado_previo_sin_historial`: sin el escaneo que la confirmó no se acredita como confirmada. Una observación se resuelve una sola vez.
 

@@ -184,8 +184,8 @@ class EscaneoEntrada(BaseModel):
 def escanear(id: UUID, entrada: EscaneoEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
     """Valida el QR sin confirmar y devuelve solo negocio, apoyo y entidad (CA-3). El código viaja en el cuerpo, no en la dirección.
 
-    QR de otro beneficiario o desconocido, 409 con "Este QR no corresponde a esta entrega."; revocado, 403 con
-    "Este QR ya no es válido."; entrega ya confirmada, 409; entrega que no va en camino ni reportada, 409.
+    QR de otro beneficiario, desconocido o revocado, 409 con "Este QR no corresponde a esta entrega."; entrega ya
+    confirmada, 409; entrega que no va en camino ni reportada, 409. Solo vale el QR opaco de `registro`.
     """
     with errores_http(), datos.sesion(claims) as s:
         return contrato.escanear_qr(s, id, entrada.codigo_qr)
@@ -205,7 +205,7 @@ def confirmar(
 ) -> dict[str, Any]:
     """Confirma la entrega con el QR del beneficiario presente. Con la misma `Idempotency-Key` repetir no duplica.
 
-    QR de otro beneficiario o desconocido, 409; revocado, 403; entrega ya confirmada, 409. Los textos son
+    QR de otro beneficiario, desconocido o revocado, 409; entrega ya confirmada, 409. Los textos son
     los de `/escaneo`. Si el beneficiario no acepta (`aceptacion_beneficiario` falso) la entrega queda observada.
     SIMULADO (issues 19 y 25).
     """
@@ -227,7 +227,7 @@ def confirmar_sin_qr(
     claims: Claims = Depends(claims_actuales),
     clave: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
-    """Procedimiento alternativo sin QR (sin_telefono, sin_qr o qr_ilegible, con nota breve): la entrega queda observada, nunca confirmada (CA-14)."""
+    """Procedimiento alternativo sin QR (sin_telefono, sin_qr o qr_ilegible, con nota breve): la entrega queda reportada, en revisión, nunca confirmada (CA-14). La persona la confirma después con su QR."""
     with errores_http(), datos.sesion(claims) as s:
         return _entrega(contrato.confirmar_sin_qr(
             s, id, motivo=entrada.motivo, nota=entrada.nota, clave_idempotencia=clave,

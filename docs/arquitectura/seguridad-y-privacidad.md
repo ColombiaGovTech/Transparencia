@@ -36,7 +36,7 @@ La prueba de esta frontera envía a la capa de extracción un archivo con datos 
 |---|---|---|
 | El QR lleva un identificador aleatorio, generado con un generador criptográfico, sin datos personales y revocable; cada beneficiario tiene uno vigente | 2 | Flujos A y C |
 | El escaneo valida que el QR pertenece a esa entrega y la deja confirmada una sola vez; un QR ajeno o revocado se rechaza, y la validación tiene límite de frecuencia | 2 y 3 | Flujo C |
-| Sin QR, la entrega queda en revisión; la confirmación alternativa nunca lleva a "confirmada" | 3 | Flujo C |
+| Sin QR, la entrega queda "reportada", en revisión; la confirmación alternativa nunca lleva a "confirmada", y solo el QR opaco de la persona la confirma después | 3 | Flujo C |
 | El entregador solo ve las entregas que tiene asignadas, y la política de la base lo impone | 5 | Flujo C |
 | El puntaje solo lo ven las entidades autorizadas; nunca el público ni los entregadores. Cada entidad ve el detalle de sus propias evidencias y, de otras entidades, una línea agregada | 5 y 8 | Puntaje |
 | La ubicación del entregador solo existe durante la jornada, con su permiso, y se guarda solo lo necesario para auditar | 5 | Flujo C |

@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 from app.main import crear_app
 from app.nucleo.claims import Claims
 
+from .ayuda_qr import qr_real
 from .test_guion_demo import cabeceras
 
 
@@ -51,10 +52,9 @@ def eventos_de(api: TestClient, admin: Claims, entidad_id: str) -> int:
     return sum(1 for f in filas if f["entidad_id"] == entidad_id and f["accion"] != "entrega.escaneo_rechazado")
 
 
-def qr_de(api: TestClient, entidad: Claims, beneficiario_id: str) -> str:
-    respuesta = api.get(f"/api/identidad/beneficiarios/{beneficiario_id}/qr", headers=cabeceras(entidad))
-    assert respuesta.status_code == 200, respuesta.text
-    return respuesta.json()["codigo"]
+def qr_de(personas: dict[str, Claims], beneficiario_id: str) -> str:
+    """El QR opaco vigente de la persona (el único que confirma una entrega, #106)."""
+    return qr_real(personas, beneficiario_id)
 
 
 def confirmar(api: TestClient, claims: Claims, entrega_id: str, codigo: str, clave: str):
@@ -78,7 +78,7 @@ def test_un_entregador_no_confirma_una_entrega_ajena(api, semilla, personas, ent
     ajena = entregas_asignadas_a(semilla, dos_id)[0]
     assert ajena["entregador_id"] != uno_id
 
-    respuesta = confirmar(api, uno, ajena["id"], qr_de(api, entidad, ajena["beneficiario_id"]), "caso-ajena")
+    respuesta = confirmar(api, uno, ajena["id"], qr_de(personas, ajena["beneficiario_id"]), "caso-ajena")
 
     assert respuesta.status_code in (403, 404), f"{respuesta.status_code}: {respuesta.text[:200]}"
     assert leer_estado(api, entidad, ajena["id"]) == "asignada"
@@ -86,10 +86,10 @@ def test_un_entregador_no_confirma_una_entrega_ajena(api, semilla, personas, ent
 
 
 def test_la_misma_confirmacion_repetida_produce_un_solo_evento(api, semilla, personas, entregadores):
-    entidad, admin = personas["entidad_a"], personas["admin_a"]
+    admin = personas["admin_a"]
     dos_id, dos = entregadores["Dos"]
     entrega = entregas_asignadas_a(semilla, dos_id)[0]
-    codigo = qr_de(api, entidad, entrega["beneficiario_id"])
+    codigo = qr_de(personas, entrega["beneficiario_id"])
     estado(api, dos, entrega["id"], "en_camino")
 
     primera = confirmar(api, dos, entrega["id"], codigo, "caso-red-lenta")

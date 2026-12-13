@@ -39,10 +39,10 @@ _TRANSICIONES: dict[str, set[str]] = {
 }
 _DEL_ENTREGADOR = {"en_camino", "reportada"}
 
-# Textos fijados en el issue 19 (CA-5, CA-6, CA-7 y CL-3). Un QR que el sistema no conoce recibe el
-# mismo texto que uno ajeno, para que el rechazo no revele si el identificador existió.
+# Textos fijados en el issue 19 (CA-5, CA-7 y CL-3). Un QR que el sistema no conoce, uno revocado o
+# reemplazado y uno de otra persona reciben el mismo texto, para que el rechazo no revele si el
+# identificador existió ni de quién fue.
 TEXTO_QR_AJENO = "Este QR no corresponde a esta entrega."
-TEXTO_QR_REVOCADO = "Este QR ya no es válido."
 TEXTO_YA_CONFIRMADA = "Esta entrega ya fue confirmada."
 TEXTO_EN_REVISION = "Esta entrega está en revisión"
 TEXTO_ERROR_GUARDADO_RESPUESTA = "No pudimos guardar su respuesta. Intente de nuevo en unos minutos."
@@ -460,13 +460,18 @@ def _rechazar(sesion: Sesion, entrega: Fila, motivo: str, error: Exception, *, v
 
 
 def _validar_qr(sesion: Sesion, entrega: Fila, codigo_qr: str, *, via: str) -> None:
-    """Escaneo válido: la entrega se puede escanear y el QR es vigente y de su beneficiario.
+    """Escaneo válido: la entrega se puede escanear y el QR opaco real es vigente y de su beneficiario.
 
     Errores, en este orden (cada uno con el texto fijado en el issue): entrega ya confirmada,
     `Conflicto` (CA-7); entrega que no va en camino ni reportada, `Conflicto` (CL-3); QR
-    desconocido o de otro beneficiario, `Conflicto` con el mismo texto y el mismo código HTTP,
-    para que el rechazo no revele si el identificador existió (CA-5); QR revocado o
-    reemplazado, `Prohibido` (CA-6). Cada rechazo queda en la auditoría.
+    desconocido, revocado, reemplazado o de otro beneficiario, `Conflicto` con el mismo texto y el
+    mismo código HTTP, para que el rechazo no revele si el identificador existió (CA-5). Cada
+    rechazo queda en la auditoría.
+
+    Solo vale el QR de `registro` (opaco, 128 bits, revocable; regla 2). El real responde `None` a
+    un código revocado, inexistente o mal formado sin distinguirlos, así que aquí tampoco se
+    distinguen. Ninguna otra forma de código confirma: un código con la forma del QR simulado de
+    `identidad` se trata como uno desconocido.
     """
     estado = entrega["estado"]
     if estado == "confirmada":
@@ -474,17 +479,10 @@ def _validar_qr(sesion: Sesion, entrega: Fila, codigo_qr: str, *, via: str) -> N
     if estado not in _ESCANEABLES:
         _rechazar(sesion, entrega, "estado_no_escaneable", Conflicto(_texto_no_escaneable(estado)), via=via)
     codigo = codigo_qr if isinstance(codigo_qr, str) else ""
-    resuelto_real = registro.resolver_qr(sesion, codigo)
-    if resuelto_real is not None:
-        if str(resuelto_real) != entrega["beneficiario_id"]:
-            _rechazar(sesion, entrega, "qr_ajeno", Conflicto(TEXTO_QR_AJENO), via=via)
-        return
-    estado_qr = identidad.estado_del_qr(sesion, codigo)
-    if estado_qr == "inexistente":
+    beneficiario = registro.resolver_qr(sesion, codigo)
+    if beneficiario is None:
         _rechazar(sesion, entrega, "qr_desconocido", Conflicto(TEXTO_QR_AJENO), via=via)
-    if estado_qr == "revocado":
-        _rechazar(sesion, entrega, "qr_revocado", Prohibido(TEXTO_QR_REVOCADO), via=via)
-    if str(identidad.resolver_qr(sesion, codigo)) != entrega["beneficiario_id"]:
+    if str(beneficiario) != entrega["beneficiario_id"]:
         _rechazar(sesion, entrega, "qr_ajeno", Conflicto(TEXTO_QR_AJENO), via=via)
 
 
@@ -538,9 +536,10 @@ def confirmar_con_qr(
     Se confirma desde 'en_camino' o 'reportada'. Errores, en el orden en que se evalúan:
     entrega inexistente o ajena, `NoEncontrado`; ya anulada o cancelada, `Conflicto`; ya
     confirmada, `Conflicto` ("Esta entrega ya fue confirmada."); que no vaya en camino ni
-    reportada, `Conflicto`; QR desconocido o de otro beneficiario, `Conflicto` ("Este QR no
-    corresponde a esta entrega."); QR revocado o reemplazado, `Prohibido` ("Este QR ya no es
-    válido."). Los rechazos del escaneo quedan en la auditoría aunque la transacción se revierta.
+    reportada, `Conflicto`; QR desconocido, revocado o de otro beneficiario, `Conflicto` ("Este
+    QR no corresponde a esta entrega."). Los rechazos del escaneo quedan en la auditoría aunque
+    la transacción se revierta. Una entrega 'reportada' (con o sin procedimiento alternativo) se
+    confirma con el QR de su beneficiario, igual que una en camino.
 
     Idempotencia: con la misma `clave_idempotencia`, una petición repetida devuelve el
     resultado de la primera y no agrega un evento. Sin clave, o con otra, confirmar una
@@ -589,13 +588,15 @@ def confirmar_sin_qr(
     """Procedimiento alternativo del entregador cuando no hay teléfono o QR (CA-14). Nunca confirma.
 
     `motivo` es uno de `MOTIVOS_ALTERNATIVOS` (sin_telefono, sin_qr, qr_ilegible) y `nota` un
-    texto breve. La entrega se registra como 'reportada' (si venía en camino) y pasa a
-    'observada' con el origen "confirmación alternativa": queda para revisión humana, no
-    figura como confirmada ni como verificada, y la entidad la autoriza o la descarta al
-    resolver la observación (`resolver_observacion`). Solo el entregador de la entrega, y solo
-    desde 'en_camino' o 'reportada'. Repetir con la misma clave devuelve el resultado de la
-    primera. La nota queda en el historial y no en la auditoría, porque puede traer datos
-    personales.
+    texto breve. La entrega queda 'reportada', en revisión, con el origen "confirmación
+    alternativa", el motivo y la nota en el historial: no figura como confirmada ni como
+    verificada, y la entidad la sigue viendo en su lista como reportada. 'reportada' no es un
+    estado final: la persona la confirma después con su QR (`confirmar_con_qr`, o su aceptación
+    en `aceptar_confirmacion_como_beneficiario`), y solo así pasa a 'confirmada'. Desde
+    'en_camino' pasa a 'reportada'; si ya estaba 'reportada' conserva el estado y el reporte se
+    agrega al historial. Solo el entregador de la entrega, y solo desde 'en_camino' o
+    'reportada'. Repetir con la misma clave devuelve el resultado de la primera. La nota queda en
+    el historial y no en la auditoría, porque puede traer datos personales.
     """
     if sesion.claims.rol != ROL_ENTREGADOR:
         raise Prohibido("El procedimiento alternativo lo inicia el entregador.")
@@ -616,19 +617,16 @@ def confirmar_sin_qr(
             via="alternativa",
         )
     detalle = {"origen": ORIGEN_ALTERNATIVO, "motivo": motivo, "nota": texto}
-    with simulacion.como_entidad(sesion) as escritura:  # el entregador no pasa de reportada a observada por política
+    with simulacion.como_entidad(sesion) as escritura:  # misma vía de escritura que la confirmación con QR
         repo = escritura.repo("entregas")
-        actual = entrega
-        if actual["estado"] == "en_camino":
-            repo.actualizar("entrega", entrega["id"], {"estado": "reportada", "entregador_id": entrega["entregador_id"]})
-            _registrar(sesion, escritura, actual, "reportada", **detalle)
-            actual = {**actual, "estado": "reportada"}
-        nueva = repo.actualizar("entrega", entrega["id"], {"estado": "observada", "entregador_id": entrega["entregador_id"]})
+        nueva = entrega
+        if entrega["estado"] == "en_camino":
+            nueva = repo.actualizar("entrega", entrega["id"], {"estado": "reportada", "entregador_id": entrega["entregador_id"]})
         repo.auditar(
             "entrega.confirmacion_alternativa", "entrega", entrega["id"],
             {"origen": ORIGEN_ALTERNATIVO, "motivo": motivo, "de": entrega["estado"], "actor_rol": sesion.claims.rol},
         )
-        _registrar(sesion, escritura, actual, "observada", **detalle)
+        _registrar(sesion, escritura, entrega, "reportada", **detalle)
     _recordar(llave, nueva)
     return nueva
 
