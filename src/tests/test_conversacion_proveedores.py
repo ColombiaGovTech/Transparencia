@@ -183,7 +183,7 @@ def test_whatsapp_verifica_firma_hmac_sha256_y_extrae_mensajes():
     assert msgs[0].texto == "Hola TRAZA"
 
 
-def test_seleccion_de_canal_por_configuracion_mantiene_whatsapp_apagado_en_telegram(monkeypatch: pytest.MonkeyPatch):
+def test_seleccion_canal_mensajeria(monkeypatch: pytest.MonkeyPatch):
     rutas._SESIONES_MENSAJERIA.clear()
     rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
     cliente = TestClient(app)
@@ -216,7 +216,7 @@ def test_seleccion_de_canal_por_configuracion_mantiene_whatsapp_apagado_en_teleg
 
 
 @pytest.mark.parametrize("canal", ["telegram", "whatsapp"])
-def test_ambos_adaptadores_cumplen_el_mismo_contrato_sobre_el_motor(
+def test_contrato_adaptadores_mensajeria(
     canal: str, monkeypatch: pytest.MonkeyPatch
 ):
     """Telegram y WhatsApp implementan AdaptadorMensajeria y producen el mismo flujo en el motor (#97)."""

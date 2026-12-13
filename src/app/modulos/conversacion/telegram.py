@@ -103,12 +103,14 @@ def configuracion_telegram() -> ConfiguracionTelegram:
     bloque = conversacion.get("telegram") if isinstance(conversacion, dict) else None
     if not isinstance(bloque, dict):
         return ConfiguracionTelegram()
-    token = bloque.get("bot_token") if isinstance(bloque.get("bot_token"), str) else ""
-    secret = bloque.get("webhook_secret") if isinstance(bloque.get("webhook_secret"), str) else ""
+    raw_token = bloque.get("bot_token")
+    raw_secret = bloque.get("webhook_secret")
+    token = raw_token.strip() if isinstance(raw_token, str) else ""
+    secret = raw_secret.strip() if isinstance(raw_secret, str) else ""
     polling = bool(bloque.get("polling", False))
     return ConfiguracionTelegram(
-        bot_token=token.strip(),
-        webhook_secret=secret.strip(),
+        bot_token=token,
+        webhook_secret=secret,
         polling=polling,
     )
 
