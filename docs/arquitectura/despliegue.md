@@ -148,8 +148,21 @@ Secrets que la arquitectura necesita, por propósito. El nombre de cada uno se f
 | Destino opcional de `rclone` para la copia fuera de la VPS (`TRAZA_RESPALDO_DESTINO`) | No |
 | Huellas SSH de la VPS (`VPS_KNOWN_HOSTS`, por entorno) | No; el CD falla si falta |
 | Secreto de la aplicación, token de acceso y token de verificación del webhook de WhatsApp Cloud API | Sí, cuando el número esté aprobado y el issue que usa la llave fije su nombre |
-| Llave del recurso de voz a texto (Azure AI Speech, East US 2) | Sí, cuando el issue de transcripción la mapee; sin ella la capacidad queda apagada |
-| Llave de la API de Anthropic, de un espacio de trabajo con inferencia solo en Estados Unidos | Sí, cuando el issue de extracción la mapee; sin ella la capacidad queda apagada |
+| Llave del recurso de voz a texto (Azure AI Speech, East US 2) (`AZURE_SPEECH_KEY`) y su región (`AZURE_SPEECH_REGION`) | Sí; sin la llave la capacidad queda apagada |
+| Llave de la API de Anthropic, de un espacio de trabajo con inferencia solo en Estados Unidos (`ANTHROPIC_API_KEY`) y el modelo (`ANTHROPIC_MODEL`) | Sí; sin la llave la capacidad queda apagada |
+| Token del bot de Telegram (`TELEGRAM_BOT_TOKEN`) y secreto del webhook (`TELEGRAM_WEBHOOK_SECRET`) | Sí; sin el token el canal queda apagado |
+
+### Webhook de Telegram
+
+El workflow manual `telegram-webhook.yml` registra, consulta o elimina el webhook del bot contra la API pública:
+
+```text
+https://api.arkoiot.com/api/conversacion/telegram/webhook
+```
+
+El secreto viaja como `secret_token` de `setWebhook` y la API lo valida en tiempo constante con `X-Telegram-Bot-Api-Secret-Token`. El token del bot nunca se imprime.
+
+Telegram admite **un solo webhook por bot**. Si staging y production comparten el mismo `TELEGRAM_BOT_TOKEN`, solo el entorno registrado en último lugar recibe las actualizaciones; para probar los dos a la vez hacen falta dos bots de `@BotFather` y un token distinto por Environment. En local se usa long polling (`TELEGRAM_POLLING=true`) y no se registra webhook.
 
 Las llaves versionadas conservan las versiones anteriores que hagan falta para leer los datos ya guardados. Rotar una llave exige volver a desplegar, porque el archivo se regenera en cada despliegue.
 

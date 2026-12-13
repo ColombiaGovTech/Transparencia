@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -267,6 +268,83 @@ def obtener_actualizaciones(
     if not isinstance(resultado, list):
         return []
     return [item for item in resultado if isinstance(item, dict)]
+
+
+def url_webhook(url_api: str) -> str:
+    """URL del webhook de Telegram a partir de la URL pública de la API.
+
+    Acepta la raíz (`https://api.arkoiot.com`), una ruta con `/` final o la URL completa.
+    Devuelve cadena vacía si la URL no es HTTPS.
+    """
+    limpio = (url_api or "").strip().rstrip("/")
+    if not limpio.startswith("https://"):
+        return ""
+    sufijo = "/api/conversacion/telegram/webhook"
+    if limpio.endswith(sufijo):
+        return limpio
+    return f"{limpio}{sufijo}"
+
+
+def _validar_secreto_webhook(secreto: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secreto or ""):
+        raise ErrorTelegram(
+            "El secreto del webhook debe tener entre 1 y 256 caracteres: letras, números, guion o guion bajo."
+        )
+
+
+def registrar_webhook(
+    url_api: str = "https://api.arkoiot.com",
+    *,
+    config: ConfiguracionTelegram | None = None,
+    transporte: TransporteHttp = _transporte_urllib,
+) -> dict[str, Any]:
+    """Apunta el bot a la API desplegada con `setWebhook` (ADR 0014).
+
+    `url_api` es la raíz pública de la API. El `secret_token` sale de
+    `conversacion.telegram.webhook_secret`; Telegram lo reenvía en cada actualización y el
+    webhook lo valida en tiempo constante. Nunca se imprime el token del bot.
+    """
+    cfg = config or configuracion_telegram()
+    if not cfg.activo:
+        raise TelegramNoConfigurado("Canal Telegram no configurado: falta el token del bot.")
+    if not _es_valor_real(cfg.webhook_secret):
+        raise TelegramNoConfigurado("Canal Telegram no configurado: falta el secreto del webhook.")
+    _validar_secreto_webhook(cfg.webhook_secret)
+    url = url_webhook(url_api)
+    if not url:
+        raise ErrorTelegram("La URL de la API debe empezar por https://.")
+    resultado = _llamar_api(
+        "setWebhook",
+        {
+            "url": url,
+            "secret_token": cfg.webhook_secret,
+            "allowed_updates": ["message"],
+            "drop_pending_updates": False,
+        },
+        config=cfg,
+        transporte=transporte,
+    )
+    return {"url": url, "registrado": bool(resultado)}
+
+
+def informacion_webhook(
+    *,
+    config: ConfiguracionTelegram | None = None,
+    transporte: TransporteHttp = _transporte_urllib,
+) -> dict[str, Any]:
+    """Resumen de `getWebhookInfo` sin exponer el token del bot."""
+    cfg = config or configuracion_telegram()
+    if not cfg.activo:
+        raise TelegramNoConfigurado("Canal Telegram no configurado: falta el token del bot.")
+    resultado = _llamar_api("getWebhookInfo", {}, config=cfg, transporte=transporte)
+    if not isinstance(resultado, dict):
+        return {}
+    return {
+        "url": resultado.get("url") or "",
+        "pendientes": resultado.get("pending_update_count", 0),
+        "ultimo_error": resultado.get("last_error_message") or "",
+        "ultimo_error_en": resultado.get("last_error_date"),
+    }
 
 
 def eliminar_webhook(

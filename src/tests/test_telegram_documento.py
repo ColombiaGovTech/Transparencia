@@ -45,3 +45,26 @@ def test_telegram_pide_el_documento_y_lo_recibe_en_un_solo_mensaje(monkeypatch: 
     cierre = enviar(11012, "sí")
     assert "registro" in cierre.lower()
     assert "número de solicitud" in cierre.lower()
+    assert "código QR es" in cierre
+
+
+def test_barrio_acepta_el_nombre_sin_parentesis_y_el_alias():
+    from app.modulos.conversacion import interpretar
+    from app.modulos.registro import catalogos
+
+    barrios = [{"codigo": b.codigo, "nombre": b.nombre} for b in catalogos.BARRIOS_POR_CIUDAD["Cali"]]
+    assert interpretar.barrio("San Pedro", barrios) == "cali-san-pedro"
+    assert interpretar.barrio("San Pedro (Centro)", barrios) == "cali-san-pedro"
+    assert interpretar.barrio("Cali, San Pedro", barrios) == "cali-san-pedro"
+    assert interpretar.barrio("Centro", barrios) == "cali-san-pedro"
+    assert interpretar.barrio("San", barrios) is None, "un prefijo ambiguo se vuelve a preguntar"
+
+
+def test_documento_acepta_tipo_y_numero_juntos_y_sin_espacio():
+    from app.modulos.conversacion import interpretar
+    from app.modulos.registro import catalogos
+
+    tipos = [{"codigo": c, "etiqueta": n} for c, n in catalogos.TIPOS_DOCUMENTO]
+    assert interpretar.documento("CC987654321", tipos) == ("CC", "987654321")
+    assert interpretar.documento("cédula 98.765.432", tipos) == ("CC", "98765432")
+    assert interpretar.documento("PPT 123456", tipos) == ("PPT", "123456")

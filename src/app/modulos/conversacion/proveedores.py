@@ -170,7 +170,7 @@ def registrar_proveedores_configurados() -> None:
     cfg_ext = configuracion.extraccion()
     transcriptor = (
         TranscriptorAzureSpeech(llave=cfg_voz.llave, region=cfg_voz.region or "eastus2", proveedor=cfg_voz.proveedor)
-        if cfg_voz.disponible and not cfg_voz.llave.startswith("EJEMPLO-INSEGURO")
+        if cfg_voz.disponible and not cfg_voz.llave.upper().startswith("EJEMPLO-INSEGURO")
         else None
     )
     extractor = (
@@ -180,7 +180,7 @@ def registrar_proveedores_configurados() -> None:
             region=cfg_ext.region or "us",
             proveedor=cfg_ext.proveedor,
         )
-        if cfg_ext.disponible and not cfg_ext.llave.startswith("EJEMPLO-INSEGURO")
+        if cfg_ext.disponible and not cfg_ext.llave.upper().startswith("EJEMPLO-INSEGURO")
         else None
     )
     sintetizador = (

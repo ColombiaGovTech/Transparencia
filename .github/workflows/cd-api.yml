@@ -150,7 +150,9 @@ jobs:
           SECRET_INDICE_CIEGO_LLAVE_V1: ${{ secrets.TRAZA_INDICE_CIEGO_LLAVE_V1 }}
           SECRET_SESION_LLAVE_V1: ${{ secrets.TRAZA_SESION_LLAVE_V1 }}
           SECRET_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SECRET_ANTHROPIC_MODEL: ${{ secrets.ANTHROPIC_MODEL }}
           SECRET_AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          SECRET_AZURE_SPEECH_REGION: ${{ secrets.AZURE_SPEECH_REGION }}
           SECRET_TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           SECRET_TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           SECRET_WHATSAPP_VERIFY_TOKEN: ${{ secrets.WHATSAPP_VERIFY_TOKEN }}
@@ -226,7 +228,9 @@ jobs:
             --arg indice "${SECRET_INDICE_CIEGO_LLAVE_V1}" \
             --arg sesion "${SECRET_SESION_LLAVE_V1}" \
             --arg anthropic "${SECRET_ANTHROPIC_API_KEY:-}" \
+            --arg anthropic_model "${SECRET_ANTHROPIC_MODEL:-}" \
             --arg azure_speech "${SECRET_AZURE_SPEECH_KEY:-}" \
+            --arg azure_region "${SECRET_AZURE_SPEECH_REGION:-}" \
             --arg telegram_token "${SECRET_TELEGRAM_BOT_TOKEN:-}" \
             --arg telegram_secret "${SECRET_TELEGRAM_WEBHOOK_SECRET:-}" \
             --arg whatsapp_verify "${SECRET_WHATSAPP_VERIFY_TOKEN:-}" \
@@ -238,7 +242,9 @@ jobs:
               seguridad__indice_ciego__llaves__1: $indice,
               seguridad__sesion__llaves__1: $sesion,
               conversacion__extraccion__llave: $anthropic,
+              conversacion__extraccion__modelo: $anthropic_model,
               conversacion__voz__llave: $azure_speech,
+              conversacion__voz__region: $azure_region,
               conversacion__telegram__bot_token: $telegram_token,
               conversacion__telegram__webhook_secret: $telegram_secret,
               conversacion__whatsapp__verify_token: $whatsapp_verify,

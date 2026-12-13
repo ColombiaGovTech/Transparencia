@@ -350,6 +350,11 @@ export default function Chat() {
                   <strong>{formatearSolicitud(estado.resultado.numero_solicitud)}</strong>
                 </p>
               )}
+              {estado.resultado?.qr_codigo && (
+                <p className="m-0 mt-1 break-all text-sm">
+                  Su código QR: <code>{estado.resultado.qr_codigo}</code>
+                </p>
+              )}
               {estado.resultado?.qr_emitido && <p className="m-0 mt-1 text-sm">Su código QR quedó creado.</p>}
               <p className="m-0 mt-2 text-sm">
                 <a href="#/registro/seguir">Seguir mi apoyo</a> con este número y su teléfono.
