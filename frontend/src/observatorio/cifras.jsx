@@ -11,7 +11,8 @@ import { cn } from "../comun/ui/cn.js";
 import { Aviso, Cargando, ErrorDeCarga, Procedencia } from "../comun/ui/estado.jsx";
 import { nombreDeCiudad } from "./ciudades.js";
 import {
-  ciudadesDe, EXPLICACION_PROTEGIDO, METRICAS, SIN_ACTUALIZAR, textoDeCifra, tipoDeCifra, titularDe, totalDe, zonasDe,
+  ciudadesDe, EXPLICACION_PROTEGIDO, hayCifrasOcultas, INTERVALO_CORTE_MS, METRICAS, motivoSinMapa, SIN_ACTUALIZAR,
+  textoDeCifra, tipoDeCifra, titularDe, totalDe, zonasDe,
 } from "./cifras-datos.js";
 import versionGeometria from "../zonas/version.json";
 
@@ -24,9 +25,10 @@ function usarGeometria(ciudad, versionDelCorte) {
   const [estado, setEstado] = useState({ geojson: null, error: null });
   useEffect(() => {
     if (!ciudad) return undefined;
-    if (versionDelCorte && versionDelCorte !== versionGeometria.version) {
-      // El corte corresponde a otra versión de la malla: no se unen cifras con zonas que no son (CL-7).
-      setEstado({ geojson: null, error: "La geometría de este corte no coincide con la del sitio. Las cifras siguen en la tabla." });
+    // Cifras y zonas se unen solo con la misma versión de malla; sin versión declarada, no (CL-7).
+    const motivo = motivoSinMapa(versionDelCorte, versionGeometria.version);
+    if (motivo) {
+      setEstado({ geojson: null, error: motivo });
       return undefined;
     }
     const url = GEOMETRIAS[`../zonas/${nombreDeCiudad(ciudad)}.geojson`];
@@ -101,8 +103,24 @@ function TablaDeZonas({ zonas, ciudad, seleccion, alSeleccionar }) {
   );
 }
 
+// Vuelve a pedir el corte cuando vence su intervalo (ADR 0010 §2), solo con la pestaña visible, y
+// al volver a ella. Si falla, la página conserva el corte anterior y lo dice (CL-2).
+function usarRenovacion(recargar) {
+  useEffect(() => {
+    const visible = () => document.visibilityState === "visible";
+    const id = setInterval(() => visible() && recargar(), INTERVALO_CORTE_MS);
+    const alVolver = () => visible() && recargar();
+    document.addEventListener("visibilitychange", alVolver);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", alVolver);
+    };
+  }, [recargar]);
+}
+
 export default function Cifras() {
   const { estado, datos, error, consultadoEn, recargar } = usarConsulta(RUTA, { publico: true });
+  usarRenovacion(recargar);
   const [corte, setCorte] = useState(null); // el último corte válido que la página ya tiene (CL-2)
   useEffect(() => {
     if (datos) setCorte(datos);
@@ -164,6 +182,11 @@ export default function Cifras() {
 
           <h2>Cifras por zona en {ciudadActiva}</h2>
           <TablaDeZonas zonas={zonas} ciudad={ciudadActiva} seleccion={seleccion} alSeleccionar={setSeleccion} />
+          {hayCifrasOcultas([...zonas, total]) && (
+            <p className="mt-2 text-sm text-secundario">
+              "Menos de {corte.k}" cubre de 1 a {corte.k - 1} personas. "Dato protegido": {EXPLICACION_PROTEGIDO.charAt(0).toLowerCase() + EXPLICACION_PROTEGIDO.slice(1)}
+            </p>
+          )}
 
           <h2>Entregas por estado</h2>
           <Suspense fallback={<Cargando mensaje="Cargando la gráfica…" />}>

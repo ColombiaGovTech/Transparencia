@@ -16,6 +16,11 @@ export const METRICAS_DE_ENTREGA = METRICAS.slice(3);
 export const DATO_PROTEGIDO = "Dato protegido";
 export const EXPLICACION_PROTEGIDO = "Se oculta para que no se pueda deducir una cifra de menos de 5 personas.";
 export const SIN_ACTUALIZAR = "No se pudo actualizar. Se muestran las cifras del corte anterior."; // #20 CL-2
+// La página vuelve a pedir el corte cuando vence su intervalo (ADR 0010 §2): el mismo de
+// INTERVALO_SEGUNDOS en observatorio/rutas.py, que es también el max-age de la respuesta.
+export const INTERVALO_CORTE_MS = 60_000;
+export const GEOMETRIA_DISTINTA = "La geometría de este corte no coincide con la del sitio. Las cifras siguen en la tabla.";
+export const GEOMETRIA_SIN_VERSION = "El corte no dice con qué geometría se calculó, así que no se dibuja el mapa. Las cifras siguen en la tabla.";
 
 // Clases de gris con cortes escritos (lineamientos, "Mapas y gráficos"). Ninguna cifra publicada
 // está entre 1 y 4, así que la primera clase con datos empieza en 5.
@@ -68,4 +73,29 @@ export function titularDe(corte, ciudad) {
     return `${formatearNumero(confirmadas)} ${confirmadas === 1 ? "entrega confirmada" : "entregas confirmadas"} por los beneficiarios en ${ciudad}`;
   }
   return `Entregas en ${ciudad}: la cifra de confirmadas está protegida en este corte`;
+}
+
+// CL-7: las cifras solo se unen con las zonas si el corte declara la misma versión de geometría
+// que la del sitio. Si el corte no la declara, tampoco se dibuja (falla cerrado). Devuelve el
+// motivo para no dibujar, o null si se puede.
+export function motivoSinMapa(versionDelCorte, versionDelSitio) {
+  if (!versionDelCorte) return GEOMETRIA_SIN_VERSION;
+  if (versionDelCorte !== versionDelSitio) return GEOMETRIA_DISTINTA;
+  return null;
+}
+
+// Gráfica de entregas (CA-5, CA-17): una cifra protegida no se dibuja como barra ni como cero;
+// su rótulo dice por qué falta. Si ninguna es un número, no hay gráfica que dibujar.
+export function serieDeEntregas(total, cortos) {
+  const metricas = METRICAS_DE_ENTREGA.map((m) => ({ clave: m.clave, valor: total?.[m.clave] }));
+  return {
+    etiquetas: metricas.map((m) => (esNumero(m.valor) ? cortos[m.clave] : `${cortos[m.clave]} (${textoDeCifra(m.valor).toLowerCase()})`)),
+    valores: metricas.map((m) => (esNumero(m.valor) ? m.valor : null)),
+    hayNumeros: metricas.some((m) => esNumero(m.valor)),
+  };
+}
+
+// ¿Hay alguna cifra protegida o sin dato en lo que se muestra? Entonces se explica en texto visible.
+export function hayCifrasOcultas(filas) {
+  return filas.some((f) => METRICAS.some((m) => ["protegido", "menos"].includes(tipoDeCifra(f?.[m.clave]))));
 }

@@ -1,18 +1,20 @@
 // Gráfica de barras de las entregas por estado en una ciudad (issue #20, ADR 0009: Chartist).
-// Solo cifras publicadas por la API: una cifra protegida no se dibuja como cero, se omite y la
-// tabla equivalente la rotula (CA-17). Barras desde cero, rótulos en tinta.
+// Solo cifras publicadas por la API: una cifra protegida no se dibuja como cero ni como hueco mudo;
+// su rótulo en el eje dice por qué falta, y la tabla equivalente la nombra (CA-5, CA-17). Si
+// ninguna cifra es un número, no se dibuja un marco vacío: se dice. Barras desde cero.
 import { BarChart } from "chartist";
 import { useEffect, useRef } from "react";
-import { esNumero, METRICAS_DE_ENTREGA, textoDeCifra } from "./cifras-datos.js";
+import { METRICAS_DE_ENTREGA, serieDeEntregas, textoDeCifra } from "./cifras-datos.js";
 
 const CORTOS = { entregas_programadas: "Programadas", entregas_reportadas: "Reportadas", entregas_confirmadas: "Confirmadas" };
 
 export default function Grafica({ total, ciudad }) {
   const nodo = useRef(null);
+  const serie = serieDeEntregas(total, CORTOS);
   useEffect(() => {
     if (!nodo.current || !total) return undefined;
-    const etiquetas = METRICAS_DE_ENTREGA.map((m) => CORTOS[m.clave]);
-    const valores = METRICAS_DE_ENTREGA.map((m) => (esNumero(total[m.clave]) ? total[m.clave] : null));
+    const { etiquetas, valores, hayNumeros } = serieDeEntregas(total, CORTOS);
+    if (!hayNumeros) return undefined;
     const grafica = new BarChart(nodo.current, { labels: etiquetas, series: [valores] }, {
       low: 0,
       axisY: { onlyInteger: true },
@@ -26,7 +28,11 @@ export default function Grafica({ total, ciudad }) {
   return (
     <figure className="m-0">
       <figcaption className="mb-2 text-sm font-semibold">Entregas por estado en {ciudad}, contadas por separado</figcaption>
-      <div ref={nodo} className="grafica-traza" aria-hidden="true" />
+      {serie.hayNumeros ? (
+        <div ref={nodo} className="grafica-traza" aria-hidden="true" />
+      ) : (
+        <p className="m-0 text-sm text-secundario">En este corte ninguna cifra de entregas de {ciudad} se puede publicar como número; la tabla dice por qué.</p>
+      )}
       <table className="mt-3 w-full border-collapse text-sm">
         <caption className="sr-only">Entregas por estado en {ciudad}</caption>
         <thead>

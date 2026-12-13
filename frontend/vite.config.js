@@ -17,5 +17,8 @@ export default defineConfig({
     outDir: "dist",
     emptyOutDir: true,
     target: "es2020", // celulares de gama baja
+    // La geometría de zonas sale como archivo propio con hash (#20 CA-13 y CA-15), aunque pese
+    // menos que el límite con el que Vite incrustaría el archivo en el JS.
+    assetsInlineLimit: (archivo) => (archivo.endsWith(".geojson") ? false : undefined),
   },
 });

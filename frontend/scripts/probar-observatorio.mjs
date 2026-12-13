@@ -80,3 +80,33 @@ test("la geometría versionada solo trae el identificador de cada zona, a 6 deci
   }
   assert.equal(nombreDeCiudad("Medellín"), "medellin");
 });
+
+test("CL-7 falla cerrado: sin versión de geometría o con otra, no hay mapa", () => {
+  assert.equal(d.motivoSinMapa("v1", "v1"), null);
+  assert.equal(d.motivoSinMapa("v2", "v1"), d.GEOMETRIA_DISTINTA);
+  assert.equal(d.motivoSinMapa(undefined, "v1"), d.GEOMETRIA_SIN_VERSION);
+  assert.equal(d.motivoSinMapa(null, "v1"), d.GEOMETRIA_SIN_VERSION);
+});
+
+test("la gráfica rotula la cifra protegida y no dibuja un marco vacío", () => {
+  const cortos = { entregas_programadas: "Programadas", entregas_reportadas: "Reportadas", entregas_confirmadas: "Confirmadas" };
+  const s = d.serieDeEntregas({ entregas_programadas: 12, entregas_reportadas: "reservado", entregas_confirmadas: "menos de 5" }, cortos);
+  assert.deepEqual(s.valores, [12, null, null]);
+  assert.deepEqual(s.etiquetas, ["Programadas", "Reportadas (dato protegido)", "Confirmadas (menos de 5)"]);
+  assert.equal(s.hayNumeros, true);
+  const todo = d.serieDeEntregas({ entregas_programadas: "reservado", entregas_reportadas: "menos de 5" }, cortos);
+  assert.equal(todo.hayNumeros, false);
+  assert.ok(!todo.valores.includes(0), "una cifra suprimida nunca se vuelve cero");
+});
+
+test("la explicación de cifras ocultas aparece solo si hay alguna", () => {
+  assert.equal(d.hayCifrasOcultas([{ entregas_confirmadas: 7 }, null]), false);
+  assert.equal(d.hayCifrasOcultas([{ entregas_confirmadas: "reservado" }]), true);
+  assert.equal(d.hayCifrasOcultas([{ personas_atendidas: "menos de 5" }]), true);
+});
+
+test("el intervalo de renovación es el max-age de la API (ADR 0010)", async () => {
+  const rutas = await readFile(path.join(src, "..", "..", "src", "app", "modulos", "observatorio", "rutas.py"), "utf8");
+  const segundos = Number(/INTERVALO_SEGUNDOS = (\d+)/.exec(rutas)?.[1]);
+  assert.equal(d.INTERVALO_CORTE_MS, segundos * 1000);
+});
