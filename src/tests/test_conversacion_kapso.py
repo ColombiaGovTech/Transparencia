@@ -416,6 +416,7 @@ def test_whatsapp_saludo_con_pregunta_responde_la_pregunta(limpio):
 
 def test_whatsapp_pide_registro_solo_con_una_orden():
     assert rutas._pide_registro("REGISTRARME") and rutas._pide_registro("Quiero registrarme")
+    assert rutas._pide_registro("Hola, quiero registrarme")
     assert not rutas._pide_registro("¿Qué necesito para registrarme?")
     assert not rutas._pide_registro("no quiero registrar nada")
 
