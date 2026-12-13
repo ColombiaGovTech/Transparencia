@@ -2,5 +2,19 @@
   "ficticio": true,
   "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ningún aviso de este archivo corresponde a una persona real.",
   "tabla": "aviso_oferta",
-  "filas": []
+  "filas": [
+    {
+      "id": "c1fc3dc5-9ab5-59b2-9247-40061f20060b",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "oferta_codigo": "OF-N21",
+      "negocio_id": "5bdeed8d-1967-520e-b46a-ff5c06872f7c",
+      "beneficiario_id": "36eede0e-dfa0-5005-a749-69069c3c2225",
+      "motivos": "Cubre todo el país; Abierta a todos los sectores; No exige registro mercantil. Revisado con la persona: Es para mujeres; Condiciones por verificar con la entidad",
+      "confirmado_por": "e0381089-5cca-5a3b-9a1f-aece60b587f6",
+      "creado_en": "2026-12-13T05:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
 }
