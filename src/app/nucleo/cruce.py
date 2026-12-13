@@ -141,3 +141,39 @@ def registros_ciudadanos_que_coinciden(sesion: Sesion, personas: Iterable[Person
             if persona in buscadas:
                 encontrados.setdefault(persona, b["id"])
     return encontrados
+
+
+def _local(texto: str | None) -> str:
+    """Nombre del local comparable: sin tildes, minúsculas y espacios simples."""
+    return " ".join(_tipo(texto or "").split())
+
+
+def registros_ciudadanos_por_telefono(
+    sesion: Sesion, telefonos: Iterable[tuple[bytes | str, int]], locales: Iterable[str] = ()
+) -> dict[tuple[str, int], tuple[str, str]]:
+    """Para cada índice ciego de teléfono dado, el registro ciudadano vigente que lo tiene (#128, CA-3).
+
+    Devuelve `{(índice, versión): (registro_id, señal)}`, con señal "telefono" o, si además
+    el nombre de uno de sus negocios coincide con alguno de `locales`, "telefono y local".
+    El nombre del local solo refuerza: por sí solo no produce señal, porque nombres como
+    "Tienda" se repiten. Como `registros_ciudadanos_que_coinciden`, parte de lo que la
+    entidad ya tiene y devuelve solo identificadores.
+    """
+    buscados = {(_b64(i), v) for i, v in telefonos}
+    nombres = {_local(n) for n in locales if _local(n)}
+    ciudadana = sesion.organizacion_ciudadana()
+    encontrados: dict[tuple[str, int], tuple[str, str]] = {}
+    if ciudadana is None or not buscados:
+        return encontrados
+    for org, otra in _ajenas(sesion):
+        if org != ciudadana:
+            continue
+        for b in _leer(otra, "beneficiario"):
+            if b.get("anulado_en") is not None or b.get("telefono_indice_ciego") is None:
+                continue
+            clave = (_b64(b["telefono_indice_ciego"]), b["telefono_version_indice"])
+            if clave not in buscados or clave in encontrados:
+                continue
+            suyos = {_local(n["nombre"]) for n in _leer(otra, "negocio", beneficiario_id=b["id"]) if n.get("anulado_en") is None}
+            encontrados[clave] = (b["id"], "telefono y local" if suyos & nombres else "telefono")
+    return encontrados

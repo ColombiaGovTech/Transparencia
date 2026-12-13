@@ -74,3 +74,27 @@ def test_los_tipos_de_apoyo_ajenos_son_solo_nombres_de_tipo(personas):
         diego = cruce.tipos_de_apoyo_en_otras_entidades(s, seudonimo.seudonimos_candidatos("CC", "1000000124"), PESOS)
         marta = cruce.tipos_de_apoyo_en_otras_entidades(s, seudonimo.seudonimos_candidatos("CC", "1000000002"), PESOS)
     assert juan == {ALIMENTOS} and diego == {ALIMENTOS} and marta == set()
+
+
+def test_el_telefono_lleva_al_registro_ciudadano_solo_con_su_identificador(almacen, personas):
+    """#128, CA-3: en los dos backends el teléfono da la señal y el local solo la refuerza."""
+    from uuid import uuid4
+
+    from app.modulos.registro import contrato as registro
+    from app.nucleo.claims import Claims
+
+    with almacen.sesion(Claims(uuid4(), None, "comerciante")) as s:
+        rosa = registro.registrar_comerciante(
+            s, tipo_documento="CC", numero_documento="2000000090", contacto={"nombre": "Rosa Díaz", "telefono": "3009990090"},
+            negocio={"nombre": "Panadería Rosa", "ubicacion": {"type": "Point", "coordinates": [-76.5309, 3.4512]}},
+            acepta_tratamiento=True)
+    telefono = seudonimo.indice_ciego("telefono", "300 999 0090")
+    otro = seudonimo.indice_ciego("telefono", "3001112299")
+    with almacen.sesion(personas["entidad_a"]) as s:
+        solo_telefono = cruce.registros_ciudadanos_por_telefono(s, [telefono, otro])
+        con_local = cruce.registros_ciudadanos_por_telefono(s, [telefono], ["PANADERIA rosa"])
+        solo_local = cruce.registros_ciudadanos_por_telefono(s, [otro], ["Panadería Rosa"])
+    clave = (cruce._b64(telefono[0]), telefono[1])
+    assert solo_telefono == {clave: (rosa["beneficiario_id"], "telefono")}
+    assert con_local == {clave: (rosa["beneficiario_id"], "telefono y local")}
+    assert solo_local == {}

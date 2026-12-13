@@ -637,11 +637,13 @@ def senales_de_registro_ciudadano(sesion: Sesion) -> list[Fila]:
     señal: `{"registro_ciudadano_id", "clase", "senal"}`, sin nombre, teléfono, documento ni
     negocio. La clase es "posible duplicado" si la persona ya está en el padrón de la entidad y
     "posible complemento" si la entidad solo la conoce por un registro de ayuda de sus archivos.
-    La señal es el documento exacto (ADR 0006).
+    La señal es el documento exacto (ADR 0006) o el teléfono, por su índice ciego (#128, CA-3):
+    `senal` vale "documento", "telefono" o "telefono y local" cuando además coincide el nombre
+    del negocio. El nombre del local solo refuerza; por sí solo no da señal. El teléfono de los
+    archivos propios se descifra en memoria, como en el resto de la conciliación, y no sale de aquí.
 
-    PENDIENTE-REVISION: la comparación difusa con el registro ciudadano (nombre, teléfono, dirección) exige
-    leer filas de otra organización desde una función con permisos propios (SECURITY DEFINER) que
-    devuelva solo el identificador y la clase; `nucleo.cruce` hoy solo cruza por documento.
+    PENDIENTE-REVISION: en PostgreSQL el cruce pasa por la simulación de `nucleo.cruce`; la función
+    SQL con permisos propios que devuelva solo el identificador y la clase sigue pendiente.
 
     Parte siempre de lo que la entidad ya tiene: si no conoce a la persona, no hay señal, así que
     nadie recorre el registro ciudadano adivinando documentos. Con el identificador la entidad
@@ -660,13 +662,40 @@ def senales_de_registro_ciudadano(sesion: Sesion) -> list[Fila]:
     }
     tomados = {t["beneficiario_id"] for t in identidad.listar_tomas(sesion)}
     coincidentes = cruce.registros_ciudadanos_que_coinciden(sesion, padron | en_archivos)
-    senales = [
-        {
-            "registro_ciudadano_id": registro_id,
-            "clase": CLASE_POSIBLE_DUPLICADO if persona in padron else CLASE_POSIBLE_COMPLEMENTO,
-            "senal": "documento",
-        }
-        for persona, registro_id in coincidentes.items()
-        if registro_id not in tomados
-    ]
+    por_registro: dict[str, Fila] = {}
+    for persona, registro_id in coincidentes.items():
+        clase = CLASE_POSIBLE_DUPLICADO if persona in padron else CLASE_POSIBLE_COMPLEMENTO
+        por_registro[registro_id] = {"registro_ciudadano_id": registro_id, "clase": clase, "senal": "documento"}
+    telefonos, locales = _telefonos_y_locales_propios(sesion, propia)
+    for clave, (registro_id, senal) in cruce.registros_ciudadanos_por_telefono(sesion, telefonos, locales).items():
+        if registro_id in por_registro:
+            continue
+        por_registro[registro_id] = {"registro_ciudadano_id": registro_id, "clase": telefonos[clave], "senal": senal}
+    senales = [f for registro_id, f in por_registro.items() if registro_id not in tomados]
     return sorted(senales, key=lambda f: f["registro_ciudadano_id"])
+
+
+# Phone blind indexes (with the class they would produce) and shop names the entity already holds (#128, CA-3).
+def _telefonos_y_locales_propios(sesion: Sesion, propia: str | None) -> tuple[dict[tuple[str, int], str], set[str]]:
+    telefonos: dict[tuple[str, int], str] = {}
+    locales: set[str] = set()
+    for b in identidad.listar_beneficiarios(sesion):
+        if b["organizacion_id"] == propia and b.get("telefono_indice_ciego") is not None:
+            telefonos[(_b64_texto(b["telefono_indice_ciego"]), b["telefono_version_indice"])] = CLASE_POSIBLE_DUPLICADO
+    for r in ingesta.listar_registros_de_ayuda(sesion):
+        contacto = _leer_contacto(r, "registro_ayuda")
+        if contacto.get("negocio"):
+            locales.add(contacto["negocio"])
+        if not contacto.get("telefono"):
+            continue
+        try:
+            candidatos = seudonimo.indices_ciegos_candidatos("telefono", contacto["telefono"])
+        except (seudonimo.ContactoInvalido, configuracion.ConfigInvalida):
+            continue
+        for indice, version in candidatos:
+            telefonos.setdefault((_b64_texto(indice), version), CLASE_POSIBLE_COMPLEMENTO)
+    return telefonos, locales
+
+
+def _b64_texto(valor: bytes | str) -> str:
+    return valor if isinstance(valor, str) else base64.b64encode(valor).decode("ascii")
