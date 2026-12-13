@@ -99,7 +99,9 @@ def test_ca13_ninguna_otra_ruta_sale_sin_sesion_salvo_la_salud_y_las_cifras(api)
     for path, metodos in crear_app().openapi()["paths"].items():
         if "get" in metodos and "{" not in path and api.get(path).status_code not in (401, 403, 404, 405, 422):
             abiertas.append(path)
-    assert sorted(abiertas) == ["/api/conversacion/aviso", "/api/health", "/api/hello", "/api/observatorio/cifras"]
+    # El catálogo de oferta es público: datos de las entidades con su fuente, sin datos personales (ADR 0016).
+    assert sorted(abiertas) == ["/api/conversacion/aviso", "/api/health", "/api/hello", "/api/observatorio/cifras",
+                                "/api/oferta/ofertas"]
     assert not any(p in api.get("/api/conversacion/aviso").text.lower() for p in PALABRAS_DEL_PUNTAJE)
 
 

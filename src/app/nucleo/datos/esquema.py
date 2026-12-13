@@ -44,7 +44,8 @@ class Tabla:
     pk: str = "id"
     chequeos: tuple[Callable[[Fila], str | None], ...] = ()
     # Catálogo de datos públicos y no personales (con su fuente por fila): su archivo puede
-    # declarar ficticio=false. Toda otra tabla lleva solo datos ficticios.
+    # declarar ficticio=false y se lee sin sesión. Toda otra tabla lleva solo datos ficticios y
+    # sin claims no muestra ninguna fila.
     publica: bool = False
 
     @property
@@ -276,7 +277,7 @@ TABLAS: dict[str, Tabla] = {
         ),
         Tabla(
             # Catálogo de ofertas públicas de apoyo (ADR 0016). Dueño: oferta. Datos públicos y no
-            # personales, con fuente y fecha por fila. Lo lee toda sesión; nadie lo escribe desde la API.
+            # personales, con fuente y fecha por fila. Lo lee cualquiera, sin sesión; nadie lo escribe desde la API.
             "oferta", "oferta", "ofertas.json",
             (
                 Columna("codigo", "text", obligatoria=True, no_vacio=True),

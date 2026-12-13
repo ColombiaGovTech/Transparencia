@@ -98,6 +98,8 @@ def test_cada_actor_ve_solo_lo_que_le_corresponde(almacen, personas, persona):
 def test_sin_claims_no_se_ve_nada(almacen):
     with almacen.sesion(Claims()) as s:
         for t in esquema.TABLAS:
+            if esquema.TABLAS[t].publica:  # catálogo público de oferta (ADR 0016)
+                continue
             assert s.repo(propietario(t)).listar(t) == [], t
 
 

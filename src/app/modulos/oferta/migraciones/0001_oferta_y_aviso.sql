@@ -1,6 +1,8 @@
 -- Catálogo de ofertas públicas de apoyo y avisos de "posible elegible" confirmados (ADR 0016).
 -- Dueño: oferta. El catálogo son datos públicos y no personales, con fuente y fecha por fila:
--- lo lee toda sesión con rol y nadie lo escribe desde la aplicación (se carga con la semilla).
+-- lo lee cualquiera, también sin sesión (oferta institucional pública), y nadie lo escribe desde
+-- la aplicación (se carga con la semilla). Es la única tabla de lectura pública: no tiene
+-- organización ni columnas personales, y una prueba lo verifica.
 -- El aviso lo propone el cruce por reglas y lo confirma una persona de la entidad, a su nombre.
 -- Nada se borra: proteger_tabla bloquea DELETE y TRUNCATE; lo que no vale se anula con motivo.
 CREATE TABLE traza.oferta (
@@ -37,7 +39,7 @@ CREATE TABLE traza.oferta (
 );
 SELECT traza.proteger_tabla('traza.oferta');
 CREATE POLICY oferta_ver ON traza.oferta FOR SELECT TO traza_aplicacion
-    USING (traza.claim_rol() IS NOT NULL);
+    USING (true);
 -- Sin política de INSERT ni UPDATE: con RLS forzado, la aplicación no escribe el catálogo.
 
 CREATE TABLE traza.aviso_oferta (

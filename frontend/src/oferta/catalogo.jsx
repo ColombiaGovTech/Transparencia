@@ -19,7 +19,7 @@ function ruta(f) {
 export default function Catalogo() {
   const [borrador, setBorrador] = useState(VACIO);
   const [filtros, setFiltros] = useState(VACIO);
-  const { estado, datos, error, recargar } = usarConsulta(useMemo(() => ruta(filtros), [filtros]));
+  const { estado, datos, error, recargar } = usarConsulta(useMemo(() => ruta(filtros), [filtros]), { publico: true });
   const detalle = usarDetalle();
   const hayFiltros = Object.values(filtros).some(Boolean);
   const cambiar = (campo) => (e) => setBorrador((b) => ({ ...b, [campo]: e.target.value }));

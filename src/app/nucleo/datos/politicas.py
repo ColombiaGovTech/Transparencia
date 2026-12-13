@@ -19,7 +19,8 @@ Reglas del esqueleto (cada módulo dueño las amplía con las suyas):
 - Un entregador ve su fila de entregador y las entregas que le asignaron, y cambia el
   estado de esas entregas (de asignada a en camino y de en camino a reportada), nada más.
 - Cualquier sesión autenticada lee las zonas; nadie las escribe desde la API.
-- Cualquier sesión con rol lee el catálogo de ofertas; nadie lo escribe desde la API.
+- Cualquiera lee el catálogo de ofertas, también sin sesión (datos públicos con fuente, sin
+  organización ni columnas personales); nadie lo escribe desde la API.
 - Un aviso de oferta lo ve y lo confirma la entidad dueña, a nombre de quien confirma; el
   comerciante ve los avisos de su propio negocio.
 - Sin claims no se ve ni se escribe nada.
@@ -150,8 +151,8 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
     ),
     "zona": (lambda c, f, x: c.rol is not None, None),
     "identificador_qr": (_qr_del_comerciante, _qr_lo_escribe_el_comerciante),
-    # Catálogo público de ofertas (ADR 0016): lo lee toda sesión con rol; nadie lo escribe desde la API.
-    "oferta": (lambda c, f, x: c.rol is not None, None),
+    # Catálogo público de ofertas (ADR 0016): lo lee cualquiera, también sin sesión; nadie lo escribe desde la API.
+    "oferta": (lambda c, f, x: True, None),
     # Aviso confirmado: lo ve y lo escribe la entidad dueña; el comerciante ve los suyos, sin escribirlos.
     "aviso_oferta": (lambda c, f, x: _de_entidad(c, f, x) or _del_comerciante(c, f, x), _de_entidad),
 }

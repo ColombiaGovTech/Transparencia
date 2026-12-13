@@ -1,11 +1,11 @@
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from ...nucleo import datos
-from ...nucleo.claims import Claims
+from ...nucleo.claims import SIN_CLAIMS, Claims
 from ...nucleo.datos import esquema
 from ...nucleo.lectura import errores_http
 from ...nucleo.sesion import claims_actuales
@@ -16,14 +16,18 @@ router = APIRouter(tags=["oferta"])
 
 @router.get("/ofertas")
 def listar_ofertas(
-    foco: str | None = None, nivel: str | None = None, ciudad: str | None = None, texto: str | None = None,
-    estado: str | None = None, sismo: bool = False, claims: Claims = Depends(claims_actuales),
+    response: Response, foco: str | None = None, nivel: str | None = None, ciudad: str | None = None,
+    texto: str | None = None, estado: str | None = None, sismo: bool = False,
 ) -> dict[str, Any]:
-    """Catálogo de ofertas de apoyo, con filtros. Datos públicos con su fuente; nunca datos personales."""
+    """Catálogo de ofertas de apoyo, con filtros. Sin sesión: datos públicos con su fuente, nunca personales.
+
+    Es la oferta institucional pública y la base de "Oferta para mí" (ADR 0016).
+    """
     filtros = {k: v for k, v in {"foco": foco, "nivel": nivel, "ciudad": ciudad, "texto": texto,
                                   "estado": estado, "sismo": sismo}.items() if v}
-    with errores_http(), datos.sesion(claims) as s:
+    with errores_http(), datos.sesion(SIN_CLAIMS) as s:
         filas = contrato.listar_ofertas(s, filtros)
+    response.headers["cache-control"] = "public, max-age=300"
     return {
         "datos": filas, "total": len(filas), "corte": contrato.CORTE_DEL_CATALOGO,
         "focos": reglas.ETIQUETAS_FOCO, "niveles": reglas.ETIQUETAS_NIVEL,
@@ -32,9 +36,10 @@ def listar_ofertas(
 
 
 @router.get("/ofertas/{codigo}")
-def obtener_oferta(codigo: str, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
-    """Una oferta con su detalle completo, su fuente y su fecha de consulta."""
-    with errores_http(), datos.sesion(claims) as s:
+def obtener_oferta(codigo: str, response: Response) -> dict[str, Any]:
+    """Una oferta con su detalle completo, su fuente y su fecha de consulta. Sin sesión."""
+    response.headers["cache-control"] = "public, max-age=300"
+    with errores_http(), datos.sesion(SIN_CLAIMS) as s:
         oferta = contrato.obtener_oferta(s, codigo)
     if oferta is None:
         raise HTTPException(status_code=404, detail="No encontrado.")

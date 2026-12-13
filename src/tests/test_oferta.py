@@ -65,10 +65,22 @@ def test_un_filtro_desconocido_es_un_error(almacen, personas):
         contrato.listar_ofertas(s, {"documento": "123"})
 
 
-def test_sin_sesion_no_se_ve_el_catalogo_ni_los_avisos(almacen):
+def test_sin_sesion_se_ve_el_catalogo_pero_ningun_aviso(almacen, personas, ids):
     with almacen.sesion(Claims()) as s:
-        assert contrato.listar_ofertas(s) == []
+        assert len(contrato.listar_ofertas(s)) == 53
         assert contrato.listar_avisos(s) == []
+    with pytest.raises(Prohibido), almacen.sesion(Claims()) as s:
+        s.repo("oferta").actualizar("oferta", "OF-N01", {"estado": "cerrada"})
+
+
+def test_la_unica_tabla_publica_no_tiene_organizacion_ni_columnas_personales():
+    from app.nucleo.datos import esquema
+
+    publicas = [t for t in esquema.TABLAS.values() if t.publica]
+    assert [t.nombre for t in publicas] == ["oferta"]
+    for t in publicas:
+        assert not t.sensibles
+        assert not {"organizacion_id", "usuario_id", "beneficiario_id", "negocio_id"} & set(t.nombres)
 
 
 @pytest.mark.parametrize("persona", ["entidad_a", "admin_a", "comerciante_a"])
