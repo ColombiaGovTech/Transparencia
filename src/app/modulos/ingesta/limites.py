@@ -16,6 +16,10 @@ MAX_BYTES_POR_ENTRADA = 50 * MIB
 MAX_RAZON_DE_COMPRESION = 100
 MAX_ENTRADAS_ZIP = 200
 EXTENSIONES_ADMITIDAS = (".csv", ".xlsx")
+# Files up to this many data rows are processed inside the request; larger ones go to the worker (CA-12).
+MAX_FILAS_EN_PETICION = 1_000
+# Rows per part in the worker; a part is the unit that is saved and resumed (CA-13).
+FILAS_POR_PARTE = 500
 
 MENSAJE_FORMATO = "Solo se admiten archivos .csv y .xlsx."
 MENSAJE_TAMANO = "El archivo supera el tamaño máximo de 10 MiB."
