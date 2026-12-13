@@ -715,13 +715,17 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     confirmar("8b. confirmar con el QR de Juan", qr, "guion-confirmar-1")
     assert g.leer(f"/api/entregas/entregas/{entrega_id}", alcaldia)["estado"] == "confirmada"
 
-    eventos_antes = [e for e in g.leer("/api/auditoria/eventos", admin)["datos"] if e["entidad_id"] == entrega_id]
+    def eventos_de_la_entrega() -> list[dict[str, Any]]:
+        # El rechazo de un escaneo queda en la auditoría (CL-6, issue 19): no es un evento de la entrega.
+        return [e for e in g.leer("/api/auditoria/eventos", admin)["datos"]
+                if e["entidad_id"] == entrega_id and e["accion"] != "entrega.escaneo_rechazado"]
+
+    eventos_antes = eventos_de_la_entrega()
     try:
         confirmar("8c. segunda confirmación", qr, "guion-confirmar-2")
     except Exception:  # noqa: BLE001 - rechazar el segundo intento es válido
         pass
-    eventos_despues = [e for e in g.leer("/api/auditoria/eventos", admin)["datos"] if e["entidad_id"] == entrega_id]
-    assert len(eventos_despues) == len(eventos_antes), "una entrega no se confirma dos veces"
+    assert len(eventos_de_la_entrega()) == len(eventos_antes), "una entrega no se confirma dos veces"
     assert puntaje_de(juan_id, TIPO_RECUPERACION, ids.programa_a) > 0, "al confirmar sube su puntaje"
 
     # Cada importación, vinculación y confirmación queda en la auditoría, y la cadena cuadra.

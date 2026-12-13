@@ -6,14 +6,21 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
-from ...nucleo.seudonimo import ContactoInvalido, normalizar_telefono
+from ...nucleo.seudonimo import (
+    ContactoInvalido,
+    DocumentoInvalido,
+    normalizar_correo,
+    normalizar_numero,
+    normalizar_telefono,
+    normalizar_tipo,
+)
 from .mapeo import (
     CIUDADES,
     ESTADO_DUDOSO,
     ESTADO_EXACTO,
-    TIPOS_DE_APOYO,
     PropuestaDeMapeo,
     emparejar_con_catalogo,
+    emparejar_tipo_de_apoyo,
 )
 
 # --- CONSTANTS ------------------------------------------------------------
@@ -25,10 +32,11 @@ PARTICULAS_DE_NOMBRE = frozenset({"de", "del", "la", "las", "los", "y", "e"})
 _PATRON_FECHA_ISO = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
 _PATRON_FECHA_LATINA = re.compile(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})")
 _PATRON_CORREO = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-_PATRON_MONTO = re.compile(r"[^\d]")
+_PATRON_MONEDA = re.compile(r"(?i)cop|\$|\s")
+_PATRON_MONTO_VALIDO = re.compile(r"[\d.,]+")
+_PATRON_ENTERO_CON_MILES = re.compile(r"\d{1,3}(\.\d{3})+|\d+")
 LARGO_MINIMO_DOCUMENTO = 8
 LARGO_MAXIMO_DOCUMENTO = 11
-INDICE_PRIMER_COMPONENTE = 0
 SEPARADOR_DECIMAL_CSV = ","
 
 
@@ -55,16 +63,17 @@ def _parece_documento_o_telefono(texto: str) -> bool:
 
 
 # Matches a city or support type against the TRAZA catalog and flags uncertain values.
+# The reasons never repeat the cell: a misplaced column would copy a name or an address into them.
 def _normalizar_con_catalogo(resultado: FilaNormalizada, campo: str, celda: str) -> None:
-    catalogo = CIUDADES if campo == "ciudad" else TIPOS_DE_APOYO
     etiqueta = "ciudad" if campo == "ciudad" else "tipo de apoyo"
-    emparejamiento = emparejar_con_catalogo(celda, catalogo)
+    emparejamiento = emparejar_con_catalogo(celda, CIUDADES) if campo == "ciudad" else emparejar_tipo_de_apoyo(celda)
     if emparejamiento.estado == ESTADO_EXACTO:
         resultado.valores[campo] = emparejamiento.valor
     elif emparejamiento.estado == ESTADO_DUDOSO:
-        resultado.problemas.append(f"El {etiqueta} «{celda}» es dudoso; ¿es «{emparejamiento.candidato}»?")
+        # The candidate comes from the catalog, never from the file.
+        resultado.problemas.append(f'El {etiqueta} es dudoso; ¿es "{emparejamiento.candidato}"?')
     else:
-        resultado.problemas.append(f"El {etiqueta} «{celda}» no se pudo clasificar.")
+        resultado.problemas.append(f"El {etiqueta} no se pudo clasificar.")
 
 
 # --- MAIN -----------------------------------------------------------------
@@ -107,10 +116,46 @@ def normalizar_nombre(texto: str) -> str:
     return " ".join(resultado)
 
 
-# Converts a monetary amount to an integer or returns None without digits.
+# Converts a monetary amount to whole pesos, or returns None when it is ambiguous (never rounds or cuts).
 def normalizar_monto(texto: str) -> int | None:
-    digitos = _PATRON_MONTO.sub("", str(texto or "").split(SEPARADOR_DECIMAL_CSV)[INDICE_PRIMER_COMPONENTE].replace(".", ""))
-    return int(digitos) if digitos else None
+    # 1. Drop the currency marks and spaces; anything else that is not a digit, dot or comma is not an amount.
+    limpio = _PATRON_MONEDA.sub("", str(texto or ""))
+    if not _PATRON_MONTO_VALIDO.fullmatch(limpio):
+        return None
+    entero, coma, decimales = limpio.partition(SEPARADOR_DECIMAL_CSV)
+    # 2. Cents are never rounded or dropped in silence: the row goes to review.
+    if coma and decimales.strip("0"):
+        return None
+    # 3. Dots must be thousands separators (1.500.000); "1.5.0" or "150.50" is ambiguous, so it is not guessed.
+    if not _PATRON_ENTERO_CON_MILES.fullmatch(entero):
+        return None
+    return int(entero.replace(".", ""))
+
+
+# Normalizes an identity number (no dots, spaces or dashes), or returns None if it is not a document.
+def normalizar_documento(texto: str) -> str | None:
+    try:
+        numero = normalizar_numero(texto)
+    except DocumentoInvalido:
+        return None
+    # 1. At least one digit: a word such as "N/A" or "ABC" is not an identity number.
+    return numero if any(caracter.isdigit() for caracter in numero) else None
+
+
+# Normalizes an email address to lowercase, or returns None when it has no valid form.
+def normalizar_correo_de_celda(texto: str) -> str | None:
+    try:
+        return normalizar_correo(texto)
+    except ContactoInvalido:
+        return None
+
+
+# Normalizes a document type (CC, CE, NIT...), or returns None when it does not look like one.
+def normalizar_tipo_de_documento(texto: str) -> str | None:
+    try:
+        return normalizar_tipo(texto)
+    except DocumentoInvalido:
+        return None
 
 
 # Masks identity, phone, and email cells, including unmapped columns.
@@ -144,7 +189,7 @@ def normalizar_fila(indice: int, fila: list[str], mapeo: PropuestaDeMapeo) -> Fi
         if campo == "fecha":
             fecha = normalizar_fecha(celda)
             if fecha is None:
-                resultado.problemas.append(f"La fecha «{celda}» no es válida.")
+                resultado.problemas.append("La fecha no es válida.")
             else:
                 resultado.valores[campo] = fecha.isoformat()
         elif campo == "telefono":
@@ -161,6 +206,24 @@ def normalizar_fila(indice: int, fila: list[str], mapeo: PropuestaDeMapeo) -> Fi
                 resultado.problemas.append("El monto no es válido.")
             else:
                 resultado.valores[campo] = monto
+        elif campo == "documento":
+            documento = normalizar_documento(celda)
+            if documento is None:
+                resultado.problemas.append("El documento no es válido.")
+            else:
+                resultado.valores[campo] = documento
+        elif campo == "correo":
+            correo = normalizar_correo_de_celda(celda)
+            if correo is None:
+                resultado.problemas.append("El correo no es válido.")
+            else:
+                resultado.valores[campo] = correo
+        elif campo == "tipo_documento":
+            tipo = normalizar_tipo_de_documento(celda)
+            if tipo is None:
+                resultado.problemas.append("El tipo de documento no es válido.")
+            else:
+                resultado.valores[campo] = tipo
         elif campo in ("nombre_beneficiario", "nombre_negocio"):
             resultado.valores[campo] = normalizar_nombre(celda)
         else:

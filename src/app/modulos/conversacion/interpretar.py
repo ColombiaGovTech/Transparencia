@@ -1,0 +1,120 @@
+"""Lectura por reglas de la respuesta a una pregunta concreta del chat (issue #23).
+
+Con la extracción apagada (sin llave, aviso rechazado o proveedor caído) el chat pregunta campo
+por campo y lee cada respuesta con estas reglas. También valida contra el catálogo lo que
+sugiere el modelo: un valor que no está en el catálogo se descarta, no se aproxima (regla 7).
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+# Palabras con que una persona nombra cada afectación del catálogo del registro web.
+SINONIMOS_AFECTACION: Mapping[str, tuple[str, ...]] = {
+    "local_destruido": ("destrui", "destrozad", "se cayo", "colaps", "derrumb", "inutiliz", "se vino abajo", "grieta"),
+    "inventario_perdido": ("inventario", "mercancia", "mercaderia", "productos", "surtido"),
+    "equipos_danados": ("equipo", "herramienta", "maquina", "nevera", "horno", "vitrina", "computador"),
+    "perdida_ingresos": ("ingreso", "ventas", "no he podido vender", "no puedo vender", "sin trabajar", "cerrado"),
+}
+SINONIMOS_NECESIDAD: Mapping[str, tuple[str, ...]] = {
+    "reparacion_local": ("reparar el local", "reparacion", "arreglar el local", "reconstruir"),
+    "inventario_materia_prima": ("materia prima", "surtir", "inventario"),
+    "equipos_herramientas": ("equipos", "herramientas", "maquinas"),
+    "capital_trabajo": ("capital", "plata para", "dinero para", "credito", "prestamo"),
+}
+AFIRMACIONES = frozenset({"si", "sí", "acepto", "de acuerdo", "claro", "ok", "listo", "confirmar", "confirmo", "esta bien", "correcto", "dale"})
+# El consentimiento (aviso previo y aviso de tratamiento) se da solo con estas palabras.
+ACEPTACIONES = frozenset({"si", "sí", "acepto", "confirmo", "si acepto", "sí acepto"})
+NEGACIONES = frozenset({"no", "no acepto", "rechazo", "no gracias"})
+
+
+def normalizar(texto: str) -> str:
+    sin_tildes = "".join(c for c in unicodedata.normalize("NFD", texto or "") if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s#-]", " ", sin_tildes.lower())).strip()
+
+
+def es_afirmacion(texto: str) -> bool:
+    return normalizar(texto) in {normalizar(a) for a in AFIRMACIONES}
+
+
+def es_aceptacion(texto: str) -> bool:
+    return normalizar(texto) in {normalizar(a) for a in ACEPTACIONES}
+
+
+def es_negacion(texto: str) -> bool:
+    return normalizar(texto) in {normalizar(n) for n in NEGACIONES}
+
+
+def ciudad(texto: str, ciudades: Sequence[str]) -> str | None:
+    t = f" {normalizar(texto)} "
+    halladas = [c for c in ciudades if f" {normalizar(c)} " in t]
+    return halladas[0] if len(halladas) == 1 else None
+
+
+def barrio(texto: str, barrios: Sequence[Mapping[str, str]]) -> str | None:
+    """Código del barrio si el texto nombra exactamente uno del catálogo de la ciudad."""
+    t = f" {normalizar(texto)} "
+    exactos = [b["codigo"] for b in barrios if normalizar(b["nombre"]) == t.strip() or normalizar(b["codigo"]) == t.strip()]
+    if len(exactos) == 1:
+        return exactos[0]
+    contenidos = [b["codigo"] for b in barrios if f" {normalizar(b['nombre'])} " in t]
+    return contenidos[0] if len(contenidos) == 1 else None
+
+
+def _codigos(texto: str, catalogo: Sequence[Mapping[str, str]], sinonimos: Mapping[str, tuple[str, ...]]) -> list[str]:
+    t = normalizar(texto)
+    hallados = []
+    for item in catalogo:
+        codigo = item["codigo"]
+        claves = (normalizar(item.get("etiqueta", "")), *(normalizar(s) for s in sinonimos.get(codigo, ())))
+        if any(c and c in t for c in claves):
+            hallados.append(codigo)
+    return hallados
+
+
+def afectaciones(texto: str, catalogo: Sequence[Mapping[str, str]]) -> list[str]:
+    return _codigos(texto, catalogo, SINONIMOS_AFECTACION)
+
+
+def necesidades(texto: str, catalogo: Sequence[Mapping[str, str]]) -> list[str]:
+    return _codigos(texto, catalogo, SINONIMOS_NECESIDAD)
+
+
+def solo_cifras(texto: str) -> str:
+    return re.sub(r"\D", "", texto or "")
+
+
+def texto_libre(texto: str, maximo: int = 150) -> str | None:
+    limpio = re.sub(r"\s+", " ", (texto or "").strip())
+    return limpio[:maximo] if limpio else None
+
+
+def sugerencias_validas(sugeridas: Mapping[str, Any], catalogo: Mapping[str, Any], ciudad_actual: str | None) -> dict[str, Any]:
+    """Conserva de lo que propone el modelo solo lo que cabe en el catálogo; lo demás no se supone."""
+    validas: dict[str, Any] = {}
+    for campo in ("nombre", "nombre_negocio", "direccion", "detalle_libre"):
+        valor = sugeridas.get(campo)
+        if isinstance(valor, str) and valor.strip():
+            validas[campo] = texto_libre(valor, 500 if campo == "detalle_libre" else 150)
+    c = sugeridas.get("ciudad")
+    if isinstance(c, str) and c.strip():
+        hallada = ciudad(c, catalogo.get("ciudades", ()))
+        if hallada:
+            validas["ciudad"] = hallada
+    destino = validas.get("ciudad") or ciudad_actual
+    b = sugeridas.get("barrio")
+    if destino and isinstance(b, str) and b.strip():
+        codigo = barrio(b, catalogo.get("barrios", {}).get(destino, ()))
+        if codigo:
+            validas["barrio"] = codigo
+    for campo, nombre_catalogo in (("afectaciones", "afectaciones"), ("necesidades", "necesidades")):
+        valores = sugeridas.get(campo)
+        if isinstance(valores, (list, tuple)):
+            admitidos = {i["codigo"] for i in catalogo.get(nombre_catalogo, ())}
+            elegidos = [v for v in valores if v in admitidos]
+            if elegidos:
+                validas[campo] = list(dict.fromkeys(elegidos))
+    return validas

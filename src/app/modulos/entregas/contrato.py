@@ -2,8 +2,8 @@
 
 Las funciones marcadas `# SIMULADO` escriben y leen por el repositorio de este módulo.
 Como todavía no existe la tabla del historial de cambios de estado, este vive en
-`nucleo.simulacion` (memoria del proceso). El carril dueño las reemplaza sin cambiar la
-firma (ver docs/desarrollo/contratos.md).
+`nucleo.simulacion` (memoria del proceso), igual que las claves de idempotencia. El
+carril dueño las reemplaza sin cambiar la firma (ver docs/desarrollo/contratos.md).
 
 Estados (docs/flujos/estados-de-la-entrega.md): programada, asignada, en_camino,
 reportada ("entregada" según el entregador), confirmada y observada. La cancelación no
@@ -14,12 +14,13 @@ con `cambiar_estado(..., "cancelada")`.
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID
 
-from ...nucleo import eventos, simulacion
-from ...nucleo.claims import ROL_ENTREGADOR
+from ...nucleo import datos, eventos, simulacion
+from ...nucleo.claims import ROL_ADMIN, ROL_COMERCIANTE, ROL_ENTIDAD, ROL_ENTREGADOR
 from ...nucleo.datos.protocolo import Conflicto, Fila, NoEncontrado, Prohibido, Sesion, ValorInvalido
+from ..auditoria import contrato as auditoria
 from ..identidad import contrato as identidad
 from ..observatorio import contrato as observatorio
 from ..registro import contrato as registro
@@ -38,28 +39,81 @@ _TRANSICIONES: dict[str, set[str]] = {
 }
 _DEL_ENTREGADOR = {"en_camino", "reportada"}
 
+# Textos fijados en el issue 19 (CA-5, CA-6, CA-7 y CL-3). Un QR que el sistema no conoce recibe el
+# mismo texto que uno ajeno, para que el rechazo no revele si el identificador existió.
+TEXTO_QR_AJENO = "Este QR no corresponde a esta entrega."
+TEXTO_QR_REVOCADO = "Este QR ya no es válido."
+TEXTO_YA_CONFIRMADA = "Esta entrega ya fue confirmada."
+NOMBRES_DE_ESTADO = {
+    "programada": "Programada", "asignada": "Asignada", "en_camino": "En camino",
+    "reportada": "Reportada", "confirmada": "Confirmada", "observada": "Observada",
+}
+MOTIVOS_ALTERNATIVOS = {"sin_telefono": "sin teléfono", "sin_qr": "sin QR", "qr_ilegible": "QR ilegible"}
+MOTIVOS_DE_OBSERVACION = {"no_recibi": "No recibí esta entrega", "problema": "Reportar un problema"}
+RESULTADOS = ("se_sostiene", "se_desestima")
+ORIGEN_ALTERNATIVO = "confirmación alternativa"
+ORIGEN_SIN_ACEPTACION = "el beneficiario no aceptó"
+ORIGEN_BENEFICIARIO = "reporte del beneficiario"
+MARCA_DESACTIVADO = "entregador desactivado"
+MAX_NOTA = 280
+MAX_CLAVE = 200
+_ESCANEABLES = ("en_camino", "reportada")
+_OBSERVABLES_POR_EL_BENEFICIARIO = ("reportada", "confirmada")
+_VUELVE_A = ("en_camino", "reportada", "confirmada")
+_CON_ENTREGADOR_DESACTIVADO = ("asignada", "en_camino", "reportada")
+
+
+def _texto_no_escaneable(estado: str) -> str:
+    return f"Esta entrega está en estado {NOMBRES_DE_ESTADO[estado]} y no se puede escanear."
+
+
+def _llave(sesion: Sesion, entrega_id: UUID | str, operacion: str, clave: str | None) -> tuple[str, str] | None:
+    """Llave de idempotencia de una petición: entrega, operación, quien la pide y su clave (CA-8).
+
+    Sin clave no hay llave. Una clave vale para una operación de una persona sobre una entrega:
+    usarla en otra operación, o por otra persona, no devuelve el resultado ajeno.
+    """
+    limpia = (clave or "").strip()
+    if len(limpia) > MAX_CLAVE:
+        raise ValorInvalido(f"La clave de idempotencia admite hasta {MAX_CLAVE} caracteres.")
+    if not limpia:
+        return None
+    quien = "-" if sesion.claims.usuario_id is None else str(sesion.claims.usuario_id)
+    return str(entrega_id), f"{operacion}:{quien}:{limpia}"
+
+
+def _repetida(llave: tuple[str, str] | None) -> Fila | None:
+    if llave is None:
+        return None
+    with simulacion.lock:
+        previo = simulacion.claves_idempotencia.get(llave)
+    return None if previo is None else dict(previo)
+
+
+def _recordar(llave: tuple[str, str] | None, resultado: Fila) -> None:
+    """Guarda el resultado de una petición que salió bien; una que falla no consume la clave."""
+    if llave is not None:
+        with simulacion.lock:
+            simulacion.claves_idempotencia[llave] = dict(resultado)
+
 
 # --------------------------------------------------------------------- lectura
 
-# SIMULADO: lo reemplaza el issue #18
 def listar_programas(sesion: Sesion) -> list[Fila]:
     """Programas vigentes de la organización de la sesión (solo entidad)."""
     return sesion.repo("entregas").listar("programa")
 
 
-# SIMULADO: lo reemplaza el issue #18
 def obtener_programa(sesion: Sesion, programa_id: UUID | str) -> Fila | None:
     """Un programa, o None si no existe o la sesión no puede verlo."""
     return _obtener("programa", programa_id, sesion)
 
 
-# SIMULADO: lo reemplaza el issue #18
 def obtener_jornada(sesion: Sesion, jornada_id: UUID | str) -> Fila | None:
     """Una jornada, o None si no existe o la sesión no puede verla."""
     return _obtener("jornada", jornada_id, sesion)
 
 
-# SIMULADO: lo reemplaza el issue #18
 def listar_entregas(
     sesion: Sesion,
     *,
@@ -130,13 +184,18 @@ def _registrar(actor: Sesion, sesion: Sesion, entrega: Fila, estado_nuevo: str, 
         )
 
 
-# SIMULADO: lo reemplaza el issue #18
 def lista_de_jornada(sesion: Sesion, jornada_id: UUID, *, incluir_anuladas: bool = False) -> list[Fila]:
     """Entregas de una jornada, de menor a mayor probabilidad de recepción previa.
 
     Es la lista que la entidad aprueba (flujo C, paso 1). El orden es orientativo: ordena,
     nunca excluye (regla 8). A un entregador, que no ve puntajes, se la devuelve en el
     orden de la base. Empata por identificador, así que el orden es siempre el mismo.
+
+    A la entidad cada fila trae además `entregador_desactivado` (el entregador de una entrega
+    asignada, en camino o reportada se desactivó), `marca` ("entregador desactivado" si la
+    entrega ya salió: en camino o reportada) y `disponible_para_reasignar` (asignada, que
+    todavía no salió). La entidad las atiende con `asignar_entregador`, `reasignar_entrega` o
+    `cancelar_entrega` (CA-22); ninguna se borra.
     """
     from ..puntaje import contrato as puntaje  # import perezoso: puntaje también lee entregas
 
@@ -150,7 +209,14 @@ def lista_de_jornada(sesion: Sesion, jornada_id: UUID, *, incluir_anuladas: bool
         sesion, UUID(jornada["programa_id"]), [UUID(f["beneficiario_id"]) for f in filas]
     )
     posicion = {str(b): i for i, b in reversed(list(enumerate(orden)))}  # el primer puesto de cada persona
-    return sorted(filas, key=lambda f: (posicion[f["beneficiario_id"]], f["id"]))
+    ordenadas = sorted(filas, key=lambda f: (posicion[f["beneficiario_id"]], f["id"]))
+    desactivados: dict[str, bool] = {}
+    for f in ordenadas:  # CA-22: lo que la entidad debe atender cuando un entregador se desactiva
+        sin_entregador = f["estado"] in _CON_ENTREGADOR_DESACTIVADO and _entregador_desactivado(sesion, f, desactivados)
+        f["entregador_desactivado"] = sin_entregador
+        f["marca"] = MARCA_DESACTIVADO if sin_entregador and f["estado"] in _DEL_ENTREGADOR else None
+        f["disponible_para_reasignar"] = sin_entregador and f["estado"] == "asignada"
+    return ordenadas
 
 
 # ------------------------------------------------------------------- escritura
@@ -320,22 +386,34 @@ def cancelar_jornada(sesion: Sesion, jornada_id: UUID, motivo: str) -> dict[str,
 
 
 # SIMULADO: lo reemplaza el issue #19
-def cambiar_estado(sesion: Sesion, entrega_id: UUID, estado_nuevo: str) -> Fila:
+def cambiar_estado(
+    sesion: Sesion, entrega_id: UUID, estado_nuevo: str, *, clave_idempotencia: str | None = None
+) -> Fila:
     """Agrega un evento al historial y publica `EntregaCambioEstado`. Repetir no duplica.
 
-    Valida la transición del diagrama de estados. 'confirmada' solo llega por
-    `confirmar_con_qr`. 'cancelada' anula la entrega con motivo. El entregador solo
-    mueve sus propias entregas a 'en_camino' y 'reportada', y lo hace con su sesión: la
-    política de la tabla entrega (en SQL, política y disparador) se lo permite.
+    Valida la transición del diagrama de estados (CA-11). 'confirmada' solo llega por
+    `confirmar_con_qr` (CA-10). 'cancelada' anula la entrega con motivo. El entregador solo
+    mueve sus propias entregas a 'en_camino' y 'reportada' (CA-1, CA-2), y lo hace con su
+    sesión: la política de la tabla entrega (en SQL, política y disparador) se lo permite.
+
+    Idempotencia (CA-8): con la misma `clave_idempotencia` de la misma persona, una petición
+    repetida por la red devuelve el resultado de la primera y no agrega un evento. Una
+    petición que falla no consume la clave. Cada cambio queda en la auditoría con quién y
+    de qué estado a cuál (CA-18).
     """
     if estado_nuevo not in (*ESTADOS, CANCELADA):
         raise ValorInvalido(f"Estado desconocido: {estado_nuevo!r}.")
+    llave = _llave(sesion, entrega_id, "estado", clave_idempotencia)
+    previo = _repetida(llave)
+    if previo is not None and _obtener("entrega", entrega_id, sesion) is not None:
+        return previo
     entrega = _entrega(sesion, entrega_id)  # el entregador solo ve las suyas: las ajenas son NoEncontrado
     if estado_nuevo == "confirmada":
         raise Prohibido("Solo se confirma con el escaneo de un QR válido (reglas 2 y 3).")
     if sesion.claims.rol == ROL_ENTREGADOR and estado_nuevo not in _DEL_ENTREGADOR:
         raise Prohibido("El entregador solo marca sus entregas en camino o reportadas.")
     if estado_nuevo == entrega["estado"]:
+        _recordar(llave, entrega)
         return entrega  # repetir la misma petición no agrega un segundo evento
     if estado_nuevo not in _TRANSICIONES[entrega["estado"]]:
         raise Conflicto(f"No se pasa de {entrega['estado']} a {estado_nuevo}.")
@@ -346,8 +424,92 @@ def cambiar_estado(sesion: Sesion, entrega_id: UUID, estado_nuevo: str) -> Fila:
         nueva = repo.anular("entrega", entrega_id, "cancelada: la entidad la sacó de la jornada")
     else:
         nueva = repo.actualizar("entrega", entrega_id, {"estado": estado_nuevo})
+    repo.auditar("entrega.estado", "entrega", entrega["id"], {"de": entrega["estado"], "a": estado_nuevo})
     _registrar(sesion, sesion, entrega, estado_nuevo)
+    _recordar(llave, nueva)
     return nueva
+
+
+# ------------------------------------------------------- escaneo y confirmación
+
+def _exigir_quien_escanea(sesion: Sesion) -> None:
+    """Escanea y confirma el entregador; la entidad que opera también puede. `consulta` y comerciante, no."""
+    if sesion.claims.rol not in (ROL_ENTREGADOR, ROL_ENTIDAD, ROL_ADMIN):
+        raise Prohibido("Escanear un QR y confirmar una entrega es del entregador.")
+
+
+def _rechazar(sesion: Sesion, entrega: Fila, motivo: str, error: Exception, *, via: str) -> NoReturn:
+    """Deja el intento rechazado en la auditoría y lanza el error (CL-6).
+
+    El asiento se escribe en una transacción aparte, que se confirma antes de lanzar el error,
+    para que no se pierda cuando la transacción de la petición se revierte. Debe llamarse
+    antes de cualquier escritura de la transacción de la petición. El detalle lleva el motivo,
+    el estado y la vía; nunca el código del QR (CA-16) ni datos personales.
+    """
+    with datos.sesion(sesion.claims) as aparte:
+        auditoria.registrar(
+            aparte, "entrega.escaneo_rechazado", "entrega", entrega["id"],
+            {"motivo": motivo, "estado": entrega["estado"], "via": via},
+        )
+    raise error
+
+
+def _validar_qr(sesion: Sesion, entrega: Fila, codigo_qr: str, *, via: str) -> None:
+    """Escaneo válido: la entrega se puede escanear y el QR es vigente y de su beneficiario.
+
+    Errores, en este orden (cada uno con el texto fijado en el issue): entrega ya confirmada,
+    `Conflicto` (CA-7); entrega que no va en camino ni reportada, `Conflicto` (CL-3); QR
+    desconocido o de otro beneficiario, `Conflicto` con el mismo texto y el mismo código HTTP,
+    para que el rechazo no revele si el identificador existió (CA-5); QR revocado o
+    reemplazado, `Prohibido` (CA-6). Cada rechazo queda en la auditoría.
+    """
+    estado = entrega["estado"]
+    if estado == "confirmada":
+        _rechazar(sesion, entrega, "ya_confirmada", Conflicto(TEXTO_YA_CONFIRMADA), via=via)
+    if estado not in _ESCANEABLES:
+        _rechazar(sesion, entrega, "estado_no_escaneable", Conflicto(_texto_no_escaneable(estado)), via=via)
+    codigo = codigo_qr if isinstance(codigo_qr, str) else ""
+    estado_qr = identidad.estado_del_qr(sesion, codigo)
+    if estado_qr == "inexistente":
+        _rechazar(sesion, entrega, "qr_desconocido", Conflicto(TEXTO_QR_AJENO), via=via)
+    if estado_qr == "revocado":
+        _rechazar(sesion, entrega, "qr_revocado", Prohibido(TEXTO_QR_REVOCADO), via=via)
+    if str(identidad.resolver_qr(sesion, codigo)) != entrega["beneficiario_id"]:
+        _rechazar(sesion, entrega, "qr_ajeno", Conflicto(TEXTO_QR_AJENO), via=via)
+
+
+def _nombre_del_negocio(negocios: list[Fila], jornada: Fila) -> str:
+    en_zona = [n for n in negocios if n.get("zona_codigo") == jornada.get("zona_codigo")] or negocios
+    return "; ".join(n["nombre"] for n in en_zona) or SIN_DATO
+
+
+# SIMULADO: lo reemplaza el issue #19
+def escanear_qr(sesion: Sesion, entrega_id: UUID, codigo_qr: str) -> Fila:
+    """Valida el QR de la entrega sin confirmarla y devuelve solo negocio, apoyo y entidad (CA-3).
+
+    Es el primer paso: el beneficiario presente ve esos tres datos y acepta en un segundo paso
+    (`confirmar_con_qr`). No cambia la entrega, no guarda ni devuelve el código (CA-16) y deja
+    en la auditoría el intento que se rechaza (CL-6). Errores y textos: `_validar_qr`. Una
+    entrega que no es de quien escanea es `NoEncontrado` (CA-15).
+
+    El entregador no lee negocios, jornadas ni la organización por política: igual que
+    `mis_entregas`, la simulación lee esos tres datos con permisos propios
+    (`simulacion.como_entidad`) y solo después de comprobar con su propia sesión que la
+    entrega es suya. En PostgreSQL lo reemplaza una función SQL con permisos propios.
+    """
+    _exigir_quien_escanea(sesion)
+    entrega = _entrega(sesion, entrega_id)
+    _validar_qr(sesion, entrega, codigo_qr, via="escaneo")
+    with simulacion.como_entidad(sesion) as lectura:
+        jornada = _obtener("jornada", entrega["jornada_id"], lectura) or {}
+        programa = (_obtener("programa", jornada["programa_id"], lectura) if jornada else None) or {}
+        negocios = registro.listar_negocios(lectura, UUID(entrega["beneficiario_id"]))
+    organizacion = identidad.obtener_organizacion(sesion, entrega["organizacion_id"]) or {}
+    return {
+        "negocio": _nombre_del_negocio(negocios, jornada),
+        "apoyo": programa.get("tipo_apoyo") or SIN_DATO,
+        "entidad": organizacion.get("nombre") or SIN_DATO,
+    }
 
 
 # SIMULADO: lo reemplaza el issue #19
@@ -362,9 +524,11 @@ def confirmar_con_qr(
     """Única vía a 'confirmada': el QR debe ser vigente y de esa entrega. Reglas 2 y 3.
 
     Se confirma desde 'en_camino' o 'reportada'. Errores, en el orden en que se evalúan:
-    entrega inexistente o ajena, `NoEncontrado`; ya anulada o cancelada, `Conflicto`; QR que
-    no existe, `ValorInvalido`; QR revocado o reemplazado, `Prohibido`; QR de otro
-    beneficiario, `Conflicto`; entrega que no va en camino, `Conflicto`.
+    entrega inexistente o ajena, `NoEncontrado`; ya anulada o cancelada, `Conflicto`; ya
+    confirmada, `Conflicto` ("Esta entrega ya fue confirmada."); que no vaya en camino ni
+    reportada, `Conflicto`; QR desconocido o de otro beneficiario, `Conflicto` ("Este QR no
+    corresponde a esta entrega."); QR revocado o reemplazado, `Prohibido` ("Este QR ya no es
+    válido."). Los rechazos del escaneo quedan en la auditoría aunque la transacción se revierta.
 
     Idempotencia: con la misma `clave_idempotencia`, una petición repetida devuelve el
     resultado de la primera y no agrega un evento. Sin clave, o con otra, confirmar una
@@ -373,35 +537,316 @@ def confirmar_con_qr(
     `aceptacion_beneficiario=False` es el beneficiario que niega la entrega o reporta un
     problema: la entrega pasa a 'observada' para revisión humana y no se confirma. Por omisión
     es True para no romper a quien ya llamaba; la interfaz lo manda explícito.
+
+    Al confirmar quedan beneficiario, entrega, entregador, hora y quién en el historial y en la
+    auditoría (CA-4). Nunca se guarda el código del QR (CA-16).
     """
-    llave = None if clave_idempotencia is None else (str(entrega_id), clave_idempotencia)
-    if llave is not None:
-        with simulacion.lock:
-            previo = simulacion.claves_idempotencia.get(llave)
-        if previo is not None and _obtener("entrega", entrega_id, sesion) is not None:
-            return dict(previo)
+    _exigir_quien_escanea(sesion)
+    llave = _llave(sesion, entrega_id, "confirmacion", clave_idempotencia)
+    previo = _repetida(llave)
+    if previo is not None and _obtener("entrega", entrega_id, sesion) is not None:
+        return previo
+    entrega = _entrega(sesion, entrega_id)
+    _validar_qr(sesion, entrega, codigo_qr, via="confirmacion")
+    nuevo_estado = "confirmada" if aceptacion_beneficiario else "observada"
+    quien = {"beneficiario_id": entrega["beneficiario_id"], "entregador_id": entrega["entregador_id"]}
+    with simulacion.como_entidad(sesion) as escritura:  # simula la función con permisos propios del issue 19
+        repo = escritura.repo("entregas")
+        nueva = repo.actualizar(  # fija el entregador validado: si lo reasignaron entre tanto, la base lo rechaza (0004)
+            "entrega", entrega["id"], {"estado": nuevo_estado, "entregador_id": entrega["entregador_id"]}
+        )
+        repo.auditar(
+            "entrega.confirmar" if aceptacion_beneficiario else "entrega.observar", "entrega", entrega["id"],
+            {"via": "qr", "de": entrega["estado"], "actor_rol": sesion.claims.rol, **quien},
+        )
+        _registrar(
+            sesion, escritura, entrega, nuevo_estado, via="qr", **quien,
+            **({} if aceptacion_beneficiario else {"origen": ORIGEN_SIN_ACEPTACION}),
+        )
+    _recordar(llave, nueva)
+    return nueva
+
+
+# SIMULADO: lo reemplaza el issue #19
+def confirmar_sin_qr(
+    sesion: Sesion, entrega_id: UUID, *, motivo: str, nota: str, clave_idempotencia: str | None = None
+) -> Fila:
+    """Procedimiento alternativo del entregador cuando no hay teléfono o QR (CA-14). Nunca confirma.
+
+    `motivo` es uno de `MOTIVOS_ALTERNATIVOS` (sin_telefono, sin_qr, qr_ilegible) y `nota` un
+    texto breve. La entrega se registra como 'reportada' (si venía en camino) y pasa a
+    'observada' con el origen "confirmación alternativa": queda para revisión humana, no
+    figura como confirmada ni como verificada, y la entidad la autoriza o la descarta al
+    resolver la observación (`resolver_observacion`). Solo el entregador de la entrega, y solo
+    desde 'en_camino' o 'reportada'. Repetir con la misma clave devuelve el resultado de la
+    primera. La nota queda en el historial y no en la auditoría, porque puede traer datos
+    personales.
+    """
+    if sesion.claims.rol != ROL_ENTREGADOR:
+        raise Prohibido("El procedimiento alternativo lo inicia el entregador.")
+    if motivo not in MOTIVOS_ALTERNATIVOS:
+        raise ValorInvalido("El motivo debe ser uno de: " + ", ".join(MOTIVOS_ALTERNATIVOS.values()) + ".")
+    texto = _nota(nota)
+    llave = _llave(sesion, entrega_id, "alternativa", clave_idempotencia)
+    previo = _repetida(llave)
+    if previo is not None and _obtener("entrega", entrega_id, sesion) is not None:
+        return previo
     entrega = _entrega(sesion, entrega_id)
     if entrega["estado"] == "confirmada":
-        raise Conflicto("La entrega ya fue confirmada.")
-    if entrega["estado"] not in ("en_camino", "reportada"):
-        raise Conflicto("Solo se confirma una entrega que va en camino o que el entregador reportó.")
-    estado_qr = identidad.estado_del_qr(sesion, codigo_qr)
-    if estado_qr == "inexistente":
-        raise ValorInvalido("El QR no existe o no se reconoce.")
-    if estado_qr == "revocado":
-        raise Prohibido("El QR fue revocado o reemplazado por uno nuevo.")
-    if str(identidad.resolver_qr(sesion, codigo_qr)) != entrega["beneficiario_id"]:
-        raise Conflicto("El QR no pertenece al beneficiario de esta entrega.")
-    nuevo_estado = "confirmada" if aceptacion_beneficiario else "observada"
-    with simulacion.como_entidad(sesion) as escritura:  # simula la función con permisos propios del issue 19
-        nueva = escritura.repo("entregas").actualizar("entrega", entrega_id, {"estado": nuevo_estado})
-        escritura.repo("entregas").auditar(
-            "entrega.confirmar" if aceptacion_beneficiario else "entrega.observar", "entrega", entrega_id, {"via": "qr"}
+        _rechazar(sesion, entrega, "ya_confirmada", Conflicto(TEXTO_YA_CONFIRMADA), via="alternativa")
+    if entrega["estado"] not in _ESCANEABLES:
+        _rechazar(
+            sesion, entrega, "estado_no_admite_alternativa",
+            Conflicto(f"Esta entrega está en estado {NOMBRES_DE_ESTADO[entrega['estado']]} y no admite el procedimiento alternativo."),
+            via="alternativa",
         )
-        _registrar(sesion, escritura, entrega, nuevo_estado, via="qr")
-    if llave is not None:
-        with simulacion.lock:
-            simulacion.claves_idempotencia[llave] = dict(nueva)
+    detalle = {"origen": ORIGEN_ALTERNATIVO, "motivo": motivo, "nota": texto}
+    with simulacion.como_entidad(sesion) as escritura:  # el entregador no pasa de reportada a observada por política
+        repo = escritura.repo("entregas")
+        actual = entrega
+        if actual["estado"] == "en_camino":
+            repo.actualizar("entrega", entrega["id"], {"estado": "reportada", "entregador_id": entrega["entregador_id"]})
+            _registrar(sesion, escritura, actual, "reportada", **detalle)
+            actual = {**actual, "estado": "reportada"}
+        nueva = repo.actualizar("entrega", entrega["id"], {"estado": "observada", "entregador_id": entrega["entregador_id"]})
+        repo.auditar(
+            "entrega.confirmacion_alternativa", "entrega", entrega["id"],
+            {"origen": ORIGEN_ALTERNATIVO, "motivo": motivo, "de": entrega["estado"], "actor_rol": sesion.claims.rol},
+        )
+        _registrar(sesion, escritura, actual, "observada", **detalle)
+    _recordar(llave, nueva)
+    return nueva
+
+
+# --------------------------------------------- observación, resolución y apoyos
+
+def _nota(nota: str) -> str:
+    texto = " ".join((nota or "").split())
+    if not texto:
+        raise ValorInvalido("Escriba una nota breve.")
+    if len(texto) > MAX_NOTA:
+        raise ValorInvalido(f"La nota admite hasta {MAX_NOTA} caracteres.")
+    return texto
+
+
+def _vista_de_apoyo(lectura: Sesion, entrega: Fila) -> Fila:
+    """Lo que el comerciante ve de una entrega suya: estado, entidad y apoyo. Sin puntajes (CA-19)."""
+    jornada = _obtener("jornada", entrega["jornada_id"], lectura) or {}
+    programa = (_obtener("programa", jornada["programa_id"], lectura) if jornada else None) or {}
+    organizacion = identidad.obtener_organizacion(lectura, entrega["organizacion_id"]) or {}
+    return {
+        "id": entrega["id"],
+        "estado": entrega["estado"],
+        "entidad": organizacion.get("nombre") or SIN_DATO,
+        "apoyo": programa.get("tipo_apoyo") or SIN_DATO,
+        "fecha": jornada.get("fecha"),
+        "puede_reportar": entrega["estado"] in _OBSERVABLES_POR_EL_BENEFICIARIO,
+    }
+
+
+def _propias_del_comerciante(sesion: Sesion) -> set[str]:
+    if sesion.claims.rol != ROL_COMERCIANTE:
+        raise Prohibido("Mis apoyos es solo del comerciante.")
+    return {b["id"] for b in identidad.listar_beneficiarios(sesion)}
+
+
+# SIMULADO: lo reemplaza el issue #19
+def mis_apoyos(sesion: Sesion) -> list[Fila]:
+    """Las entregas del comerciante en estado reportada, confirmada u observada (CA-13, CA-19).
+
+    Cada fila trae `id`, `estado`, `entidad`, `apoyo`, `fecha` de la jornada y si `puede_reportar`
+    un problema. No trae puntajes ni datos de otras personas, de otros negocios ni de quien
+    entregó. Salen primero las más recientes.
+
+    Las entregas son de la entidad y la política de la tabla no las deja leer al comerciante:
+    la simulación las lee con una sesión de entidad por organización
+    (`simulacion.sesiones_por_organizacion`) y devuelve solo esas columnas. En PostgreSQL lo
+    reemplaza una función SQL con permisos propios (pedido al carril 1).
+    """
+    if sesion.claims.rol != ROL_COMERCIANTE:
+        return []  # como toda lectura: a quien no le corresponde, la lista vacía
+    propias = _propias_del_comerciante(sesion)
+    filas: list[Fila] = []
+    if propias:
+        for _, lectura in simulacion.sesiones_por_organizacion(sesion):
+            filas += [
+                _vista_de_apoyo(lectura, e) for e in listar_entregas(lectura)
+                if e["beneficiario_id"] in propias and e["estado"] in _ENTREGADAS
+            ]
+    filas.sort(key=lambda f: f["id"])
+    return sorted(filas, key=lambda f: (f["fecha"] is not None, f["fecha"] or ""), reverse=True)  # recientes primero
+
+
+# SIMULADO: lo reemplaza el issue #19
+def observar_entrega(
+    sesion: Sesion, entrega_id: UUID, *, motivo: str, nota: str, clave_idempotencia: str | None = None
+) -> Fila:
+    """El comerciante dice "No recibí esta entrega" o "Reportar un problema" y la entrega pasa a observada (CA-13).
+
+    `motivo` es `no_recibi` o `problema`; `nota` es un texto breve y obligatorio. Solo desde
+    'reportada' o 'confirmada' (`Conflicto` en otro caso). La entrega deja de sumar al puntaje y
+    de contar como verificada (CL-5) y la entidad la ve para revisión humana. Una entrega que no
+    es suya, o que no existe, es `NoEncontrado` sin distinguir los dos casos (CL-8). Devuelve la
+    misma vista que `mis_apoyos`. Repetir con la misma clave devuelve el resultado de la primera.
+
+    El cambio lo escribe una sesión de entidad de la organización dueña de la entrega, porque el
+    comerciante no escribe en la tabla (simulación de una función SQL con permisos propios,
+    pedido al carril 1). Quien lo pidió queda en el historial y, con su propia sesión, en la
+    auditoría. La nota queda en el historial y no en la auditoría.
+    """
+    propias = _propias_del_comerciante(sesion)
+    if motivo not in MOTIVOS_DE_OBSERVACION:
+        raise ValorInvalido("El motivo debe ser: " + " o ".join(MOTIVOS_DE_OBSERVACION.values()) + ".")
+    texto = _nota(nota)
+    llave = _llave(sesion, entrega_id, "observacion", clave_idempotencia)
+    previo = _repetida(llave)
+    if previo is not None:
+        return previo
+    objetivo = str(entrega_id)
+    resultado: Fila | None = None
+    fallo: Exception | None = None
+    for _, escritura in simulacion.sesiones_por_organizacion(sesion):  # se recorre completa: no se corta el generador
+        entrega = _obtener("entrega", objetivo, escritura)
+        if entrega is None or entrega["beneficiario_id"] not in propias or entrega["anulado_en"] is not None:
+            continue
+        if entrega["estado"] not in _OBSERVABLES_POR_EL_BENEFICIARIO:
+            fallo = Conflicto(f"Esta entrega está en estado {NOMBRES_DE_ESTADO[entrega['estado']]} y no se puede reportar.")
+            continue
+        nueva = escritura.repo("entregas").actualizar("entrega", entrega["id"], {"estado": "observada"})
+        escritura.repo("entregas").auditar(
+            "entrega.observar", "entrega", entrega["id"],
+            {"origen": ORIGEN_BENEFICIARIO, "motivo": motivo, "de": entrega["estado"], "actor_rol": sesion.claims.rol,
+             "actor_usuario_id": None if sesion.claims.usuario_id is None else str(sesion.claims.usuario_id)},
+        )
+        _registrar(sesion, escritura, entrega, "observada", origen=ORIGEN_BENEFICIARIO, motivo=motivo, nota=texto)
+        resultado = _vista_de_apoyo(escritura, nueva)
+    if fallo is not None:
+        raise fallo
+    if resultado is None:
+        raise NoEncontrado("La entrega no existe o la sesión no puede verla.")
+    auditoria.registrar(sesion, "entrega.observar", "entrega", objetivo, {"origen": ORIGEN_BENEFICIARIO, "motivo": motivo})
+    _recordar(llave, resultado)
+    return resultado
+
+
+def _observacion_vigente(historial: list[Fila]) -> tuple[Fila | None, bool]:
+    """(el evento que dejó la entrega en observada, si ya tiene una resolución)."""
+    ultimo = None
+    for i, evento in enumerate(historial):
+        if evento["estado_nuevo"] == "observada" and evento["estado_anterior"] != "observada":
+            ultimo = i
+    if ultimo is None:
+        return None, False
+    return historial[ultimo], any("resolucion" in e for e in historial[ultimo + 1:])
+
+
+# SIMULADO: lo reemplaza el issue #19
+def resolver_observacion(sesion: Sesion, entrega_id: UUID, *, resultado: str, motivo: str) -> Fila:
+    """Una persona de la entidad resuelve una entrega observada, con motivo (CA-20).
+
+    `resultado` es `se_sostiene` (la entrega sigue observada y no cuenta) o `se_desestima` (vuelve
+    al estado que tenía antes de la observación, según el historial). Una confirmación
+    alternativa desestimada vuelve a 'reportada' y nunca a 'confirmada'. Se agrega un evento de
+    resolución al historial y una observación se resuelve una sola vez. Si el historial no
+    conoce el estado previo (la semilla no trae historial), vuelve a 'reportada': nunca
+    se acredita como confirmada sin el escaneo que la confirmó. Una entrega de otra entidad es
+    `NoEncontrado` (CL-7); quien solo consulta, `Prohibido`.
+    """
+    simulacion.exigir_operador(sesion, "Resolver una entrega observada")
+    if resultado not in RESULTADOS:
+        raise ValorInvalido("El resultado debe ser se_sostiene o se_desestima.")
+    texto = " ".join((motivo or "").split())
+    if not texto:
+        raise ValorInvalido("Resolver una observación exige un motivo.")
+    entrega = _entrega(sesion, entrega_id)
+    if entrega["estado"] != "observada":
+        raise Conflicto("Solo se resuelve una entrega observada.")
+    observacion, resuelta = _observacion_vigente(historial_de_entrega(sesion, entrega_id))
+    if resuelta:
+        raise Conflicto("Esta observación ya fue resuelta.")
+    origen = None if observacion is None else observacion.get("origen")
+    previo = None if observacion is None else observacion["estado_anterior"]
+    sin_historial = previo not in _VUELVE_A
+    if sin_historial or (origen == ORIGEN_ALTERNATIVO and previo == "confirmada"):
+        previo = "reportada"
+    nuevo_estado = previo if resultado == "se_desestima" else "observada"
+    repo = sesion.repo("entregas")
+    nueva = entrega if nuevo_estado == "observada" else repo.actualizar("entrega", entrega["id"], {"estado": nuevo_estado})
+    repo.auditar(
+        "entrega.resolver", "entrega", entrega["id"], {"resultado": resultado, "de": "observada", "a": nuevo_estado},
+    )
+    _registrar(
+        sesion, sesion, entrega, nuevo_estado, tipo="resolucion", resolucion=resultado, motivo=texto,
+        **({"origen": origen} if origen else {}),
+        **({"estado_previo_sin_historial": True} if sin_historial and resultado == "se_desestima" else {}),
+    )
+    return nueva
+
+
+# ----------------------------------------------- entregador desactivado (CA-22)
+
+def _entregador_desactivado(sesion: Sesion, entrega: Fila, memoria: dict[str, bool] | None = None) -> bool:
+    entregador_id = entrega["entregador_id"]
+    if entregador_id is None:
+        return False
+    if memoria is not None and entregador_id in memoria:
+        return memoria[entregador_id]
+    fila = identidad.obtener_entregador(sesion, entregador_id)
+    desactivado = fila is not None and fila.get("anulado_en") is not None
+    if memoria is not None:
+        memoria[entregador_id] = desactivado
+    return desactivado
+
+
+def _del_entregador_desactivado(sesion: Sesion, entrega_id: UUID, que: str, motivo: str) -> tuple[Fila, str]:
+    simulacion.exigir_operador(sesion, que)
+    texto = " ".join((motivo or "").split())
+    if not texto:
+        raise ValorInvalido(f"{que} exige un motivo.")
+    entrega = _entrega(sesion, entrega_id)
+    if entrega["estado"] not in _CON_ENTREGADOR_DESACTIVADO:
+        raise Conflicto("Solo se atiende una entrega asignada, en camino o reportada.")
+    if not _entregador_desactivado(sesion, entrega):
+        raise Conflicto("El entregador de esta entrega sigue activo.")
+    return entrega, texto
+
+
+def reasignar_entrega(sesion: Sesion, entrega_id: UUID, entregador_id: UUID, motivo: str) -> Fila:
+    """Pasa a otro entregador una entrega en camino o reportada cuyo entregador se desactivó (CA-22).
+
+    Exige motivo. La entrega conserva su estado y se agrega un evento de reasignación al
+    historial; nada se borra. El nuevo entregador debe ser vigente y de la organización. Una
+    entrega asignada (que aún no salió) se reasigna con `asignar_entregador`.
+    """
+    entrega, texto = _del_entregador_desactivado(sesion, entrega_id, "Reasignar una entrega", motivo)
+    if entrega["estado"] == "asignada":
+        raise Conflicto("Una entrega asignada se reasigna con la asignación de entregador.")
+    _entregador_vigente(sesion, entregador_id)
+    repo = sesion.repo("entregas")
+    nueva = repo.actualizar("entrega", entrega["id"], {"entregador_id": str(entregador_id)})
+    repo.auditar(
+        "entrega.reasignar", "entrega", entrega["id"],
+        {"estado": entrega["estado"], "entregador_anterior": entrega["entregador_id"], "entregador_id": str(entregador_id)},
+    )
+    _registrar(
+        sesion, sesion, entrega, entrega["estado"], tipo="reasignacion", motivo=texto,
+        entregador_anterior=entrega["entregador_id"], entregador_id=str(entregador_id),
+    )
+    return nueva
+
+
+def cancelar_entrega(sesion: Sesion, entrega_id: UUID, motivo: str) -> Fila:
+    """Cancela una entrega asignada, en camino o reportada cuyo entregador se desactivó, con motivo (CA-22).
+
+    La entrega se anula con el motivo "cancelada: ..." (autor y fecha incluidos) y su historial
+    recibe el evento de cancelación; nada se borra. Deja de contar para el puntaje y para el
+    observatorio.
+    """
+    entrega, texto = _del_entregador_desactivado(sesion, entrega_id, "Cancelar una entrega", motivo)
+    repo = sesion.repo("entregas")
+    nueva = repo.anular("entrega", entrega["id"], f"cancelada: {texto}")
+    repo.auditar("entrega.cancelar", "entrega", entrega["id"], {"estado": entrega["estado"]})
+    _registrar(sesion, sesion, entrega, CANCELADA, tipo="cancelacion", motivo=texto)
     return nueva
 
 
@@ -590,7 +1035,6 @@ def mis_entregas(sesion: Sesion) -> list[Fila]:
     return sorted(filas, key=lambda f: orden[f["situacion"]])
 
 
-# SIMULADO: lo reemplaza el issue #18
 def conteos_confirmadas_por_zona(sesion: Sesion) -> dict[str, dict[str, int]]:
     """Entregas confirmadas por zona de la jornada, de la organización de la sesión, para el observatorio.
 
