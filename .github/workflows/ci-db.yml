@@ -11,6 +11,7 @@ on:
       - "src/tests/**"
       - "scripts/verificar_esquema_json.py"
       - "scripts/preparar_postgres_ci.py"
+      - "scripts/iniciar_postgis_ci.ps1"
       - "deploy/postgres/**"
       - ".github/workflows/ci-db.yml"
   pull_request:
@@ -23,6 +24,7 @@ on:
       - "src/tests/**"
       - "scripts/verificar_esquema_json.py"
       - "scripts/preparar_postgres_ci.py"
+      - "scripts/iniciar_postgis_ci.ps1"
       - "deploy/postgres/**"
       - ".github/workflows/ci-db.yml"
   merge_group:
