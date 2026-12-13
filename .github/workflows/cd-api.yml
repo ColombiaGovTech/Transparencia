@@ -200,6 +200,25 @@ jobs:
             done <<< "$rutas"
           fi
 
+          # Staging solo guarda datos ficticios y su semilla se cifra con las llaves de
+          # ejemplo de la plantilla (scripts/generar_datos_simulados.py). Con otras llaves
+          # el QR, el contacto y las búsquedas por documento o teléfono fallan al descifrar.
+          # Por eso staging toma de la plantilla las llaves de seudónimo, cifrado e índice
+          # ciego. Production sigue exigiendo sus secrets y la API rechaza allí las de ejemplo.
+          if [ "$TARGET_ENV" = "staging" ]; then
+            SECRET_SEUDONIMO_LLAVE_V1="$(jq -r '.seguridad.seudonimo.llaves["1"]' "$template")"
+            SECRET_CIFRADO_LLAVE_V1="$(jq -r '.seguridad.cifrado.llaves["1"]' "$template")"
+            SECRET_INDICE_CIEGO_LLAVE_V1="$(jq -r '.seguridad.indice_ciego.llaves["1"]' "$template")"
+            for valor in "$SECRET_SEUDONIMO_LLAVE_V1" "$SECRET_CIFRADO_LLAVE_V1" "$SECRET_INDICE_CIEGO_LLAVE_V1"; do
+              # Las llaves van en base64; las de ejemplo empiezan, decodificadas, por EJEMPLO-INSEGURO.
+              case "$(printf '%s' "$valor" | base64 -d 2>/dev/null | head -c 16)" in
+                EJEMPLO-INSEGURO) ;;
+                *) echo "::error::La plantilla no trae una llave de ejemplo para staging."; exit 1 ;;
+              esac
+            done
+            echo "Staging usa las llaves de ejemplo de seudónimo, cifrado e índice ciego (datos ficticios)."
+          fi
+
           faltan=0
           for par in \
             "DATABASE_URL:SECRET_DATABASE_URL" \
