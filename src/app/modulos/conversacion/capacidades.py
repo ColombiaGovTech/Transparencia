@@ -65,19 +65,32 @@ class Extractor(Protocol):
 
 # ------------------------------------------------------------------ registro de capacidades
 
+class Sintetizador(Protocol):
+    """Recibe un texto ya curado y devuelve el audio (MP3) con la voz configurada (ADR 0015)."""
+
+    proveedor: str
+
+    def sintetizar(self, texto: str) -> bytes: ...
+
+
 @dataclass
 class _Activas:
     transcriptor: Transcriptor | None = None
     extractor: Extractor | None = None
+    sintetizador: Sintetizador | None = None
 
 
 _ACTIVAS = _Activas()
 
 
-def fijar(*, transcriptor: Transcriptor | None = None, extractor: Extractor | None = None) -> None:
+def fijar(
+    *, transcriptor: Transcriptor | None = None, extractor: Extractor | None = None,
+    sintetizador: Sintetizador | None = None,
+) -> None:
     """Registra las implementaciones activas (al arrancar, o un doble en las pruebas)."""
     _ACTIVAS.transcriptor = transcriptor
     _ACTIVAS.extractor = extractor
+    _ACTIVAS.sintetizador = sintetizador
 
 
 def transcriptor() -> Transcriptor | None:
@@ -86,6 +99,10 @@ def transcriptor() -> Transcriptor | None:
 
 def extractor() -> Extractor | None:
     return _ACTIVAS.extractor
+
+
+def sintetizador() -> Sintetizador | None:
+    return _ACTIVAS.sintetizador
 
 
 def validar_audio(audio: bytes | None, tipo_mime: str | None) -> str:
@@ -162,3 +179,18 @@ class ExtractorDePrueba:
             if clave in texto:
                 return Extraccion(campos=campos, inference_geo="us")
         return Extraccion(campos=self.por_defecto, inference_geo="us")
+
+
+@dataclass
+class SintetizadorDePrueba:
+    """Devuelve bytes fijos por texto y guarda los textos que recibió (para probar que solo sale texto curado)."""
+
+    proveedor: str = "Sintetizador de prueba"
+    falla: bool = False
+    recibidos: list[str] = field(default_factory=list)
+
+    def sintetizar(self, texto: str) -> bytes:
+        self.recibidos.append(texto)
+        if self.falla:
+            raise FalloDelProveedor("fallo simulado")
+        return b"ID3" + texto.encode("utf-8")[:32]

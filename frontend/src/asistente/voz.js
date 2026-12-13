@@ -69,7 +69,35 @@ export function leer(texto, { privada = false, alEmpezar, alTerminar } = {}) {
   return true;
 }
 
+// Audio de la voz de Don Dato (MP3 de la API). Se reproduce desde la memoria y se libera al terminar.
+let sonando = null;
+
+export function reproducir(blob, { alEmpezar, alTerminar } = {}) {
+  callar();
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  const soltar = () => {
+    URL.revokeObjectURL(url);
+    if (sonando === audio) sonando = null;
+    alTerminar?.();
+  };
+  audio.onplay = () => alEmpezar?.();
+  audio.onended = soltar;
+  audio.onerror = soltar;
+  sonando = audio;
+  return audio.play().then(() => true, () => {
+    soltar();
+    return false;
+  });
+}
+
 export function callar() {
+  try {
+    sonando?.pause();
+  } catch {
+    /* ya terminó */
+  }
+  sonando = null;
   try {
     window.speechSynthesis?.cancel();
   } catch {

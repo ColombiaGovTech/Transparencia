@@ -18,6 +18,7 @@ from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import Response as RespuestaCruda
 from pydantic import BaseModel, Field
 
 from ...nucleo import datos, limite
@@ -114,11 +115,31 @@ async def preguntar(entrada: Pregunta, request: Request, response: Response) -> 
         return contrato.responder(s, pantalla=entrada.pantalla, texto=entrada.texto, publico=claims is None)
 
 
+class Hablar(BaseModel):
+    pantalla: str | None = Field(default=None, max_length=80)
+    tema: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/hablar")
+async def hablar(entrada: Hablar, request: Request, response: Response) -> RespuestaCruda:
+    """Audio MP3 del saludo o de un tema curado de la pantalla, con la voz de Don Dato (ADR 0015).
+
+    Solo recibe identificadores, no texto libre: lo que sale hacia el proveedor es siempre ayuda curada.
+    """
+    claims = await _claims(request, response)
+    # No descuenta del tope de preguntas: el texto es curado y su audio queda en caché (costo acotado).
+    with _sesion(request, claims, contar=False) as s:
+        audio = contrato.hablar(s, pantalla=entrada.pantalla, tema=entrada.tema, publico=claims is None)
+    return RespuestaCruda(content=audio, media_type="audio/mpeg", headers={"cache-control": "no-store"})
+
+
 @router.post("/voz")
 async def voz(request: Request, response: Response) -> dict[str, Any]:
     """Nota de voz (Content-Type: audio/...) a texto; la interfaz la envía luego como pregunta (CA-8)."""
     response.headers.update(_SIN_CACHE)
     claims = await _claims(request, response)
+    if claims is not None and claims.rol != ROL_COMERCIANTE:
+        raise HTTPException(status_code=403, detail=contrato.NO_ATIENDE, headers=_SIN_CACHE)
     # El tope de voz se cuenta antes de leer el cuerpo: una nota rechazada no consume ancho de banda.
     if not TOPE_VOZ.permitir(limite.agrupar_cliente(limite.ip_cliente(request)), NOTAS_DE_VOZ_POR_HORA):
         raise HTTPException(
@@ -134,4 +155,6 @@ async def voz(request: Request, response: Response) -> dict[str, Any]:
             break
         partes.append(parte)
     with _sesion(request, claims) as s:
-        return contrato.transcribir_pregunta(s, audio=b"".join(partes), tipo_mime=request.headers.get("content-type"))
+        return contrato.transcribir_pregunta(
+            s, audio=b"".join(partes), tipo_mime=request.headers.get("content-type"), publico=claims is None,
+        )

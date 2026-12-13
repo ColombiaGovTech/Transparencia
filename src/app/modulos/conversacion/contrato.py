@@ -275,8 +275,27 @@ def aviso_de_voz() -> str:
     return (
         f"Si usted habla, su voz se envía a {voz.proveedor}, que la convierte en texto en {voz.pais} "
         "y no la conserva después de transcribirla (ADR 0005). TRAZA tampoco guarda el audio. "
-        "Hablar es opcional: puede escribir."
+        "No diga su documento, su celular ni su clave en la nota. Hablar es opcional: puede escribir."
     )
+
+
+def voz_de_salida_disponible() -> bool:
+    """True si hay un proveedor de texto a voz registrado (la misma llave de la transcripción)."""
+    return capacidades.sintetizador() is not None
+
+
+def sintetizar_voz(texto: str) -> bytes:
+    """Audio MP3 del texto con la voz configurada (ADR 0015). Recibe solo texto curado, nunca datos de una persona.
+
+    Lanza ValorInvalido si la voz de salida está apagada o el proveedor falla.
+    """
+    s = capacidades.sintetizador()
+    if s is None:
+        raise ValorInvalido("La voz de Don Dato no está disponible. La respuesta sigue escrita.")
+    try:
+        return s.sintetizar(texto)
+    except capacidades.FalloDelProveedor:
+        raise ValorInvalido("No pudimos generar la voz. La respuesta sigue escrita.") from None
 
 
 def retirar_sensibles(texto: str) -> str:
