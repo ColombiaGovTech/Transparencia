@@ -532,3 +532,20 @@ def test_de_punta_a_punta_con_el_motor_real_de_registro(api):
     ).json()
     assert fila["fase"] == "confirmado", fila["mensajes"][-1]
     assert fila["resultado"]["beneficiario_id"]
+
+def test_en_whatsapp_se_pide_la_clave_para_poder_volver_a_entrar(doble, sesion):
+    """Quien se registra por WhatsApp entra luego con su teléfono y esa clave."""
+    con_ia()
+    fila = contrato.iniciar_conversacion(sesion, canal="whatsapp")
+    cid = fila["conversacion_id"]
+    contrato.responder_aviso(sesion, conversacion_id=cid, acepta=False)
+    for respuesta in (
+        "Ana Ficticia", "Tienda Ficticia", "Cali", "San Antonio", "Calle 1 # 2-3",
+        "Se me cayó el local", "3105559999", "CC 1000099999",
+    ):
+        fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=respuesta)
+    assert fila["pregunta"]["campo"] == "clave"
+    fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="482913")
+    assert fila["pregunta"]["campo"] == "clave_confirmacion"
+    fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="482913")
+    assert fila["fase"] == motor.FASE_RESUMEN
