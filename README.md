@@ -31,11 +31,18 @@ docs/desarrollo/contratos.md  # Módulos, contratos, issues dueños y reglas de 
 deploy/vps/
   bootstrap-vps.sh            # Aprovisionamiento inicial del VPS (root)
   transparencia-deploy.sh     # Wrapper instalado en /usr/local/sbin
+deploy/postgres/
+  instalar.sh                 # PostgreSQL 18 + PostGIS 3.7 (root)
+  roles.sql                   # Cinco roles del clúster
+  provision.sh                # Bases, extensiones, permisos y contraseñas
+  migrar-remoto.sh            # Respaldo previo + migraciones desde el CD
 .github/workflows/
   ci-frontend.yml             # Build + artefacto frontend-build
   cd-frontend.yml             # Deploy manual a Cloudflare Pages (staging / production)
   ci-api.yml                  # Build de validación + artefacto api-source
   cd-api.yml                  # Deploy manual de la API a la VPS (staging / production)
+  ci-db.yml                   # Migraciones y pruebas sobre PostGIS desechable
+  cd-db.yml                   # Respaldo + migraciones en la VPS (staging / production)
 ```
 
 ## Cómo funcionan los entornos

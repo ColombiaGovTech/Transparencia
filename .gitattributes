@@ -8,6 +8,7 @@
 # Python y requirements con LF.
 *.py text eol=lf
 *.txt text eol=lf
+*.sql text eol=lf
 
 # Migraciones SQL con LF: el checksum del migrador debe ser igual en todos los equipos.
 *.sql text eol=lf

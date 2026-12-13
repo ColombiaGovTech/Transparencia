@@ -1,0 +1,112 @@
+name: CD Pipeline - DB
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Entorno de la base (staging / production)"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      run_id:
+        description: "ID de la ejecución de CI que generó el artefacto (opcional; si se omite, usa el último de main)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  migrar:
+    name: Migraciones DB (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+    concurrency:
+      group: cd-db-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      GIT_DEFAULT_HASH: sha256
+      TARGET_ENV: ${{ inputs.environment }}
+      VPS_HOST: ${{ vars.VPS_HOST || '116.203.114.120' }}
+      VPS_USER: ${{ vars.VPS_USER || 'hackathon' }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download API source
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          workflow: ci-api.yml
+          run_id: ${{ inputs.run_id }}
+          branch: main
+          name: api-source
+          path: ./artifact
+          search_artifacts: true
+
+      - name: Extract source
+        run: |
+          mkdir -p ./source
+          tar -xzf ./artifact/api-source.tar.gz -C ./source
+          test -f ./source/requirements.txt
+          test -f ./source/app/main.py
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          if [ -n "${VPS_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            echo "::warning::VPS_KNOWN_HOSTS no está definido; usando ssh-keyscan."
+            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts
+          fi
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Upload source to VPS
+        run: |
+          ROOT="/opt/transparencia-api-${TARGET_ENV}"
+          ssh "${VPS_USER}@${VPS_HOST}" "mkdir -p '${ROOT}/src'"
+          rsync -az --delete \
+            --exclude venv \
+            --exclude .venv \
+            --exclude __pycache__ \
+            ./source/ "${VPS_USER}@${VPS_HOST}:${ROOT}/src/"
+
+      - name: Backup and apply migrations
+        env:
+          ADMIN_URL_SECRET: ${{ secrets.TRAZA_ADMIN_DATABASE_URL }}
+        run: |
+          if [ -z "${ADMIN_URL_SECRET:-}" ]; then
+            echo "::error::Falta el secret TRAZA_ADMIN_DATABASE_URL en el environment ${TARGET_ENV}."
+            exit 1
+          fi
+
+          # La URL viaja por la entrada estándar de la sesión SSH, no en argumentos.
+          {
+            echo "read -r ADMIN_URL"
+            printf '%s\n' "$ADMIN_URL_SECRET"
+            cat deploy/postgres/migrar-remoto.sh
+          } | ssh "${VPS_USER}@${VPS_HOST}" "TARGET_ENV='${TARGET_ENV}' bash -s"
+
+      - name: Deployment summary
+        run: |
+          {
+            echo "### Migraciones aplicadas: ${TARGET_ENV}"
+            echo
+            echo "- Servidor: \`${VPS_HOST}\`"
+            echo "- Base: \`traza_${TARGET_ENV}\`"
+            echo "- Código y migraciones: \`/opt/transparencia-api-${TARGET_ENV}/src\`"
+            echo "- Respaldo previo: \`/opt/transparencia-api-${TARGET_ENV}/backups\`"
+          } >> "$GITHUB_STEP_SUMMARY"
