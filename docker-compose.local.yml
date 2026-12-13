@@ -7,7 +7,7 @@
 # Exclusivo para desarrollo local con datos ficticios.
 # Uso:
 #   docker compose -f docker-compose.local.yml up --build
-#   TRAZA_DATOS_BACKEND=postgres docker compose -f docker-compose.local.yml up
+#   TRAZA_DATOS_BACKEND=json docker compose -f docker-compose.local.yml up
 #   docker compose -f docker-compose.local.yml down
 name: traza
 
@@ -24,7 +24,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-json}
+      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-postgres}
       TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin:${TRAZA_ADMIN_PASSWORD:-traza_admin_local}@db:5432/traza
       TRAZA_DATABASE_URL: postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
       TRAZA_CONEXION_CLAVE: ${TRAZA_CONEXION_CLAVE:-traza_conexion_local}
@@ -45,7 +45,7 @@ services:
       db-init:
         condition: service_completed_successfully
     environment:
-      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-json}
+      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-postgres}
       TRAZA_DATABASE_URL: postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
       TRAZA_CORS_ORIGINS: http://localhost:${TRAZA_FRONTEND_PORT:-5173},http://127.0.0.1:${TRAZA_FRONTEND_PORT:-5173}
     ports:

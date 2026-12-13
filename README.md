@@ -105,13 +105,13 @@ docker compose -f docker-compose.local.yml up --build
 - **API:** `http://localhost:5001/api/health`
 - **PostgreSQL/PostGIS:** `127.0.0.1:54340`
 
-El arranque por defecto usa el backend `json` (datos ficticios en memoria) para que todas las vistas —incluido el observatorio público con el mapa de las tres organizaciones— funcionen de inmediato mientras termina la función SQL entre organizaciones del issue `#12`. `docker-compose.yml` y `make db-up` siguen funcionando sin cambios para levantar solo la base.
+Por defecto usa PostgreSQL/PostGIS (`postgres`): el servicio `db-init` aplica `deploy/postgres/roles.sql`, ejecuta las migraciones y carga las semillas ficticias de forma idempotente, y la API se conecta usando únicamente el rol `traza_conexion` (respetando RLS). `docker-compose.yml` y `make db-up` siguen funcionando sin cambios para levantar solo la base.
 
-Para levantar la API contra PostgreSQL/PostGIS real (con migraciones, semillas y RLS bajo `traza_conexion` aplicados automáticamente por `db-init`):
+Para alternar al backend en memoria (`json`, útil mientras se implementa la función SQL entre organizaciones del observatorio público en `#12`):
 
 ```powershell
 # PowerShell
-$env:TRAZA_DATOS_BACKEND = "postgres"; docker compose -f docker-compose.local.yml up
+$env:TRAZA_DATOS_BACKEND = "json"; docker compose -f docker-compose.local.yml up
 ```
 
 Para detener los contenedores conservando el volumen de PostgreSQL:
