@@ -35,9 +35,15 @@ Todos los canales llevan al mismo motor de registro, de modo que el resultado no
 
 | Canal | Qué es | Estado en el MVP |
 |---|---|---|
-| Web ligera | Formulario sin JavaScript, servido por la API, que carga en celulares de gama baja con conexión lenta (ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)) | Incluido |
+| Web ligera | Formulario sin JavaScript, servido por la API (`/api/registro/web`), que carga en celulares de gama baja con conexión lenta (ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)) | Incluido |
 | Chat | Chat web propio sobre el motor de registro (ADR [0004](../adr/0004-canal-conversacional.md)) | Incluido |
 | WhatsApp | Adaptador de la WhatsApp Cloud API, la API oficial de Meta, conectado por webhook con clave de idempotencia (ADR [0004](../adr/0004-canal-conversacional.md)) | Se conecta cuando el número esté aprobado |
+
+### Campos del registro y captura de ubicación (issue [05] #13)
+
+- **Obligatorios:** nombre completo (máx. 100), nombre del negocio (máx. 100), ciudad (`Cali`, `Pereira` o `Manizales`), barrio (lista cerrada por ciudad), dirección escrita (máx. 150), al menos una afectación (catálogo cerrado: local destruido o inutilizable, inventario perdido, equipos o herramientas dañados, pérdida de ingresos), teléfono celular colombiano (10 dígitos empezando por `3`, normalizado a `+57XXXXXXXXXX`) y clave de acceso de 6 dígitos con confirmación (sin 6 iguales ni consecutivos).
+- **Opcionales:** necesidades (catálogo cerrado: reparación del local, inventario o materia prima, equipos o herramientas, capital de trabajo), detalle libre breve (máx. 500) y documento de identidad (tipo y número, normalizado antes del seudónimo). Si se dejan vacíos, quedan vacíos en la base y no se inventan.
+- **Ubicación sin JavaScript:** en la web ligera el comerciante elige un barrio del catálogo por ciudad y escribe su dirección. Cada barrio tiene un punto de referencia ficticio de prueba que se usa únicamente para asignar la zona (malla hexagonal del observatorio) sin mostrar ese punto a ningún actor; la dirección escrita queda como dato del negocio. En chat web y WhatsApp, si llega un punto puntual (latitud/longitud), prevalece sobre el punto de referencia del barrio.
 
 El canal conversacional recibe el registro del comerciante (texto, audio y la ubicación puntual de su negocio) y, fuera de él, solo notifica. La ubicación del entregador no pasa por él: va por la web móvil del entregador (flujo C). Mientras WhatsApp no esté aprobado, un aviso enviado por el chat web solo llega si el comerciante tiene la página abierta.
 
