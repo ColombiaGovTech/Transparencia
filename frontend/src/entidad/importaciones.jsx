@@ -9,6 +9,7 @@ import { Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.j
 import { Encabezado } from "./encabezado.jsx";
 import { agruparPorArchivo } from "./importaciones-datos.js";
 import { TEXTOS } from "./roles.js";
+import { recordarImportacion } from "./importaciones-recientes.js";
 
 const RUTA = "/api/ingesta/registros-ayuda?incluir_anuladas=true";
 const CAMPOS_OPCIONES = [
@@ -75,6 +76,7 @@ export default function Importaciones() {
       fd.append("certeza", String(Math.min(0.9, Math.max(0, Number(certeza) || 0))));
       fd.append("mapeo", JSON.stringify(mapeo));
       const r = await enviar("/api/ingesta/importaciones", { cuerpo: fd });
+      recordarImportacion({ id: r?.importacion_id, filas: r?.guardadas ?? r?.total });
       setPrevia(null);
       setArchivo(null);
       setMensaje(`Importación guardada (${r?.guardadas ?? r?.total ?? 0} filas).`);

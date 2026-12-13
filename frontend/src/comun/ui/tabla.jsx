@@ -137,7 +137,7 @@ export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, va
                     <tr
                       key={claveDe(fila, i)}
                       aria-current={elegida || undefined}
-                      className={cn("cursor-pointer border-b border-regla hover:bg-hundido", elegida && "bg-hundido font-semibold")}
+                      className={cn("cursor-pointer border-b border-regla hover:bg-hundido", elegida && "bg-cielo-fondo font-semibold")}
                       onClick={(e) => abrir(fila, i, e.currentTarget.querySelector("button[data-ver]"))}
                     >
                       {columnas.map((c) => {

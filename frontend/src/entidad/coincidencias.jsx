@@ -3,7 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { sesionActual } from "../comun/sesion.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Cargando, Vacio } from "../comun/ui/estado.jsx";
+import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
+import { cn } from "../comun/ui/cn.js";
+import { Aviso, Cargando, Vacio } from "../comun/ui/estado.jsx";
+import { abreviarCodigo, formatearFechaHora, formatearNumero, SIN_DATO } from "../comun/formato.js";
+import { importacionesRecientes } from "./importaciones-recientes.js";
 import { TEXTOS } from "./roles.js";
 import { Encabezado } from "./encabezado.jsx";
 
@@ -15,8 +19,10 @@ export default function Coincidencias() {
   const [umbrales, setUmbrales] = useState(null);
   const [muyAlta, setMuyAlta] = useState("0.85");
   const [media, setMedia] = useState("0.55");
-  const [importacionId, setImportacionId] = useState("");
+  const [importacionId, setImportacionId] = useState(() => importacionesRecientes()[0]?.id ?? "");
   const [lista, setLista] = useState([]);
+  const [buscada, setBuscada] = useState(false);
+  const [eleccion, setEleccion] = useState(() => importacionesRecientes()[0]?.id ?? "");
   const [cargando, setCargando] = useState(true);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
@@ -57,6 +63,7 @@ export default function Coincidencias() {
     try {
       const r = await obtener(`/api/conciliacion/importaciones/${importacionId.trim()}/coincidencias`);
       setLista(r?.datos ?? []);
+      setBuscada(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -119,146 +126,156 @@ export default function Coincidencias() {
     }
   }
 
+  const recientes = importacionesRecientes();
+  const OTRA = "__otra__";
+  const escribiendo = recientes.length === 0 || eleccion === OTRA;
+
   return (
-    <div className="space-y-6">
+    <div>
       <Encabezado titulo="Coincidencias">
         Toda vinculación la confirma una persona. Entre entidades solo se muestran señales sin datos personales.
       </Encabezado>
 
-      {aviso && (
-        <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-3 text-sm text-tinta">
-          {aviso}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="rounded-lg border border-alarma bg-alarma-fondo px-4 py-3 text-sm text-alarma">
-          {error}
-        </div>
-      )}
+      {aviso && <Aviso titulo={aviso} />}
+      {error && <Aviso titulo="No se pudo completar la acción" tono="alarma" rol="alert">{error}</Aviso>}
+
+      <section aria-labelledby="titulo-revision" className="mb-10">
+        <h2 id="titulo-revision" className="mt-0 text-lg">Revisar las coincidencias de una importación</h2>
+        <form onSubmit={consultarImportacion} className="flex flex-wrap items-end gap-4">
+          {recientes.length > 0 && (
+            <Campo etiqueta="Importación" className="w-full max-w-[28rem]">
+              {(c) => (
+                <Seleccion {...c} value={eleccion} onChange={(e) => { setEleccion(e.target.value); setImportacionId(e.target.value === OTRA ? "" : e.target.value); }}>
+                  {recientes.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      Importación del {formatearFechaHora(r.en)}
+                      {r.filas != null ? ` · ${formatearNumero(r.filas)} filas` : ""} · {abreviarCodigo(r.id)}
+                    </option>
+                  ))}
+                  <option value={OTRA}>Otra importación (escribir su código)</option>
+                </Seleccion>
+              )}
+            </Campo>
+          )}
+          {escribiendo && (
+            <Campo etiqueta="Código de la importación" ayuda="Aparece al terminar de guardar un archivo en Importaciones." className="w-full max-w-[28rem]">
+              {(c) => <Entrada {...c} required value={importacionId} onChange={(e) => setImportacionId(e.target.value)} autoComplete="off" spellCheck={false} />}
+            </Campo>
+          )}
+          <Boton type="submit" variante="secundario" enviando={enviando}>
+            Buscar coincidencias
+          </Boton>
+        </form>
+
+        {buscada && lista.length === 0 && <Vacio>Esta importación no tiene coincidencias por revisar.</Vacio>}
+        {lista.length > 0 && (
+          <ul className="m-0 mt-4 list-none border-t border-tinta p-0">
+            {lista.map((c) => {
+              const pendiente = !c.estado || c.estado === "pendiente";
+              return (
+                <li key={c.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-regla py-3">
+                  <div className="min-w-0">
+                    <p className="m-0 font-semibold">
+                      Banda {c.banda ?? SIN_DATO} · puntaje <span className="cifras">{c.puntaje != null ? formatearNumero(c.puntaje, 2) : SIN_DATO}</span>
+                    </p>
+                    <p className="m-0 text-sm text-secundario">Motivos: {(c.motivos || []).join("; ") || "sin detalle"}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded-chip border border-control px-2 py-0.5 text-xs font-semibold">{RESOLUCION[c.estado ?? "pendiente"] ?? c.estado}</span>
+                    {puedeOperar && pendiente && (
+                      <>
+                        <Boton onClick={() => resolverCoincidencia(c.id, "confirmada")} enviando={enviando}>
+                          Confirmar vínculo
+                        </Boton>
+                        <Boton variante="secundario" onClick={() => resolverCoincidencia(c.id, "rechazada")} enviando={enviando}>
+                          Rechazar
+                        </Boton>
+                      </>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="titulo-senales" className="mb-10">
+        <h2 id="titulo-senales" className="mt-0 text-lg">
+          Señales de registros ciudadanos {!cargando && <span className="cifras font-normal text-secundario">({senales.length})</span>}
+        </h2>
+        <p className="m-0 mb-2 text-sm text-secundario">Registros hechos por los propios comerciantes que podrían repetir o completar uno de la entidad.</p>
+        {cargando ? (
+          <Cargando mensaje="Cargando señales" />
+        ) : senales.length === 0 ? (
+          <Vacio>{TEXTOS.vacio}</Vacio>
+        ) : (
+          <ul className="m-0 list-none border-t border-tinta p-0">
+            {senales.map((s) => {
+              const abierta = tomaActiva === s.registro_ciudadano_id;
+              return (
+                <li key={s.registro_ciudadano_id} className={cn("border-b border-regla py-3", abierta && "bg-hundido px-3")}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="m-0 font-semibold">{frase(s)}</p>
+                      <p className="cifras m-0 text-sm text-secundario">Registro {abreviarCodigo(s.registro_ciudadano_id)}</p>
+                    </div>
+                    {puedeOperar && (
+                      <Boton variante="secundario" aria-expanded={abierta} onClick={() => setTomaActiva(abierta ? null : s.registro_ciudadano_id)}>
+                        {abierta ? "Cerrar" : "Tomar registro"}
+                      </Boton>
+                    )}
+                  </div>
+                  {abierta && (
+                    <form onSubmit={(e) => tomarRegistro(e, s.registro_ciudadano_id)} className="mt-3 grid gap-3">
+                      <Campo etiqueta="Motivo para tomar el registro" ayuda="Queda en la auditoría con su nombre y la hora.">
+                        {(c) => <Entrada {...c} required value={motivoToma} onChange={(e) => setMotivoToma(e.target.value)} />}
+                      </Campo>
+                      <div>
+                        <Boton type="submit" enviando={enviando}>
+                          Confirmar toma
+                        </Boton>
+                      </div>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       {umbrales && (
-        <section className="rounded-xl border border-regla bg-panel p-4">
-          <h2 className="font-semibold text-tinta">Umbrales de bandas vigentes</h2>
+        <section aria-labelledby="titulo-umbrales" className="border-t border-regla pt-4">
+          <h2 id="titulo-umbrales" className="mt-0 text-lg">Umbrales de las bandas</h2>
+          <p className="m-0 mb-3 text-sm text-secundario">Desde qué puntaje una coincidencia cae en banda muy alta o media. Cambiarlos afecta las revisiones siguientes.</p>
           {puedeOperar ? (
-            <form onSubmit={guardarUmbrales} className="mt-2 flex flex-wrap items-end gap-3">
-              <label className="text-sm text-tinta">
-                Banda muy alta
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.1"
-                  max="1"
-                  value={muyAlta}
-                  onChange={(e) => setMuyAlta(e.target.value)}
-                  className="mt-1 block w-28 rounded-md border border-control bg-fondo px-3 py-1.5 text-sm"
-                />
-              </label>
-              <label className="text-sm text-tinta">
-                Banda media
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.05"
-                  max="0.99"
-                  value={media}
-                  onChange={(e) => setMedia(e.target.value)}
-                  className="mt-1 block w-28 rounded-md border border-control bg-fondo px-3 py-1.5 text-sm"
-                />
-              </label>
+            <form onSubmit={guardarUmbrales} className="flex flex-wrap items-end gap-4">
+              <Campo etiqueta="Banda muy alta desde" className="w-44">
+                {(c) => <Entrada {...c} type="number" step="0.01" min="0.1" max="1" inputMode="decimal" value={muyAlta} onChange={(e) => setMuyAlta(e.target.value)} />}
+              </Campo>
+              <Campo etiqueta="Banda media desde" className="w-44">
+                {(c) => <Entrada {...c} type="number" step="0.01" min="0.05" max="0.99" inputMode="decimal" value={media} onChange={(e) => setMedia(e.target.value)} />}
+              </Campo>
               <Boton type="submit" variante="secundario" enviando={enviando}>
                 Guardar umbrales
               </Boton>
             </form>
           ) : (
-            <p className="mt-1 text-sm text-secundario">
-              Muy alta: {umbrales.muy_alta} · Media: {umbrales.media}
+            <p className="cifras m-0 text-sm">
+              Muy alta desde {formatearNumero(umbrales.muy_alta, 2)} · media desde {formatearNumero(umbrales.media, 2)}
             </p>
           )}
         </section>
       )}
-
-      <section className="rounded-xl border border-regla bg-panel p-4">
-        <h2 className="font-semibold text-tinta">Revisión por importación</h2>
-        <form onSubmit={consultarImportacion} className="mt-2 flex flex-wrap gap-2">
-          <input
-            type="text"
-            value={importacionId}
-            onChange={(e) => setImportacionId(e.target.value)}
-            placeholder="UUID de importación"
-            className="flex-1 rounded-md border border-control bg-fondo px-3 py-2 text-sm text-tinta"
-          />
-          <Boton type="submit" variante="secundario" enviando={enviando}>
-            Buscar coincidencias
-          </Boton>
-        </form>
-        {lista.length > 0 && (
-          <div className="mt-3 space-y-2">
-            {lista.map((c) => (
-              <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-regla bg-fondo p-3 text-sm">
-                <div>
-                  <p className="font-medium text-tinta">
-                    Banda: {c.banda} · Puntaje: {c.puntaje} · Estado: {c.estado || "pendiente"}
-                  </p>
-                  <p className="text-xs text-secundario">Motivos: {(c.motivos || []).join(", ") || "sin detalle"}</p>
-                </div>
-                {puedeOperar && (!c.estado || c.estado === "pendiente") && (
-                  <div className="flex gap-2">
-                    <Boton onClick={() => resolverCoincidencia(c.id, "confirmada")} enviando={enviando}>
-                      Confirmar
-                    </Boton>
-                    <Boton variante="secundario" onClick={() => resolverCoincidencia(c.id, "rechazada")} enviando={enviando}>
-                      Rechazar
-                    </Boton>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="rounded-xl border border-regla bg-panel p-4">
-        <h2 className="font-semibold text-tinta">Señales de registros ciudadanos</h2>
-        {cargando ? (
-          <Cargando mensaje="Cargando señales..." />
-        ) : senales.length === 0 ? (
-          <Vacio>{TEXTOS.vacio}</Vacio>
-        ) : (
-          <div className="mt-3 space-y-2">
-            {senales.map((s) => (
-              <div key={s.registro_ciudadano_id} className="rounded-lg border border-regla bg-fondo p-3 text-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-medium text-tinta">{s.clase} — {s.senal}</p>
-                    <p className="font-mono text-xs text-secundario">{s.registro_ciudadano_id}</p>
-                  </div>
-                  {puedeOperar && (
-                    <Boton
-                      variante="secundario"
-                      onClick={() => setTomaActiva(tomaActiva === s.registro_ciudadano_id ? null : s.registro_ciudadano_id)}
-                    >
-                      {tomaActiva === s.registro_ciudadano_id ? "Cancelar" : "Tomar registro"}
-                    </Boton>
-                  )}
-                </div>
-                {tomaActiva === s.registro_ciudadano_id && (
-                  <form onSubmit={(e) => tomarRegistro(e, s.registro_ciudadano_id)} className="mt-2 flex flex-wrap gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={motivoToma}
-                      onChange={(e) => setMotivoToma(e.target.value)}
-                      placeholder="Motivo auditado para tomar el registro"
-                      className="flex-1 rounded-md border border-control bg-panel px-3 py-1.5 text-sm"
-                    />
-                    <Boton type="submit" enviando={enviando}>Confirmar toma</Boton>
-                  </form>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
     </div>
   );
+}
+
+const RESOLUCION = { pendiente: "Por revisar", confirmada: "Vínculo confirmado", rechazada: "Rechazada" };
+
+// "posible duplicado" + "documento" -> "Posible duplicado por documento".
+function frase(s) {
+  const clase = String(s.clase ?? "señal").trim();
+  return `${clase.charAt(0).toUpperCase()}${clase.slice(1)}${s.senal ? ` por ${s.senal}` : ""}`;
 }
