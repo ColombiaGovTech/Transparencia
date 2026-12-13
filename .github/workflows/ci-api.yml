@@ -112,6 +112,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements-dev.txt
           ruff check src/app src/tests scripts
+          bash -n deploy/vps/*.sh deploy/postgres/*.sh
 
   types:
     name: Types

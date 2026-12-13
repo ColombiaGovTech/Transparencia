@@ -19,6 +19,19 @@ def test_el_archivo_de_ejemplo_es_valido_y_completo():
     assert ejemplo["datos"]["backend"] == "json"
 
 
+def test_el_ejemplo_incluye_las_rutas_que_el_cd_mapea_como_secret():
+    """El mapeo explícito de cd-api.yml debe apuntar a claves que el ejemplo lista."""
+    ejemplo = json.loads((SRC / "appsettings.example.json").read_text(encoding="utf-8"))
+    for ruta in (
+        "database.url",
+        "seguridad.seudonimo.llaves.1",
+        "seguridad.cifrado.llaves.1",
+        "seguridad.indice_ciego.llaves.1",
+        "seguridad.sesion.llaves.1",
+    ):
+        assert configuracion._obtener(ejemplo, ruta) is not None, ruta
+
+
 def test_sin_archivo_la_app_arranca_con_los_valores_locales(monkeypatch, tmp_path):
     monkeypatch.delenv("APPSETTINGS_PATH", raising=False)
     from app import config

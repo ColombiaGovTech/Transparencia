@@ -31,6 +31,8 @@ docs/desarrollo/contratos.md  # Módulos, contratos, issues dueños y reglas de 
 deploy/vps/
   bootstrap-vps.sh            # Aprovisionamiento inicial del VPS (root)
   transparencia-deploy.sh     # Wrapper instalado en /usr/local/sbin
+  actualizar-firewall-cloudflare.sh # 443 solo Cloudflare; cierra 80, 8000 y 5432
+  README.md                   # Certificado de origen, hosts y firewall
 deploy/postgres/
   instalar.sh                 # PostgreSQL 18 + PostGIS 3.7 + age y verificador de restauración (root)
   roles.sql                   # Roles compartidos del clúster (sin login)
@@ -203,9 +205,9 @@ $env:VITE_API_BASE_URL="http://127.0.0.1:5001"; npm run build
 Requisitos para que la UI vea los datos:
 
 1. La API debe permitir el origen de la UI en `CORS_ALLOWED_ORIGINS` (por ejemplo `https://transparencia-1ih.pages.dev`).
-2. `api.arkoiot.com` debe enrutar a la VPS (Cloudflare Origin Rule al puerto 8000 o un túnel).
-3. El puerto 8000 debe estar abierto en el firewall de Hetzner.
-4. Si la UI es HTTPS, la API también debe servirse por HTTPS (Cloudflare lo resuelve al terminar TLS).
+2. `api.arkoiot.com` (production) y `staging-api.arkoiot.com` (staging) deben enrutar a la VPS con proxy activo en Cloudflare.
+3. El firewall de la VPS debe aceptar el 443 solo desde los rangos de Cloudflare; el 80, 8000 y 5432 quedan cerrados.
+4. Nginx presenta el certificado de origen de Cloudflare en el 443 y Cloudflare usa el modo Full (strict).
 
 ## API FastAPI en la VPS
 
@@ -225,28 +227,16 @@ La API es Python/FastAPI y corre con un **venv por ambiente**. No hay build de b
 | `production` | `/opt/transparencia-api-production` | `transparencia-api-production` | `3001`       |
 | `staging`    | `/opt/transparencia-api-staging`    | `transparencia-api-staging`    | `5001`       |
 
-**Nginx escucha en `:8000` y enruta según el header `Origin` de la UI.** Las APIs solo escuchan en `127.0.0.1`:
+**Nginx escucha en `:443` con el certificado de origen de Cloudflare y enruta por `server_name`.** Las APIs solo escuchan en `127.0.0.1`:
 
-| Host (`server_name`) | `Origin` | Upstream |
-| --- | --- | --- |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://hackathon.arkoiot.com` | `127.0.0.1:3001` (production) |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://transparencia-1ih.pages.dev` | `127.0.0.1:3001` (production) |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://staging.transparencia-1ih.pages.dev` | `127.0.0.1:5001` (staging) |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | *(sin Origin / otro)* | `127.0.0.1:3001` (production) |
+| Nombre de host (`server_name`) | Upstream |
+| --- | --- |
+| `api.arkoiot.com`, `hackathon.arkoiot.com` | `127.0.0.1:3001` (production) |
+| `staging-api.arkoiot.com` | `127.0.0.1:5001` (staging) |
 
-El mapeo vive en `/etc/nginx/sites-available/transparencia-api.conf`:
+El sitio por defecto responde 444 a cualquier otro host. El certificado de origen debe cubrir los nombres de los dos entornos; se instala en `/etc/nginx/tls/origin.crt` y `/etc/nginx/tls/origin.key`, con permisos 600 de root, fuera del repositorio y del CD. La guía de instalación, firewall y verificación está en [`deploy/vps/README.md`](deploy/vps/README.md).
 
-```nginx
-map $http_origin $transparencia_api_upstream {
-    default                                       http://127.0.0.1:3001;
-    "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
-    "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
-    "https://staging.transparencia-1ih.pages.dev" http://127.0.0.1:5001;
-    "http://localhost:5173"                       http://127.0.0.1:3001;
-}
-```
-
-La API sigue aplicando CORS para el origen de la UI (`CORS_ALLOWED_ORIGINS`). El `Origin` lo envía el navegador; clientes sin `Origin` (curl, server-to-server) van a production por defecto.
+La API sigue aplicando CORS para el origen de la UI (`CORS_ALLOWED_ORIGINS`). El host de la API ya no depende del encabezado `Origin`: un cliente sin `Origin` llega al host que pidió y Nginx lo envía a la API de ese entorno.
 
 Cada directorio contiene:
 
@@ -263,7 +253,7 @@ Flujo del CD (`cd-api.yml`):
 2. Genera `appsettings.json` a partir de `src/appsettings.example.json` y las variables del environment seleccionado.
 3. Sube fuente y configuración a `/opt/transparencia-api-<env>/`.
 4. En la VPS crea/actualiza `venv/` e instala `requirements.txt`; luego arranca `uvicorn app.main:app` con systemd.
-5. Ejecuta `sudo /usr/local/sbin/transparencia-deploy <env> <server_name>`, que crea/actualiza la unidad systemd y el site de Nginx, valida `nginx -t` y reinicia el servicio.
+5. Ejecuta `sudo /usr/local/sbin/transparencia-deploy <env> <server_name> 443 <cert> <key>`, que valida el certificado y los nombres, crea/actualiza la unidad systemd y el site TLS, valida `nginx -t` y solo entonces reinicia el servicio.
 6. Verifica `http://127.0.0.1:<puerto>/api/health`.
 
 ### Configuración en caliente (`appsettings.json`)
@@ -285,16 +275,18 @@ Convención de nombres:
 
 - Las claves anidadas se separan con `__`.
 - Al arrancar, la API valida las claves obligatorias. Si falta alguna se detiene y registra solo sus nombres, nunca sus valores.
-- Las llaves de `appsettings.example.json` son de ejemplo y no protegen nada. Con `datos.backend` en `postgres` en producción, el arranque las rechaza.
+- Las llaves de `appsettings.example.json` son de ejemplo y no protegen nada. En production el arranque las rechaza.
 - Las claves del template sin variable conservan su valor.
 - Las variables que no existen como clave en el template se ignoran (`VPS_HOST`, `VPS_USER`, etc.).
 - Los valores se convierten automáticamente: `true`/`false` → booleano, números → número, el resto → string.
 - `environment` se fija al ambiente seleccionado, salvo que definas la variable `environment`.
 
-También puedes usar **una sola variable** `APPSETTINGS_OVERRIDES` con pares `ruta=valor`, separados por `;` o saltos de línea, y rutas con puntos:
+Las llaves (`database.url`, `seguridad.seudonimo.*`, `seguridad.cifrado.*`, `seguridad.indice_ciego.*`, `seguridad.sesion.*`) **no se aceptan como variables**: el CD falla si intentas fijarlas por variable o por `APPSETTINGS_OVERRIDES`. Van como secrets del Environment con los nombres de la tabla de secrets.
+
+También puedes usar **una sola variable** `APPSETTINGS_OVERRIDES` con pares `ruta=valor` para claves no secretas, separados por `;` o saltos de línea, y rutas con puntos:
 
 ```
-features.debug=false;greeting=Hola desde staging;database.url=postgres://usuario:password@127.0.0.1:5432/transparencia
+features.debug=false;greeting=Hola desde staging;appName=Transparencia API
 ```
 
 Si el valor empieza con `{`, se interpreta como un objeto JSON y se aplica igual:
@@ -303,7 +295,7 @@ Si el valor empieza con `{`, se interpreta como un objeto JSON y se aplica igual
 {"features":{"debug":false},"appName":"Transparencia API"}
 ```
 
-Precedencia: template → variables individuales (`features__debug`, etc.) → secrets con nombre conocido → `APPSETTINGS_OVERRIDES`.
+Precedencia: template → variables individuales no secretas (`features__debug`, etc.) → secrets con nombre conocido. `APPSETTINGS_OVERRIDES` se aplica después, pero se rechaza si intenta fijar una clave secreta.
 
 Ejemplo resultante con `appName=Transparencia API`, `greeting=Hola desde staging` y `APPSETTINGS_OVERRIDES=features.debug=false`:
 
@@ -312,12 +304,11 @@ Ejemplo resultante con `appName=Transparencia API`, `greeting=Hola desde staging
   "environment": "staging",
   "appName": "Transparencia API",
   "greeting": "Hola desde staging",
-  "features": { "debug": false },
-  "database": { "url": "postgres://usuario:password@127.0.0.1:5432/transparencia" }
+  "features": { "debug": false }
 }
 ```
 
-Además, `lib/config.ts` relee el archivo en cada petición si cambia su `mtime`, así que también puedes ajustar valores manualmente sin reiniciar:
+Además, `src/app/config.py` relee el archivo si cambia su `mtime`, así que un ajuste manual no exige reiniciar la API:
 
 ```bash
 ssh hackathon@116.203.114.120
@@ -325,7 +316,7 @@ vi /opt/transparencia-api-staging/appsettings.json
 curl http://127.0.0.1:5001/api/hello
 ```
 
-> Un nuevo despliegue vuelve a generar el archivo desde el template + variables del environment, sobrescribiendo cambios manuales.
+> Un nuevo despliegue vuelve a generar el archivo desde el template y las variables/secrets del environment, sobrescribiendo cambios manuales. El archivo queda con permisos 600.
 
 ### Secrets y variables para la API (GitHub Environments)
 
@@ -333,35 +324,39 @@ El CD declara `environment: ${{ inputs.environment }}`, por lo que los valores s
 
 **Variables por environment** (pestaña *Environment variables*):
 
-| Variable               | `staging`                                | `production`                     |
-| ---------------------- | ---------------------------------------- | -------------------------------- |
-| `VPS_HOST`             | `116.203.114.120`                        | `116.203.114.120`                |
-| `VPS_USER`             | `hackathon`                              | `hackathon`                      |
+| Variable | `staging` | `production` |
+| --- | --- | --- |
+| `VPS_HOST` | `116.203.114.120` | `116.203.114.120` |
+| `VPS_USER` | `hackathon` | `hackathon` |
 | `CORS_ALLOWED_ORIGINS` | `https://staging.transparencia-1ih.pages.dev` | `https://hackathon.arkoiot.com` |
-| `NGINX_SERVER_NAME`    | `api.arkoiot.com,hackathon.arkoiot.com`  | `api.arkoiot.com,hackathon.arkoiot.com` |
-| `NGINX_LISTEN_PORT`    | `8000`                                   | `8000`                           |
-| `appName`              | `Transparencia API (staging)`            | `Transparencia API`              |
-| `greeting`             | `Hello World Colombia GovTech (staging)` | `Hello World Colombia GovTech`   |
-| `features__debug`      | `true`                                   | `false`                          |
-| `database__url`        | `postgres://.../staging`                 | `postgres://.../production`      |
-| `APPSETTINGS_OVERRIDES`| *(opcional, pares `ruta=valor`)*          | *(opcional)*                     |
+| `NGINX_SERVER_NAME` | `staging-api.arkoiot.com` | `api.arkoiot.com,hackathon.arkoiot.com` |
+| `NGINX_LISTEN_PORT` | `443` | `443` |
+| `TLS_CERT_PATH` | `/etc/nginx/tls/origin.crt` | `/etc/nginx/tls/origin.crt` |
+| `TLS_KEY_PATH` | `/etc/nginx/tls/origin.key` | `/etc/nginx/tls/origin.key` |
+| `appName` | `Transparencia API (staging)` | `Transparencia API` |
+| `greeting` | `Hello World Colombia GovTech (staging)` | `Hello World Colombia GovTech` |
+| `features__debug` | `true` | `false` |
+| `SEGURIDAD__SESION_SIMULADA` | `true` | `false` |
+| `APPSETTINGS_OVERRIDES` | *(opcional, solo claves no secretas)* | *(opcional, solo claves no secretas)* |
 
-Las variables de appsettings son opcionales: lo que no definas conserva el valor del template.
+Las variables de appsettings son opcionales: lo que no definas conserva el valor del template. Una variable que intente fijar `database.url`, `seguridad.*` o una llave de conversación, IA o transcripción hace fallar el CD: esas claves solo se aceptan como secrets.
 
 **Secrets por environment** (pestaña *Environment secrets*):
 
-| Secret            | `staging`                                                 | `production`        |
-| ----------------- | --------------------------------------------------------- | ------------------- |
-| `VPS_SSH_KEY`     | Contenido de `C:\Users\USUARIO\.ssh\hackathon-deploy.pem` | La misma clave PEM  |
-| `VPS_KNOWN_HOSTS` | Salida de `ssh-keyscan -H 116.203.114.120`                | La misma salida     |
-| `DATABASE_URL`    | *(opcional)* `database.url`                               | *(opcional)*        |
+| Secret | Contenido |
+| --- | --- |
+| `VPS_SSH_KEY` | Contenido de `C:\Users\USUARIO\.ssh\hackathon-deploy.pem` |
+| `VPS_KNOWN_HOSTS` | Salida de `ssh-keyscan -H 116.203.114.120` |
+| `DATABASE_URL` | URL del rol de aplicación de la base del entorno |
+| `TRAZA_SEUDONIMO_LLAVE_V1` | Llave HMAC del documento, 32 bytes en base64 |
+| `TRAZA_CIFRADO_LLAVE_V1` | Llave maestra del cifrado por campo, 32 bytes en base64 |
+| `TRAZA_INDICE_CIEGO_LLAVE_V1` | Llave HMAC del teléfono y el correo |
+| `TRAZA_SESION_LLAVE_V1` | Llave de sesiones, CSRF y pimienta de claves |
 
 > `GITHUB_TOKEN` es automático; no lo crees.
 > Precedencia para `VPS_HOST` y `VPS_USER`: variable del environment → secret → valor por defecto.
-> `CORS_ALLOWED_ORIGINS` admite varios orígenes separados por coma (o JSON si usas `cors__allowedOrigins`). `API_DOMAIN` se mantiene como alias de `CORS_ALLOWED_ORIGINS`.
-> Precedencia para `appsettings.json`: template → variable → secret (`DATABASE_URL`) → `APPSETTINGS_OVERRIDES`.
-> Los secrets no se pueden enumerar ni buscar dinámicamente. El fallback a secret en `appsettings.json` funciona solo con `DATABASE_URL`; si quieres otro valor sensible, hay que mapearlo en `cd-api.yml`.
-> Si no quieres duplicar `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `VPS_HOST` o `VPS_USER`, puedes definirlos a nivel de repositorio: el environment tiene prioridad y, si no existe el valor allí, se usa el del repositorio.
+> Para `appsettings.json`: el template fija las claves no secretas y los secrets anteriores las sobrescriben; `APPSETTINGS_OVERRIDES` solo puede tocar claves no secretas.
+> `VPS_KNOWN_HOSTS` es obligatorio: el CD falla antes de conectar si falta y no usa `ssh-keyscan`.
 > En `production` puedes activar **Required reviewers** para que el deploy espere aprobación.
 
 ### Aprovisionamiento del VPS (ya aplicado)
@@ -374,19 +369,22 @@ ssh root@116.203.114.120 \
   'PUBLIC_KEY="$(cat /tmp/govtech-ci.pub)" bash /tmp/govtech-bootstrap/bootstrap-vps.sh'
 ```
 
-Esto crea el usuario `hackathon`, las carpetas `/opt/transparencia-api-*`, instala Node 24 y Nginx, el wrapper `transparencia-deploy` y la regla sudoers:
+Esto crea el usuario `hackathon`, las carpetas `/opt/transparencia-api-*`, instala Python, Nginx y ufw, el wrapper `transparencia-deploy`, el script `transparencia-firewall`, el directorio `/etc/nginx/tls` y la regla sudoers:
 
 ```
 hackathon ALL=(root) NOPASSWD: /usr/local/sbin/transparencia-deploy
 ```
 
+La guía para el certificado de origen, los nombres de host y el firewall está en [`deploy/vps/README.md`](deploy/vps/README.md).
+
 ### Notas de la VPS
 
 - La clave pública de CI está en `/home/hackathon/.ssh/authorized_keys` (solo la PEM); la privada está en `C:\Users\USUARIO\.ssh\hackathon-deploy.pem` y **no** se versiona. El despliegue usa `hackathon`, nunca `root`.
-- Las APIs escuchan solo en `127.0.0.1` (`3001` production, `5001` staging); Nginx escucha en `0.0.0.0:8000`. El puerto 8000 responde localmente, pero desde Internet da timeout: hay que habilitar **8000 en el firewall de Hetzner Cloud** (UFW está inactivo).
-- `hackathon.arkoiot.com` y `api.arkoiot.com` resuelven a Cloudflare. Si el DNS está proxied (nube naranja), Cloudflare por defecto conecta al origen en 80/443: para llegar a `:8000` necesitas una **Origin Rule** que cambie el puerto de destino (o un registro DNS-only).
-- `staging.transparencia-1ih.pages.dev` lo sirve Cloudflare Pages; las peticiones a ese host no llegan a la VPS. Para usarlo como host de la API de staging hace falta un proxy/túnel o un dominio propio.
-- La UI está en HTTPS; llamar a `http://IP:8000` provoca **mixed content**. Para producción usa HTTPS (dominio + certificado o Cloudflare Tunnel/Origin Rule).
+- Las APIs escuchan solo en `127.0.0.1` (`3001` production, `5001` staging); Nginx escucha en `0.0.0.0:443` con el certificado de origen. Los puertos 80, 8000 y 5432 quedan cerrados.
+- `api.arkoiot.com` y `hackathon.arkoiot.com` son los hosts de production; `staging-api.arkoiot.com` es el de staging. Los dos deben estar en la zona de Cloudflare con proxy activo y cubiertos por el certificado de origen.
+- `staging.transparencia-1ih.pages.dev` lo sirve Cloudflare Pages; no es un host de la API y sus peticiones no llegan a la VPS.
+- Cloudflare debe usar **Full (strict)**. Un registro sin proxy no confía en el certificado de origen y queda fuera del firewall.
+- Si usas `cloudflared`, apunta el origen del túnel a `https://127.0.0.1:443` con `noTLSVerify: true` o con el nombre de origen configurado; el túnel ya cifra el tramo.
 
 ## Medición del perfil de gama baja (Lighthouse)
 

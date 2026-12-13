@@ -91,7 +91,9 @@ jobs:
       VPS_USER: ${{ vars.VPS_USER || secrets.VPS_USER }}
       # Dominio/host que Nginx usa como server_name (no es el origen CORS).
       NGINX_SERVER_NAME: ${{ vars.NGINX_SERVER_NAME || secrets.NGINX_SERVER_NAME }}
-      NGINX_LISTEN_PORT: ${{ vars.NGINX_LISTEN_PORT || '8000' }}
+      NGINX_LISTEN_PORT: ${{ vars.NGINX_LISTEN_PORT || '443' }}
+      TLS_CERT_PATH: ${{ vars.TLS_CERT_PATH || '/etc/nginx/tls/origin.crt' }}
+      TLS_KEY_PATH: ${{ vars.TLS_KEY_PATH || '/etc/nginx/tls/origin.key' }}
       # Orígenes de la UI permitidos por CORS. API_DOMAIN se mantiene como alias.
       CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS || vars.API_DOMAIN || secrets.CORS_ALLOWED_ORIGINS || secrets.API_DOMAIN }}
 
@@ -121,17 +123,27 @@ jobs:
             DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
           else
             PORT=5001
-            DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
+            DOMAIN="${NGINX_SERVER_NAME:-staging-api.arkoiot.com}"
+          fi
+          if [ -z "$DOMAIN" ] || [ "$DOMAIN" = "_" ]; then
+            echo "::error::Falta NGINX_SERVER_NAME para ${TARGET_ENV}; cada entorno necesita un host propio."
+            exit 1
           fi
           echo "port=$PORT" >> "$GITHUB_OUTPUT"
           echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
           echo "listen_port=$NGINX_LISTEN_PORT" >> "$GITHUB_OUTPUT"
-          echo "Ambiente: $TARGET_ENV, puerto upstream: $PORT, server_name: $DOMAIN, Nginx: $NGINX_LISTEN_PORT"
+          echo "cert=$TLS_CERT_PATH" >> "$GITHUB_OUTPUT"
+          echo "key=$TLS_KEY_PATH" >> "$GITHUB_OUTPUT"
+          echo "Ambiente: $TARGET_ENV, puerto upstream: $PORT, server_name: $DOMAIN, Nginx TLS: $NGINX_LISTEN_PORT"
 
       - name: Build appsettings.json from template, variables and secrets
         env:
           SETTINGS_VARS: ${{ toJSON(vars) }}
           SECRET_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SECRET_SEUDONIMO_LLAVE_V1: ${{ secrets.TRAZA_SEUDONIMO_LLAVE_V1 }}
+          SECRET_CIFRADO_LLAVE_V1: ${{ secrets.TRAZA_CIFRADO_LLAVE_V1 }}
+          SECRET_INDICE_CIEGO_LLAVE_V1: ${{ secrets.TRAZA_INDICE_CIEGO_LLAVE_V1 }}
+          SECRET_SESION_LLAVE_V1: ${{ secrets.TRAZA_SESION_LLAVE_V1 }}
         run: |
           set -euo pipefail
           template=./source/appsettings.example.json
@@ -139,12 +151,75 @@ jobs:
 
           printf '%s' "$SETTINGS_VARS" > /tmp/vars.json
 
-          # Secretos con nombre conocido: se usan solo si la variable no existe.
+          # Las claves secretas no pueden llegar como variable ni por overrides.
+          # El mensaje nombra la ruta, nunca el valor.
+          while IFS= read -r clave; do
+            ruta="$(printf '%s' "$clave" | tr '[:upper:]' '[:lower:]' | sed 's/__/./g')"
+            case "$ruta" in
+              database.url|seguridad.seudonimo.*|seguridad.cifrado.*|seguridad.indice_ciego.*|seguridad.sesion.*|conversacion.*|ia.*|transcripcion.*)
+                echo "::error::La clave secreta ${ruta} llegó como variable; debe ser un secret del Environment."
+                exit 1
+                ;;
+            esac
+            case "$clave" in
+              DATABASE_URL|TRAZA_*)
+                echo "::error::La variable ${clave} parece un secret; usa un secret del Environment."
+                exit 1
+                ;;
+            esac
+          done < <(jq -r 'keys[]' /tmp/vars.json)
+
+          overrides="$(jq -r 'to_entries[] | select(.key | ascii_downcase == "appsettings_overrides") | .value' /tmp/vars.json)"
+          if [ -n "$overrides" ]; then
+            if [[ "$overrides" =~ ^[[:space:]]*\{ ]]; then
+              rutas="$(printf '%s' "$overrides" | jq -r 'paths(scalars) | map(ascii_downcase) | join(".")')"
+            else
+              rutas="$(printf '%s' "$overrides" | tr ';' '\n' | sed -n 's/^[[:space:]]*\([^#][^=]*\)=.*/\1/p' | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+            fi
+            while IFS= read -r ruta; do
+              [ -n "$ruta" ] || continue
+              case "$ruta" in
+                database.url|seguridad.seudonimo.*|seguridad.cifrado.*|seguridad.indice_ciego.*|seguridad.sesion.*|conversacion.*|ia.*|transcripcion.*)
+                  echo "::error::APPSETTINGS_OVERRIDES intenta fijar la clave secreta ${ruta}; debe ser un secret del Environment."
+                  exit 1
+                  ;;
+              esac
+            done <<< "$rutas"
+          fi
+
+          faltan=0
+          for par in \
+            "DATABASE_URL:SECRET_DATABASE_URL" \
+            "TRAZA_SEUDONIMO_LLAVE_V1:SECRET_SEUDONIMO_LLAVE_V1" \
+            "TRAZA_CIFRADO_LLAVE_V1:SECRET_CIFRADO_LLAVE_V1" \
+            "TRAZA_INDICE_CIEGO_LLAVE_V1:SECRET_INDICE_CIEGO_LLAVE_V1" \
+            "TRAZA_SESION_LLAVE_V1:SECRET_SESION_LLAVE_V1"; do
+            etiqueta="${par%%:*}"
+            variable="${par#*:}"
+            valor="${!variable}"
+            if [ -z "$valor" ]; then
+              echo "::error::Falta el secret ${etiqueta} en el environment ${TARGET_ENV}."
+              faltan=1
+            fi
+          done
+          if [ "$faltan" -ne 0 ]; then
+            exit 1
+          fi
+
+          # Secrets con nombre conocido: entran al archivo por su ruta explícita.
           jq -n \
-            --arg database_url "${SECRET_DATABASE_URL:-}" \
+            --arg database_url "${SECRET_DATABASE_URL}" \
+            --arg seudonimo "${SECRET_SEUDONIMO_LLAVE_V1}" \
+            --arg cifrado "${SECRET_CIFRADO_LLAVE_V1}" \
+            --arg indice "${SECRET_INDICE_CIEGO_LLAVE_V1}" \
+            --arg sesion "${SECRET_SESION_LLAVE_V1}" \
             '{
-              database__url: $database_url
-            } | with_entries(select(.value != ""))' > /tmp/secret-vars.json
+              database__url: $database_url,
+              seguridad__seudonimo__llaves__1: $seudonimo,
+              seguridad__cifrado__llaves__1: $cifrado,
+              seguridad__indice_ciego__llaves__1: $indice,
+              seguridad__sesion__llaves__1: $sesion
+            }' > /tmp/secret-vars.json
 
           cat > /tmp/merge-appsettings.jq <<'JQ'
           def coerce:
@@ -209,12 +284,11 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-          if [ -n "${VPS_KNOWN_HOSTS:-}" ]; then
-            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            echo "::warning::VPS_KNOWN_HOSTS no está definido; usando ssh-keyscan (menos seguro)."
-            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts
+          if [ -z "${VPS_KNOWN_HOSTS:-}" ]; then
+            echo "::error::Falta el secret VPS_KNOWN_HOSTS en el environment ${TARGET_ENV}."
+            exit 1
           fi
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
       - name: Upload source and appsettings to VPS
@@ -233,6 +307,7 @@ jobs:
 
           rsync -az \
             ./appsettings.json "${VPS_USER}@${VPS_HOST}:${ROOT}/appsettings.json"
+          ssh "${VPS_USER}@${VPS_HOST}" "chmod 600 '${ROOT}/appsettings.json'"
 
       - name: Install venv and dependencies on VPS
         run: |
@@ -255,10 +330,19 @@ jobs:
           echo "Venv listo en ${VENV}"
           REMOTE
 
+      - name: Verify deploy wrapper version
+        run: |
+          version="$(ssh "${VPS_USER}@${VPS_HOST}" \
+            "sudo /usr/local/sbin/transparencia-deploy --version 2>/dev/null || true" | tr -d '\r')"
+          if [ "$version" != "2" ]; then
+            echo "::error::El wrapper de la VPS no es la versión TLS (2). Ejecuta deploy/vps/bootstrap-vps.sh o reinstala transparencia-deploy antes de desplegar."
+            exit 1
+          fi
+
       - name: Install systemd and nginx, restart service
         run: |
           ssh "${VPS_USER}@${VPS_HOST}" \
-            "sudo /usr/local/sbin/transparencia-deploy '${TARGET_ENV}' '${{ steps.target.outputs.domain }}' '${{ steps.target.outputs.listen_port }}'"
+            "sudo /usr/local/sbin/transparencia-deploy '${TARGET_ENV}' '${{ steps.target.outputs.domain }}' '${{ steps.target.outputs.listen_port }}' '${{ steps.target.outputs.cert }}' '${{ steps.target.outputs.key }}'"
 
       - name: Health check
         run: |
@@ -277,9 +361,10 @@ jobs:
             echo "- Config: \`/opt/transparencia-api-${TARGET_ENV}/appsettings.json\`"
             echo "- Servicio: \`transparencia-api-${TARGET_ENV}\`"
             echo "- Puerto local: \`${{ steps.target.outputs.port }}\`"
-            echo "- Nginx listen: \`${{ steps.target.outputs.listen_port }}\`"
+            echo "- Nginx TLS: \`${{ steps.target.outputs.listen_port }}\`"
             echo "- Dominio nginx: \`${{ steps.target.outputs.domain }}\`"
+            echo "- Certificado: \`${{ steps.target.outputs.cert }}\`"
             if [ "${{ steps.target.outputs.domain }}" != "_" ]; then
-              echo "- URL directa: http://${{ steps.target.outputs.domain }}:${{ steps.target.outputs.listen_port }}/api/hello"
+              echo "- URL: https://${{ steps.target.outputs.domain }}/api/hello"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

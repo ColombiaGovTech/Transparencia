@@ -3,8 +3,8 @@
 #
 #   PUBLIC_KEY="ssh-ed25519 AAAA..." bash bootstrap-vps.sh
 #
-# Crea el usuario de despliegue, las carpetas /opt, instala Node.js y nginx,
-# el script transparencia-deploy y la regla sudoers acotada.
+# Crea el usuario de despliegue, las carpetas /opt, instala Python, nginx, ufw,
+# el script transparencia-deploy, el script de firewall y la regla sudoers acotada.
 set -euo pipefail
 
 DEPLOY_USER="${DEPLOY_USER:-hackathon}"
@@ -44,8 +44,14 @@ fi
 rm -f /etc/nginx/sites-enabled/default
 systemctl enable --now nginx
 
+echo "==> Certificado de origen"
+install -d -m 700 -o root -g root /etc/nginx/tls
+
 echo "==> Script de despliegue"
 install -m 755 -o root -g root "${SCRIPT_DIR}/transparencia-deploy.sh" /usr/local/sbin/transparencia-deploy
+
+echo "==> Script de firewall"
+install -m 755 -o root -g root "${SCRIPT_DIR}/actualizar-firewall-cloudflare.sh" /usr/local/sbin/transparencia-firewall
 
 echo "==> sudoers"
 cat > /etc/sudoers.d/transparencia-deploy <<EOF
@@ -54,10 +60,18 @@ EOF
 chmod 440 /etc/sudoers.d/transparencia-deploy
 visudo -cf /etc/sudoers.d/transparencia-deploy
 
-echo "==> Firewall (si ufw está activo)"
-if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
-  ufw allow 80/tcp
-  ufw allow 443/tcp
+echo "==> Firewall (ufw + rangos de Cloudflare)"
+DEBIAN_FRONTEND=noninteractive apt-get install -y ufw
+if [ "${TRAZA_APLICAR_FIREWALL:-0}" = "1" ]; then
+  ufw allow 22/tcp >/dev/null
+  ufw default deny incoming >/dev/null
+  ufw default allow outgoing >/dev/null
+  ufw --force enable >/dev/null
+  /usr/local/sbin/transparencia-firewall
+else
+  echo "Firewall instalado pero no aplicado."
+  echo "Aplícalo después de que ambos entornos sirvan TLS:"
+  echo "  sudo /usr/local/sbin/transparencia-firewall"
 fi
 
 echo "Bootstrap completado para ${DEPLOY_USER}"

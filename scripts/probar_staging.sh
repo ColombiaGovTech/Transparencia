@@ -10,7 +10,7 @@
 #
 # Requiere curl y python3. Sale con 1 si alguna comprobación falla. Una ruta que todavía
 # no existe (404) se informa como pendiente con su issue y no cuenta como falla.
-# La URL la fija el issue [04] #22 (NGINX_SERVER_NAME de staging); no hay valor por defecto.
+# La URL la fija el issue [02] #11 (NGINX_SERVER_NAME de staging); no hay valor por defecto.
 
 set -euo pipefail
 
