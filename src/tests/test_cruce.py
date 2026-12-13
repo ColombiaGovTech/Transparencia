@@ -33,10 +33,9 @@ def factor(sesion, documento: str, tipo: str, inicio=date(2026, 11, 1), fin=date
 
 
 def test_el_factor_de_otras_entidades_es_solo_un_numero(almacen, personas):
-    esperado = 0.95 if almacen.backend == "json" else 0.0  # con PostgreSQL llega con la función SQL de los issues 16 y 17
     with almacen.sesion(personas["entidad_a"]) as s:
         diego = factor(s, "1000000124", ALIMENTOS)  # entrega confirmada de la Fundación
-        assert isinstance(diego, float) and diego == pytest.approx(esperado)
+        assert isinstance(diego, float) and diego == pytest.approx(0.95)
 
 
 @pytest.mark.parametrize("documento,tipo,inicio,fin,esperado", [

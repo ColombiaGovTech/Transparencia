@@ -17,6 +17,8 @@ TRAZA maneja datos de personas afectadas por un desastre: contacto, ubicación d
 | 9 | El cruce entre entidades devuelve solo la clase ("posible duplicado" o "posible complemento"), nunca quién ni qué recibió en otra entidad. Los motivos del puntaje siguen la misma regla: de otra entidad solo muestran la línea "evidencia de otra entidad", sin entidad, archivo, fecha ni factor. Corre solo sobre filas que la entidad ya importó, con cuota diaria por organización y registro de cada cruce. Una alerta señala los lotes con una proporción anormal de filas sin coincidencia, que es la señal de alguien que enumera documentos | 5 | ADR [0006](../adr/0006-conciliacion-de-registros.md) |
 | 10 | Los registros de la aplicación y de PostgreSQL no contienen datos personales. La aplicación registra solo una lista de campos permitidos (hora, ruta, método, estado, latencia, rol, organización, identificador de usuario e identificador de petición), nunca cuerpos, cookies ni parámetros SQL. En PostgreSQL, `log_statement` queda en `none` y `log_parameter_max_length` y `log_parameter_max_length_on_error` en 0. Los errores al cliente son genéricos y llevan un identificador de petición | 4 y 5 | Esta arquitectura |
 
+Para calcular el corte público sin exponer filas, `traza.organizaciones_para_simulacion()` es la única función que enumera organizaciones. Devuelve solo identificadores, es `SECURITY DEFINER` y pertenece a `traza_funciones`; el rol público no la ejecuta. Cada lectura posterior abre una sesión con los claims de esa organización, así que RLS sigue aplicando y la función nunca devuelve datos de personas.
+
 ## Datos hacia proveedores externos
 
 | Destino | Qué recibe | Qué no recibe | Controles | ADR |

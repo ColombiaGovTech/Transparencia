@@ -262,6 +262,13 @@ jobs:
                 | setpath($p; ($o.v | coerce))
               )
             end
+          # Staging y production leen de PostgreSQL, no de los JSON ficticios.
+          # Se fija al final para que ni una variable ni APPSETTINGS_OVERRIDES
+          # puedan volver al backend en memoria por accidente.
+          | .datos.backend = "postgres"
+          # La sesión simulada por cabeceras solo vale en staging. Production
+          # exige la sesión real del módulo identidad.
+          | .seguridad.sesion_simulada = ($env == "staging")
           | if $cors != "" then
               .cors.allowedOrigins = (
                 $cors | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))

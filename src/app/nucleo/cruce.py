@@ -7,11 +7,11 @@ solo un número (el factor combinado), un conjunto de tipos de apoyo o, para el 
 ciudadano, el identificador de un registro que podría ser el de una persona que la entidad
 ya conoce; nunca una fila, un archivo, una fecha ni el nombre de la entidad.
 
-En PostgreSQL cada una será una función SECURITY DEFINER que lee con permisos propios y
-devuelve lo mismo (issues #16 y #17). Hasta entonces la simulación solo existe en el
-backend JSON: con PostgreSQL devuelven "sin evidencia ajena" (0 y conjunto vacío), que
-es lo seguro, y la prueba `tests/test_cruce.py` fija el comportamiento que la real debe
-conservar.
+En PostgreSQL la simulación recorre las organizaciones con
+`traza.organizaciones_para_simulacion()` y lee cada una con sus claims, así que devuelve
+lo mismo que en JSON sin exponer filas ajenas. Cuando los issues #16 y #17 entreguen las
+funciones SQL definitivas, estas deberán conservar el comportamiento que fija
+`tests/test_cruce.py`.
 """
 
 from __future__ import annotations

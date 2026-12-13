@@ -11,7 +11,7 @@ Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `c8
 | Interfaz (UI): observatorio público y áreas de comerciante, entregador y entidad | Vite, React y Tailwind con componentes al estilo shadcn/ui ([ADR 0013](../adr/0013-react-tailwind-y-shadcn-en-la-interfaz.md)) | Cloudflare Pages |
 | Formulario de registro sin JavaScript | HTML generado por la API | VPS, servido por la API (pendiente) |
 | API | Python + FastAPI + Uvicorn, monolito modular de ocho módulos | VPS, systemd, `127.0.0.1` |
-| Datos | JSON ficticios (hoy) o PostgreSQL + PostGIS con RLS (instalado en la VPS; carga de datos pendiente) | Repositorio / VPS |
+| Datos | PostgreSQL + PostGIS con RLS en staging y production; JSON ficticio para pruebas y desarrollo local sin base | VPS / repositorio |
 | Entrada y TLS | Cloudflare (DNS, proxy, TLS y túnel) | Cloudflare |
 | Proxy y despliegue | Nginx + systemd + venv por entorno | VPS Hetzner |
 | CI/CD | GitHub Actions, artefactos, GitHub Environments y merge queue | GitHub |
@@ -80,9 +80,9 @@ Endpoints actuales de demostración: `/api/health` y `/api/hello`. El resto de m
 
 ### Datos y configuración
 
-- `datos.backend` en `appsettings.json` elige `json` (por defecto) o `postgres`.
-- JSON: `src/app/datos_simulados/*.json`; las escrituras viven en memoria salvo `datos.json_persistir`.
-- PostgreSQL: PostGIS + RLS; los módulos usan el repositorio de `nucleo/datos/` y no abren conexiones.
+- `datos.backend` en `appsettings.json` elige `json` o `postgres`. La plantilla trae `json`; `cd-api.yml` fija `postgres` para staging y production, y `docker-compose.local.yml` también usa `postgres` por defecto.
+- JSON: `src/app/datos_simulados/*.json`; las escrituras viven en memoria salvo `datos.json_persistir`. Es el backend de las pruebas y de `make dev` sin base.
+- PostgreSQL: PostGIS + RLS; los módulos usan el repositorio de `nucleo/datos/` y no abren conexiones. `cd-db.yml` aplica las migraciones y carga la semilla ficticia.
 - `appsettings.json` se genera en el CD desde `src/appsettings.example.json` + variables/secrets del GitHub Environment.
 - La API relee el archivo si cambia su `mtime`; las claves obligatorias se validan al arrancar.
 - Secrets: solo llaves y credenciales (por ejemplo `DATABASE_URL`) van como **secret**; lo demás va como variable.
@@ -177,7 +177,8 @@ server {
 
 ### PostgreSQL
 
-- **Hoy:** PostgreSQL 18.7 + PostGIS 3.7 en la VPS, escuchando en `127.0.0.1:5432`; bases `traza_staging` y `traza_production`; roles compartidos sin login más roles con login por entorno; 17 migraciones aplicadas por base. Los datos cargados siguen siendo los JSON simulados: la carga CSV es otro issue.
+- **Hoy:** PostgreSQL 18.7 + PostGIS 3.7 en la VPS, escuchando en `127.0.0.1:5432`; bases `traza_staging` y `traza_production`; roles compartidos sin login más roles con login por entorno; 22 migraciones aplicadas en staging al 13 de diciembre de 2026. Staging y production usan el backend `postgres`; la semilla ficticia se carga de forma idempotente desde `cd-db.yml` y la carga CSV de datos reales es otro issue.
+- El observatorio público recorre las organizaciones con `traza.organizaciones_para_simulacion()`, una función `SECURITY DEFINER` que solo devuelve identificadores; cada lectura posterior abre una sesión con los claims de esa organización y sigue sujeta a RLS.
 - **Respaldos:** `cd-db.yml` hace un `pg_dump` con el rol de respaldo, verifica con `pg_restore --list`, restaura en una base temporal, cifra con `age` y publica el respaldo fuera de la VPS. La tarea diaria programada sigue pendiente.
 - **Scripts:** instalación, roles y aprovisionamiento en [`deploy/postgres/`](../../deploy/postgres/README.md).
 - **Objetivo:** PostgreSQL + PostGIS en la VPS, sin puerto público, una base por entorno, RLS forzado, roles separados y migraciones solo hacia adelante ([ADR 0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
@@ -191,7 +192,7 @@ server {
 | `ci-api.yml` | push/PR/merge_group a `main` | Python 3.14, pruebas que no tocan PostgreSQL en paralelo (`pytest-xdist`), `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
 | `cd-api.yml` | `workflow_run` del CI y `workflow_dispatch` | Staging automático; production manual con aprobación; genera `appsettings.json`, sube fuente, crea/actualiza el venv y verifica `/api/health` |
 | `ci-db.yml` | push/PR/merge_group con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de PostgreSQL en paralelo (`-m postgres`) |
-| `cd-db.yml` | `workflow_dispatch` (staging/production) | Artefacto de `ci-api.yml` en `main`; respaldo cifrado, restauración de prueba y migraciones sin tocar el código en ejecución |
+| `cd-db.yml` | `workflow_dispatch` (staging/production) | Artefacto de `ci-api.yml` en `main`; respaldo cifrado, restauración de prueba, migraciones y semilla ficticia sin tocar el código en ejecución |
 
 - Artefactos: 7 días.
 - `GIT_DEFAULT_HASH: sha256` porque el repositorio es SHA-256.

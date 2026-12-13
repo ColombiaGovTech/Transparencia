@@ -107,7 +107,7 @@ docker compose -f docker-compose.local.yml up --build
 
 Por defecto usa PostgreSQL/PostGIS (`postgres`): el servicio `db-init` aplica `deploy/postgres/roles.sql`, ejecuta las migraciones y carga las semillas ficticias de forma idempotente, y la API se conecta usando únicamente el rol `traza_conexion` (respetando RLS). `docker-compose.yml` y `make db-up` siguen funcionando sin cambios para levantar solo la base.
 
-Para alternar al backend en memoria (`json`, útil mientras se implementa la función SQL entre organizaciones del observatorio público en `#12`):
+Para alternar al backend en memoria (`json`, útil para pruebas sin base o para comparar ambos backends):
 
 ```powershell
 # PowerShell
@@ -158,8 +158,10 @@ Si existe `src/appsettings.json` (lo ignora git), `make dev` usa ese archivo; si
 
 | Valor | Qué usa | Cuándo |
 | --- | --- | --- |
-| `"json"` (por defecto) | Los archivos de `src/app/datos_simulados/`, en memoria | Local, pruebas y staging mientras no haya base |
-| `"postgres"` | PostgreSQL con PostGIS y RLS real | Cuando la base esté disponible |
+| `"json"` (por defecto en la plantilla) | Los archivos de `src/app/datos_simulados/`, en memoria | Pruebas y desarrollo local sin base |
+| `"postgres"` | PostgreSQL con PostGIS y RLS real | Staging, production y el stack local de Docker Compose |
+
+La API de **staging y production** se despliega con `datos.backend` en `postgres`: `cd-api.yml` lo fija al generar `appsettings.json` y `cd-db.yml` aplica migraciones y carga la semilla ficticia. Los JSON quedan para las pruebas y para desarrollo local sin base; el stack `docker-compose.local.yml` también usa PostgreSQL por defecto.
 
 Con `json`:
 
@@ -182,7 +184,7 @@ La credencial del administrador de la base solo se usa en `make migrar` y `make 
 
 #### Sesión simulada
 
-Mientras el módulo identidad no entrega la autenticación real (#12), las rutas leen los claims de tres cabeceras. Solo existe con datos ficticios: el arranque la rechaza con `datos.backend` en `postgres` en producción, y se apaga con `seguridad.sesion_simulada` en `false`.
+Mientras el módulo identidad no entrega la autenticación real (#12), las rutas pueden leer los claims de tres cabeceras. Solo existe con datos ficticios: el arranque la rechaza fuera de local, test y staging, y `cd-api.yml` la deja en `false` para production. En local y staging se apaga con `seguridad.sesion_simulada` en `false`.
 
 | Cabecera | Valor |
 | --- | --- |
