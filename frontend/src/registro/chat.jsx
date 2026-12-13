@@ -12,22 +12,15 @@ import * as api from "./cliente.js";
 import { usarGrabadora } from "./grabadora.js";
 
 function Mensajes({ mensajes }) {
-  const fin = useRef(null);
-  useEffect(() => {
-    // Sin devolver nada: en Chromium reciente scrollIntoView devuelve una promesa, y React
-    // trataría lo devuelto como la función de limpieza del efecto.
-    fin.current?.scrollIntoView?.({ block: "end" });
-  }, [mensajes.length]);
   return (
-    <ol role="log" aria-live="polite" aria-label="Conversación" className="m-0 grid list-none gap-3 p-0">
+    <div role="log" aria-live="polite" aria-label="Conversación" className="grid gap-3">
       {mensajes.map((m, i) => (
-        <li key={`${m.en}-${i}`} className={cn("max-w-[42rem] border-t py-2", m.de === "traza" ? "border-tinta" : "ml-auto border-marca text-right")}>
+        <div key={`${m.en}-${i}`} className={cn("max-w-[42rem] border-t py-2", m.de === "traza" ? "border-tinta" : "ml-auto border-marca text-right")}>
           <p className="m-0 mb-1 text-xs font-semibold uppercase tracking-[0.12em] text-secundario">{m.de === "traza" ? "TRAZA" : "Usted"}</p>
           <p className="m-0 whitespace-pre-line">{m.texto}</p>
-        </li>
+        </div>
       ))}
-      <li ref={fin} aria-hidden="true" />
-    </ol>
+    </div>
   );
 }
 
@@ -67,7 +60,7 @@ function Resumen({ estado, ocupado, alCorregir, alDocumento, alConfirmar }) {
                   }}
                 >
                   <label className="sr-only" htmlFor={`corregir-${c.campo}`}>{c.etiqueta}</label>
-                  <Entrada id={`corregir-${c.campo}`} className="max-w-sm" value={valor} onChange={(e) => setValor(e.target.value)} autoFocus />
+                  <Entrada id={`corregir-${c.campo}`} className="max-w-sm" autoComplete="off" value={valor} onChange={(e) => setValor(e.target.value)} autoFocus />
                   <Boton type="submit" disabled={ocupado || !valor.trim()}>Guardar cambio</Boton>
                   <Boton variante="texto" onClick={() => setEditando(null)}>Cancelar</Boton>
                 </form>
@@ -82,7 +75,8 @@ function Resumen({ estado, ocupado, alCorregir, alDocumento, alConfirmar }) {
                 aria-label={`Corregir ${c.etiqueta.toLowerCase()}`}
                 onClick={() => {
                   setEditando(c.campo);
-                  setValor(c.valor === "sin dato" ? "" : c.valor);
+                  // El documento se muestra enmascarado: no se precarga para no guardar sus tres últimos dígitos.
+                  setValor(c.valor === "sin dato" || c.campo === "numero_documento" ? "" : c.valor);
                 }}
               >
                 Corregir
@@ -166,7 +160,9 @@ export default function Chat() {
   const [error, setError] = useState(null);
   const [ocupado, setOcupado] = useState(false);
   const [texto, setTexto] = useState("");
-  const grabadora = usarGrabadora();
+  const [porReintentar, setPorReintentar] = useState(null); // última acción que no llegó al servidor
+  const fin = useRef(null);
+  const grabadora = usarGrabadora({ alTerminar: (blob) => enviarNota(blob) });
 
   async function arrancar() {
     setError(null);
@@ -180,30 +176,46 @@ export default function Chat() {
     arrancar();
   }, []);
 
-  async function hacer(accion) {
+  // Si la acción no llegó al servidor, queda para reintentarla igual, con la misma clave de
+  // idempotencia: el servidor no la procesa dos veces si sí había llegado.
+  async function hacer(accion, { alLograr } = {}) {
     if (ocupado) return;
     setOcupado(true);
     setError(null);
     try {
       setEstado(await accion());
+      setPorReintentar(null);
+      alLograr?.();
     } catch (e) {
       setError(e);
+      setPorReintentar(e.estado === 0 ? { accion, alLograr } : null);
     } finally {
       setOcupado(false);
     }
   }
 
+  useEffect(() => {
+    // Sin devolver nada: en Chromium reciente scrollIntoView devuelve una promesa, y React
+    // trataría lo devuelto como la función de limpieza del efecto.
+    fin.current?.scrollIntoView?.({ block: "end" });
+  }, [estado?.mensajes?.length, estado?.fase]);
+
   const id = estado?.conversacion_id;
   const enviar = (mensaje) => {
     const limpio = mensaje.trim();
     if (!limpio) return;
-    setTexto("");
-    return hacer(() => api.enviarTexto(id, limpio, api.nuevaClave()));
+    const clave = api.nuevaClave();
+    return hacer(() => api.enviarTexto(id, limpio, clave), { alLograr: () => setTexto("") });
   };
+
+  function enviarNota(blob) {
+    const clave = api.nuevaClave();
+    return hacer(() => api.enviarAudio(id, blob, clave));
+  }
 
   async function terminarGrabacion() {
     const blob = await grabadora.detener();
-    if (blob) await hacer(() => api.enviarAudio(id, blob, api.nuevaClave()));
+    if (blob) await enviarNota(blob);
   }
 
   // Varios campos propios (tipo y número de documento) en una sola acción, en orden.
@@ -233,9 +245,18 @@ export default function Chat() {
         </div>
       )}
       {error && !noDisponible && (
-        error.estado === 0 || !estado
-          ? <ErrorDeCarga error={error} alReintentar={estado ? () => setError(null) : arrancar} />
-          : <p role="alert" className="border-t-2 border-alarma bg-alarma-fondo px-3 py-2 font-semibold text-alarma">{error.message}</p>
+        error.estado === 0
+          ? <ErrorDeCarga error={error} alReintentar={!estado ? arrancar : porReintentar ? () => hacer(porReintentar.accion, { alLograr: porReintentar.alLograr }) : () => setError(null)} />
+          : (
+            <div role="alert" className="border-t-2 border-alarma bg-alarma-fondo px-3 py-2">
+              <p className="m-0 font-semibold text-alarma">{error.message}</p>
+              {(error.estado === 404 || !estado) && (
+                <Boton className="mt-2" onClick={() => { setEstado(null); arrancar(); }}>
+                  {estado ? "Empezar de nuevo" : "Reintentar"}
+                </Boton>
+              )}
+            </div>
+          )
       )}
 
       {estado && (
@@ -244,9 +265,9 @@ export default function Chat() {
 
           {estado.fase === "aviso" && (
             <div className="mt-4 flex flex-wrap gap-3">
-              <Boton disabled={ocupado} onClick={() => hacer(() => api.responderAviso(id, true))}>Acepto</Boton>
+              <Boton disabled={ocupado} onClick={() => hacer(() => api.responderAviso(id, true))}>Sí, acepto</Boton>
               <Boton variante="secundario" disabled={ocupado} onClick={() => hacer(() => api.responderAviso(id, false))}>
-                Prefiero escribir campo por campo
+                No, prefiero escribir campo por campo
               </Boton>
             </div>
           )}
@@ -288,11 +309,11 @@ export default function Chat() {
                 </Boton>
                 {estado.capacidades?.voz && grabadora.disponible && (
                   grabadora.grabando ? (
-                    <Boton variante="alarma" onClick={terminarGrabacion} aria-live="polite">
+                    <Boton variante="alarma" onClick={terminarGrabacion}>
                       Detener y enviar ({grabadora.segundos} s)
                     </Boton>
                   ) : (
-                    <Boton variante="secundario" disabled={ocupado} onClick={grabadora.iniciar}>Grabar nota de voz</Boton>
+                    <Boton variante="secundario" disabled={ocupado || grabadora.iniciando} onClick={grabadora.iniciar}>Grabar nota de voz</Boton>
                   )
                 )}
               </form>
@@ -313,10 +334,11 @@ export default function Chat() {
           {estado.fase === "confirmado" && (
             <div role="status" className="mt-6 border-t-2 border-tinta pt-4">
               <p className="m-0 font-semibold">Registro guardado.</p>
-              <p className="m-0 mt-1 text-sm">Su QR quedó creado. Para verlo necesita su acceso a TRAZA, que se entrega aparte.</p>
+              {estado.resultado?.qr_emitido && <p className="m-0 mt-1 text-sm">Su código QR quedó creado.</p>}
             </div>
           )}
           <Procedencia>Datos ficticios. El chat no guarda el audio; el registro solo se crea cuando usted confirma.</Procedencia>
+          <div ref={fin} aria-hidden="true" />
         </>
       )}
     </section>
