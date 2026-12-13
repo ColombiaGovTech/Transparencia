@@ -20,7 +20,8 @@ def puntaje_del_beneficiario(
 
     El periodo es el del programa. Las columnas son las de `contrato.COLUMNAS`: la probabilidad
     (de 0 a 1), sus motivos propios y una sola línea agregada de "evidencia de otra entidad".
-    SIMULADO (issue 17).
+    El valor es una estimación: el campo `aviso` lo dice y aclara que un valor bajo no prueba nada.
+    Un comerciante o un entregador recibe 403; el puntaje no sale en ninguna ruta pública.
     """
     with errores_http(), datos.sesion(claims) as s:
         fila = contrato.puntaje_de(s, id, tipo_apoyo, programa_id)
