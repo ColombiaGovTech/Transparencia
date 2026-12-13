@@ -12,11 +12,12 @@ export function importacionesRecientes() {
   }
 }
 
-export function recordarImportacion({ id, archivo, filas }) {
+// Solo el código, las filas y la hora: el nombre del archivo puede identificar personas.
+export function recordarImportacion({ id, filas }) {
   if (!id) return;
   try {
     const lista = importacionesRecientes().filter((i) => i.id !== id);
-    lista.unshift({ id, archivo: archivo ?? null, filas: filas ?? null, en: new Date().toISOString() });
+    lista.unshift({ id, filas: filas ?? null, en: new Date().toISOString() });
     sessionStorage.setItem(LLAVE, JSON.stringify(lista.slice(0, 20)));
   } catch {
     /* sin almacenamiento: Coincidencias pedirá el código */

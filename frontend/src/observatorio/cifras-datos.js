@@ -22,13 +22,13 @@ export const INTERVALO_CORTE_MS = 60_000;
 export const GEOMETRIA_DISTINTA = "La geometría de este corte no coincide con la del sitio. Las cifras siguen en la tabla.";
 export const GEOMETRIA_SIN_VERSION = "El corte no dice con qué geometría se calculó, así que no se dibuja el mapa. Las cifras siguen en la tabla.";
 
-// Clases de gris con cortes escritos (lineamientos, "Mapas y gráficos"). Ninguna cifra publicada
+// Clases de cielo con cortes escritos (desviación del 2026-12-13) (lineamientos, "Mapas y gráficos"). Ninguna cifra publicada
 // está entre 1 y 4, así que la primera clase con datos empieza en 5.
 export const CLASES = [
   { desde: 0, hasta: 0, etiqueta: "0", relleno: "#f2f2f2" },
-  { desde: 5, hasta: 9, etiqueta: "5 a 9", relleno: "#d2d4d4" },
-  { desde: 10, hasta: 19, etiqueta: "10 a 19", relleno: "#a3a7a7" },
-  { desde: 20, hasta: Infinity, etiqueta: "20 o más", relleno: "#555959" },
+  { desde: 5, hasta: 9, etiqueta: "5 a 9", relleno: "#d4ecfa" },
+  { desde: 10, hasta: 19, etiqueta: "10 a 19", relleno: "#8fcdef" },
+  { desde: 20, hasta: Infinity, etiqueta: "20 o más", relleno: "#3d9bd1" },
 ];
 
 export const esNumero = (v) => typeof v === "number" && Number.isFinite(v);

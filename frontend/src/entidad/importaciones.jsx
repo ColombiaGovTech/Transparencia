@@ -76,7 +76,7 @@ export default function Importaciones() {
       fd.append("certeza", String(Math.min(0.9, Math.max(0, Number(certeza) || 0))));
       fd.append("mapeo", JSON.stringify(mapeo));
       const r = await enviar("/api/ingesta/importaciones", { cuerpo: fd });
-      recordarImportacion({ id: r?.importacion_id, archivo: archivo?.name, filas: r?.guardadas ?? r?.total });
+      recordarImportacion({ id: r?.importacion_id, filas: r?.guardadas ?? r?.total });
       setPrevia(null);
       setArchivo(null);
       setMensaje(`Importación guardada (${r?.guardadas ?? r?.total ?? 0} filas).`);

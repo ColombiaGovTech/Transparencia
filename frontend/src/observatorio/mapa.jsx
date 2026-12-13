@@ -1,5 +1,5 @@
 // Mapa público de zonas (issue #20, ADR 0009): Leaflet sobre OpenStreetMap, zonas hexagonales en
-// grises por clase con cortes escritos, supresión rotulada y atribución visible. Sin marcadores
+// clases de cielo con cortes escritos, supresión rotulada y atribución visible. Sin marcadores
 // por negocio: las únicas coordenadas son los vértices de las zonas (CA-12). La geometría llega
 // aparte de las cifras y se une por identificador solo si su versión es la del corte (CL-7).
 //
@@ -13,13 +13,24 @@ import { Boton } from "../comun/ui/boton.jsx";
 import { cn } from "../comun/ui/cn.js";
 import { CLASES, claseDe, DATO_PROTEGIDO, textoDeCifra, tipoDeCifra } from "./cifras-datos.js";
 
+// Fondos del selector de capas: las mismas teselas de OpenStreetMap (ADR 0009), en gris para que
+// los datos en cielo se lean primero, o a color. Sin satélite: el ADR no lo admite.
+const ATRIBUCION = '&copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a>';
+function fondos(maxZoom) {
+  const url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  return {
+    "Calles en gris": L.tileLayer(url, { maxZoom, attribution: ATRIBUCION, className: "capa-gris" }),
+    "Calles a color": L.tileLayer(url, { maxZoom, attribution: ATRIBUCION }),
+  };
+}
+
 const ENFOCABLES = 'a[href], button:not([disabled]), select, input, [tabindex]:not([tabindex="-1"])';
 
 function estilo(valor) {
   const tipo = tipoDeCifra(valor);
   const clase = claseDe(valor);
   return {
-    color: "#171919",
+    color: "#0b6a9a",
     weight: 1.5,
     fillOpacity: tipo === "numero" ? 0.6 : 0.15,
     fillColor: clase?.relleno ?? "#ffffff",
@@ -52,16 +63,17 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
   const abierto = useRef(false);
   const mapa = useRef(null);
   const capa = useRef(null);
+  const rotulos = useRef(null);
+  const selector = useRef(null);
   const encuadrada = useRef(null);
   const [ampliado, setAmpliado] = useState(false);
   const idTitulo = useId();
 
   useEffect(() => {
     const m = L.map(nodo.current, { scrollWheelZoom: false, zoomControl: true });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 18,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a>',
-    }).addTo(m);
+    const base = fondos(18);
+    base["Calles en gris"].addTo(m);
+    selector.current = L.control.layers(base, {}, { collapsed: true, position: "topright" }).addTo(m);
     L.control.scale({ imperial: false }).addTo(m);
     ajustarTacto(m, false);
     mapa.current = m;
@@ -69,6 +81,8 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
       m.remove();
       mapa.current = null;
       capa.current = null;
+      rotulos.current = null;
+      selector.current = null;
       encuadrada.current = null; // un mapa nuevo se encuadra de nuevo
     };
   }, []);
@@ -76,7 +90,12 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
   useEffect(() => {
     const m = mapa.current;
     if (!m || !geojson) return;
-    capa.current?.remove();
+    const veiaRotulos = rotulos.current ? m.hasLayer(rotulos.current) : false;
+    for (const vieja of [capa.current, rotulos.current]) {
+      if (!vieja) continue;
+      selector.current?.removeLayer(vieja);
+      vieja.remove();
+    }
     const porCodigo = new Map(zonas.map((z) => [z.zona_codigo, z]));
     capa.current = L.geoJSON(geojson, {
       style: (f) => estilo(porCodigo.get(f.properties.zona_codigo)?.[metrica.clave]),
@@ -88,6 +107,17 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
         layer.on("add", () => layer.getElement?.()?.setAttribute("tabindex", "-1"));
       },
     }).addTo(m);
+    // Capa opcional con el código de cada zona en su centro, para ubicarse sin pasar el cursor.
+    rotulos.current = L.layerGroup(
+      geojson.features.map((f) =>
+        L.tooltip({ permanent: true, direction: "center", className: "rotulo-zona", interactive: false })
+          .setLatLng(L.geoJSON(f).getBounds().getCenter())
+          .setContent(rotulo(f.properties.zona_codigo)),
+      ),
+    );
+    if (veiaRotulos) rotulos.current.addTo(m);
+    selector.current?.addOverlay(capa.current, `${metrica.titulo} por zona`);
+    selector.current?.addOverlay(rotulos.current, "Códigos de zona");
     // Se encuadra solo cuando cambia la geometría (otra ciudad), no al cambiar de cifra.
     if (encuadrada.current !== geojson) {
       const limites = capa.current.getBounds();
@@ -174,7 +204,7 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
       <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs" aria-label="Leyenda del mapa">
         {CLASES.map((c) => (
           <li key={c.etiqueta} className="flex items-center gap-2">
-            <span aria-hidden="true" className="inline-block size-4 border border-tinta" style={{ background: c.relleno, opacity: 0.85 }} />
+            <span aria-hidden="true" className="inline-block size-4 border border-cielo-tinta" style={{ background: c.relleno, opacity: 0.85 }} />
             {c.etiqueta}
           </li>
         ))}

@@ -118,7 +118,7 @@ export default function MapaOperativoPagina() {
               </thead>
               <tbody>
                 {resumen.map((r) => (
-                  <tr key={r.jornadaId} className={cn("border-b border-regla", r.jornadaId === jornadaId && "bg-hundido font-semibold")}>
+                  <tr key={r.jornadaId} className={cn("border-b border-regla", r.jornadaId === jornadaId && "bg-cielo-fondo font-semibold")}>
                     <th scope="row" className="px-2 py-2 text-left font-normal">{r.jornada}</th>
                     <td className="px-2 py-2">{r.zona ?? "sin dato"}</td>
                     {GRUPOS.map((g) => <td key={g.clave} className="cifras px-2 py-2 text-right">{formatearNumero(r[g.clave])}</td>)}
@@ -134,7 +134,14 @@ export default function MapaOperativoPagina() {
             </Suspense>
           </div>
 
-          <h2>Entregas ({formatearNumero(visibles.length)})</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h2>Entregas ({formatearNumero(visibles.length)} de {formatearNumero(items.length)})</h2>
+            {(jornadaId || grupo) && (
+              <Boton variante="texto" onClick={() => { setJornadaId(""); setGrupo(""); }}>
+                Limpiar filtros
+              </Boton>
+            )}
+          </div>
           <div className="overflow-x-auto" role="region" aria-label="Lista de entregas" tabIndex={0}>
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Entregas del filtro, con su estado</caption>
@@ -148,7 +155,7 @@ export default function MapaOperativoPagina() {
               </thead>
               <tbody>
                 {visibles.map((x) => (
-                  <tr key={x.id} aria-current={seleccion === x.id || undefined} className={cn("border-b border-regla", seleccion === x.id && "bg-hundido font-semibold")}>
+                  <tr key={x.id} aria-current={seleccion === x.id || undefined} className={cn("border-b border-regla", seleccion === x.id && "bg-cielo-fondo font-semibold")}>
                     <td className="px-2 py-2">
                       <EtiquetaEstado estado={x.etiqueta === "Cancelada" ? "cancelada" : x.estado} texto={x.etiqueta} />
                     </td>
@@ -156,8 +163,8 @@ export default function MapaOperativoPagina() {
                     <td className="px-2 py-2">{x.jornada}</td>
                     <td className="px-2 py-1 text-right">
                       {x.punto ? (
-                        <Boton variante="texto" aria-pressed={seleccion === x.id} onClick={() => setSeleccion(x.id)}>
-                          Ver en el mapa<span className="sr-only">: {x.negocio ?? "entrega"}</span>
+                        <Boton variante="texto" aria-label={`Ver en el mapa: ${x.negocio ?? "entrega"}`} aria-pressed={seleccion === x.id} onClick={() => setSeleccion(x.id)}>
+                          Ver en el mapa
                         </Boton>
                       ) : (
                         <span className="text-secundario">{SIN_UBICACION}</span>
