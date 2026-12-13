@@ -91,9 +91,9 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | conciliacion | `coincidencias_de`, `senales_de_registro_ciudadano` (agregadas) | simulada | #16 |
 | puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | simulada | #17 |
 | puntaje | `puntajes_ordenados` (agregada) | simulada | #17 |
-| entregas | `crear_jornada`, `asignar_entregador` | simulada | #18 |
+| entregas | `crear_programa`, `crear_jornada`, `asignar_entregador`, `asignar_entregador_a_varias`, `quitar_de_jornada`, `cancelar_jornada`, `candidatos_de_jornada`, `incluir_en_jornada`, `mis_entregas` | real | #18 (estado de la jornada, varias celdas e historial en tabla, pedidos al carril 1 en el #12) |
 | entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 |
-| entregas | `lista_de_jornada`, `candidatos_de_jornada`, `incluir_en_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | simulada | #18 |
+| entregas | `lista_de_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | simulada | #18 |
 | entregas | `historial_de_entrega` (agregada) | simulada | #19 |
 | auditoria | `registrar`, `consultar`, `verificar_cadena` | real | |
 | observatorio | `listar_zonas`, `obtener_zona` | real | |
@@ -234,7 +234,8 @@ La prueba del guion corre ahora sobre las rutas HTTP que propone `guion-demo.md`
 | `POST /api/ingesta/previsualizaciones`, `POST /api/ingesta/importaciones` (multipart, hasta 10 MiB) | entidad | `ingesta.previsualizar_archivo`, `importar_archivo` |
 | `GET /api/conciliacion/importaciones/{id}/coincidencias`, `POST /api/conciliacion/coincidencias/{id}/resolucion` | entidad | `conciliacion` |
 | `GET /api/puntaje/beneficiarios/{id}?tipo_apoyo=&programa_id=` | entidad | `puntaje.puntaje_de` |
-| `POST /api/entregas/jornadas`, `GET .../jornadas/{id}/candidatos`, `POST .../jornadas/{id}/entregas` | entidad | `entregas` |
+| `POST /api/entregas/programas`, `POST /api/entregas/jornadas`, `GET .../jornadas/{id}/candidatos?tipo_apoyo=`, `POST .../jornadas/{id}/entregas`, `POST .../jornadas/{id}/cancelacion`, `POST /api/entregas/asignaciones`, `POST .../entregas/{id}/retiro` | entidad | `entregas` |
+| `GET /api/entregas/mis-entregas` | entregador | `entregas` |
 | `POST /api/entregas/entregas/{id}/entregador`, `.../estado`, `.../confirmacion` (cabecera `Idempotency-Key`) | entidad o entregador | `entregas` |
 | `GET /api/observatorio/cifras` | cualquiera, sin sesión | `observatorio.cifras_por_zona` |
 | `POST /api/observatorio/cortes` | entidad | `observatorio.publicar_corte` |
