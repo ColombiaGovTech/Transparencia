@@ -69,6 +69,24 @@ El esquema de una tabla vive en cuatro sitios que deben coincidir. Las pruebas c
 
 Una tabla nueva usa los cuatro; una columna nueva, los tres primeros. Una migración ya aplicada no se edita: se escribe otra con el número siguiente.
 
+## Catálogo único de tipos de apoyo
+
+`src/app/nucleo/catalogos.py` es la única fuente de los valores de `tipo_apoyo` de `programa` y de `registro_ayuda`. Ningún módulo define su propia lista: quien reciba un tipo de apoyo escrito por una persona, un archivo o un chat lo pasa por `normalizar_tipo_apoyo(texto)` y guarda lo que devuelve.
+
+| Valor canónico | Origen | Sinónimos que emparejan (después de normalizar) |
+| --- | --- | --- |
+| `kit de alimentos` | `programas.json` | kit alimentos, kits de alimentos, kit alimenticio, kit de mercado, mercado, mercado solidario, alimentos, ayuda alimentaria |
+| `kit de recuperación` | `programas.json` y glosario | kit de recuperacion, kit recuperacion, kits de recuperacion, kit de herramientas |
+| `bono de arriendo` | `programas.json` | bono arriendo, bonos de arriendo, bono para arriendo, arriendo, apoyo de arriendo |
+| `herramientas` | glosario | herramienta |
+| `dinero` | glosario | efectivo, apoyo en dinero, apoyo economico, transferencia monetaria, subsidio en dinero |
+
+- `normalizar_tipo_apoyo(texto) -> str | None` pasa el texto a minúsculas, le quita las tildes y reduce los espacios a uno. Devuelve el valor canónico, o `None` si no empareja con ningún sinónimo. No hay emparejamiento aproximado y nunca inventa: quien llama decide si pregunta o deja el valor sin clasificar.
+- `TIPOS_DE_APOYO` lista los valores canónicos y `sinonimos_de(tipo)` los textos normalizados de uno. Un sinónimo en dos tipos hace fallar la importación del módulo.
+- El glosario lista "alimentos" como un tipo; el catálogo lo toma como sinónimo de `kit de alimentos`, porque la semilla solo usa ese valor y `ingesta/_archivos.py` ya lleva "alimentos" a él (`ingesta/mapeo.py` todavía los lista por separado). `kit de herramientas` apunta a `kit de recuperación` porque así lo lee hoy `ingesta/_archivos.py`; si se prefiere que apunte a `herramientas`, se cambia en este archivo.
+- Para agregar un tipo o un sinónimo se edita `catalogos.py` y se actualiza esta tabla en el mismo PR. Los valores de `programas.json` salen del generador de datos simulados: un tipo nuevo en la semilla exige agregarlo aquí; una prueba lo comprueba.
+- Quién lo adopta: `ingesta` (`mapeo.TIPOS_DE_APOYO`, `_archivos._TIPOS_DE_APOYO`), `puntaje`, `conciliacion` y `nucleo/cruce.py` conservan hoy sus propios `_tipo` y listas, y cada carril las reemplaza por este catálogo en su propio PR; este no las toca.
+
 ## Funciones simuladas
 
 Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueño ni al núcleo. Cada una conserva la firma que dejó el esqueleto. Las funciones que el esqueleto no traía y que otro módulo necesitaba están en la sección siguiente.
