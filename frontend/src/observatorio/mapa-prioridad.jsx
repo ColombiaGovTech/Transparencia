@@ -48,17 +48,22 @@ export default function MapaPrioridad({ geojson, limite, ciudad }) {
         layer.on("add", () => layer.getElement?.()?.setAttribute("tabindex", "-1"));
       },
     }).addTo(m);
-    const trazo = limite
-      ? L.geoJSON(limite, { interactive: false, style: { color: "#1c2b2a", weight: 2, opacity: 0.8, fill: false, dashArray: "6 4" } }).addTo(m)
-      : null;
-    capas.current = [hexes, trazo].filter(Boolean);
+    capas.current = [hexes];
     const limites = hexes.getBounds();
     if (limites.isValid()) m.fitBounds(limites, { padding: [12, 12] });
     return () => {
       for (const c of capas.current) c.remove();
       capas.current = [];
     };
-  }, [geojson, limite]);
+  }, [geojson]);
+
+  // El límite llega aparte y no vuelve a dibujar ni a encuadrar las zonas.
+  useEffect(() => {
+    const m = mapa.current;
+    if (!m || !limite) return undefined;
+    const trazo = L.geoJSON(limite, { interactive: false, style: { color: "#1c2b2a", weight: 2, opacity: 0.8, fill: false, dashArray: "6 4" } }).addTo(m);
+    return () => trazo.remove();
+  }, [limite]);
 
   return (
     <div className="relative h-[24rem] w-full border border-regla">

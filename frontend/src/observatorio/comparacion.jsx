@@ -22,7 +22,7 @@ export function Comparacion({ ciudades, actual }) {
               {f.porcentaje !== null ? (
                 <><strong className="text-base">{f.porcentaje} %</strong> · {formatearNumero(f.conf)} de {formatearNumero(f.reg)}</>
               ) : (
-                <span className="text-secundario">Sin proporción: {esNumero(f.reg) ? `confirmados ${textoDeCifra(f.conf).toLowerCase()}` : `registrados ${textoDeCifra(f.reg).toLowerCase()}`}</span>
+                <span className="text-secundario">Sin proporción: {!esNumero(f.reg) ? `registrados ${textoDeCifra(f.reg).toLowerCase()}` : f.reg === 0 ? "nadie registrado todavía" : `confirmados ${textoDeCifra(f.conf).toLowerCase()}`}</span>
               )}
             </span>
           </li>
