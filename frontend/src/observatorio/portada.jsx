@@ -31,12 +31,12 @@ export function Portada() {
       {!conSesion && (
         <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           <Boton asChild>
-            <a href="#/registro/chat">Soy un negocio afectado</a>
+            <a href="#/registro/inicio">Soy un negocio afectado</a>
           </Boton>
           <Boton asChild variante="secundario">
             <a href="#/entrada">Represento una entidad</a>
           </Boton>
-          <a href="#/entrada" className="text-sm underline underline-offset-4 sm:ml-2">Ya me registré: seguir mi apoyo</a>
+          <a href="#/registro/seguir" className="text-sm underline underline-offset-4 sm:ml-2">Ya me registré: seguir mi apoyo</a>
         </div>
       )}
     </header>
