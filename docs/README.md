@@ -16,6 +16,8 @@ Cada documento distingue lo que viene de la propuesta de lo que añadió el equi
 
 Los criterios de aceptación de cada función no viven aquí: van en su GitHub Issue (skill `spec-generator`, una spec por issue). Cada issue enlaza la sección del flujo que implementa, para que el criterio no quede copiado en dos lugares.
 
+[Lineamientos de diseño de TRAZA](./diseno/lineamientos.md) · identidad, componentes, tokens y criterios de revisión de interfaces.
+
 ## Orden de lectura
 
 1. [producto/mvp-traza.md](./producto/mvp-traza.md): el reto, el alcance y el criterio de terminado.
