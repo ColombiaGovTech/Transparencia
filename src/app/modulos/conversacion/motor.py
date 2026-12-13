@@ -125,26 +125,22 @@ def ahora() -> str:
 
 
 def texto_del_aviso_previo(voz: Proveedor, extraccion: Proveedor, *, voz_activa: bool, extraccion_activa: bool) -> str:
-    """El aviso previo sale de los proveedores y las regiones configurados (CA-8).
+    """El aviso previo sale de los proveedores configurados (CA-8).
 
     Se escribe en estilo EASD100: primero el beneficio, luego qué pasa con los datos,
     después la salida fácil y al final una pregunta con dos respuestas claras.
     """
     partes = []
     if extraccion_activa:
-        partes.append(
-            f"Para ayudarle a llenar su registro, lo que usted escriba se envía a {extraccion.proveedor}, "
-            f"que lo procesa en {extraccion.pais}."
-        )
+        partes.append(f"Para ayudarle con su registro, lo que usted escriba se envía a {extraccion.proveedor}.")
     if voz_activa:
         partes.append(
-            f"Si nos envía una nota de voz, el audio se envía a {voz.proveedor}, que lo procesa en {voz.pais}. "
-            "TRAZA no guarda el audio."
+            f"Si envía una nota de voz, el audio se envía a {voz.proveedor}. TRAZA no guarda el audio."
         )
     else:
         partes.append("Este chat no recibe audio por ahora: puede escribir.")
     partes.append("Su documento, su teléfono y su clave no se envían a ningún asistente.")
-    partes.append("Si prefiere, puede escribir campo por campo, sin usar asistentes.")
+    partes.append("Si prefiere, puede escribir campo por campo.")
     if extraccion_activa or voz_activa:
         partes.append("¿Quiere que le ayudemos así? Responda «sí» o «no».")
     return " ".join(partes)
