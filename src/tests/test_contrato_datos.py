@@ -68,17 +68,23 @@ def beneficiario_nuevo(org: str, **extra) -> dict:
 # Los tres registros ciudadanos de la semilla no los ve ninguna entidad por defecto; la Fundación
 # tiene tomado uno (con su negocio), así que ve cuatro beneficiarios y cuatro negocios, y la
 # membresía de comerciante que ese registro trajo a la Fundación (tres membresías en total).
+# El catálogo de ofertas (58, datos públicos) lo ve toda sesión con rol; el único aviso de la
+# semilla es de la Alcaldía sobre el negocio de Juan: lo ven la Alcaldía y Juan (ADR 0016).
 _ENTIDAD_A = {"organizacion": 1, "usuario_organizacion": 7, "entregador": 3, "beneficiario": 35, "negocio": 39,
-              "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 7, "toma_registro": 0, "identificador_qr": 0}
+              "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 7, "toma_registro": 0, "identificador_qr": 0,
+              "oferta": 58, "aviso_oferta": 1}
 CONTEOS = {
     "entidad_a": _ENTIDAD_A,
     "admin_a": _ENTIDAD_A,
     "entidad_b": {"organizacion": 1, "usuario_organizacion": 3, "entregador": 1, "beneficiario": 4, "negocio": 4,
-                  "programa": 1, "jornada": 1, "entrega": 3, "registro_ayuda": 5, "zona": 7, "toma_registro": 1, "identificador_qr": 0},
+                  "programa": 1, "jornada": 1, "entrega": 3, "registro_ayuda": 5, "zona": 7, "toma_registro": 1, "identificador_qr": 0,
+                  "oferta": 58, "aviso_oferta": 0},
     "entregador_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 1, "beneficiario": 0, "negocio": 0,
-                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 7, "toma_registro": 0, "identificador_qr": 0},
+                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 7, "toma_registro": 0, "identificador_qr": 0,
+                     "oferta": 58, "aviso_oferta": 0},
     "comerciante_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 0, "beneficiario": 1, "negocio": 1,
-                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 7, "toma_registro": 0, "identificador_qr": 1},
+                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 7, "toma_registro": 0, "identificador_qr": 1,
+                      "oferta": 58, "aviso_oferta": 1},
 }
 
 
@@ -92,6 +98,8 @@ def test_cada_actor_ve_solo_lo_que_le_corresponde(almacen, personas, persona):
 def test_sin_claims_no_se_ve_nada(almacen):
     with almacen.sesion(Claims()) as s:
         for t in esquema.TABLAS:
+            if esquema.TABLAS[t].publica:  # catálogo público de oferta (ADR 0016)
+                continue
             assert s.repo(propietario(t)).listar(t) == [], t
 
 

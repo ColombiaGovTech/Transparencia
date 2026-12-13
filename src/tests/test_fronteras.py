@@ -236,13 +236,19 @@ def test_el_contrato_tiene_tipos_docstring_y_el_issue_que_lo_implementa(modulo):
 # Funciones que ya son reales: leen tablas del núcleo, sin simulación.
 REALES = {
     "auditoria": None,  # todo el módulo
+    "asistente": None,  # Don Dato (ADR 0015): sin funciones simuladas
+    "conversacion": {"voz_disponible", "aviso_de_voz", "retirar_sensibles", "transcribir_nota"},  # para Don Dato
     "identidad": {"obtener_organizacion", "emitir_enlace_de_acceso"},
     "registro": {  # reales desde el #39; los de canal, para el #23; el QR, desde el #24
         "registrar_negocio", "listar_negocios", "conteos_por_zona",
         "campos_del_registro", "validar_registro", "confirmar_registro_de_canal",
         "qr_vigente", "emitir_qr", "revocar_qr", "resolver_qr", "emitir_qr_al_registrar", "qr_del_comerciante",
+        "obtener_negocio",  # para el cruce de oferta (ADR 0016)
     },
     "observatorio": {"listar_zonas", "obtener_zona"},
+    "oferta": {  # reales desde su creación (ADR 0016)
+        "listar_ofertas", "obtener_oferta", "ofertas_posibles_para", "confirmar_aviso", "anular_aviso", "listar_avisos",
+    },
     "entregas": {  # reales desde el #18
         "crear_programa", "crear_jornada", "asignar_entregador", "asignar_entregador_a_varias",
         "quitar_de_jornada", "cancelar_jornada", "candidatos_de_jornada", "incluir_en_jornada", "mis_entregas",

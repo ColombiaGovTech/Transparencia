@@ -13,7 +13,8 @@
     "probar:entidad": "node --test scripts/probar-entidad.mjs",
     "probar:registro": "node --test scripts/probar-registro.mjs",
     "probar:operativo": "node --test scripts/probar-operativo.mjs",
-    "probar:observatorio": "node --test scripts/probar-observatorio.mjs"
+    "probar:observatorio": "node --test scripts/probar-observatorio.mjs",
+    "probar:asistente": "node --test scripts/probar-asistente.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",

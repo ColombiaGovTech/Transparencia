@@ -305,7 +305,9 @@ def test_el_ingreso_exige_json(entorno):
 # ------------------------------------------------------- sin sesión simulada
 
 # Las únicas rutas sin sesión: la salud, el saludo y el observatorio público, que solo sirve agregados con k de 5.
-RUTAS_PUBLICAS = ("/api/health", "/api/hello", "/api/observatorio/cifras", "/api/conversacion/aviso")  # aviso previo del chat (#23): texto de configuración, sin datos de nadie
+RUTAS_PUBLICAS = ("/api/health", "/api/hello", "/api/observatorio/cifras", "/api/conversacion/aviso",
+                  "/api/oferta/ofertas", "/api/oferta/ofertas/{codigo}",
+                  "/api/asistente/bienvenida")  # aviso previo del chat (#23) y saludo de Don Dato (ADR 0015): texto, sin datos de nadie; catálogo de oferta (ADR 0016)
 
 
 def test_sin_sesion_ninguna_ruta_privada_entrega_datos(escribir_config):

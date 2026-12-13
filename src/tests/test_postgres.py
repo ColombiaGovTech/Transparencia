@@ -97,6 +97,8 @@ def test_con_set_role_pero_sin_claims_no_se_ve_ninguna_fila(base_pg):
                 with pytest.raises(errors.InsufficientPrivilege):
                     conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(tabla)))
                 continue
+            if esquema.TABLAS.get(tabla) is not None and esquema.TABLAS[tabla].publica:
+                continue  # catálogo público de oferta (ADR 0016): sin organización ni datos personales
             assert conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(tabla))).fetchone()[0] == 0, tabla
 
 

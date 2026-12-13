@@ -26,6 +26,9 @@ def test_hay_un_archivo_por_tabla_con_exactamente_sus_columnas():
 def test_todos_los_archivos_se_declaran_ficticios():
     for t in esquema.TABLAS.values():
         doc = json.loads((DIR_SEMILLA / t.archivo).read_text(encoding="utf-8"))
+        if t.publica:  # catálogo de datos públicos con fuente por fila (ADR 0016)
+            assert doc["ficticio"] is False and doc["publico"] is True and doc["aviso"]
+            continue
         assert doc["ficticio"] is True
         assert "FICTICIOS" in doc["aviso"]
 

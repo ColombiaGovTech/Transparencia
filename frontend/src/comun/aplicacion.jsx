@@ -2,6 +2,8 @@
 // por separado (import dinámico). Así el código de las áreas con sesión no viaja en la primera
 // carga del observatorio (ADR 0012, riesgo sobre el ADR 0009), aunque siga siendo público.
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { DonDato } from "../asistente/don-dato.jsx";
+import { dondeAparece } from "../asistente/cliente.js";
 import { Entrada } from "./entrada.jsx";
 import { ENTORNO } from "./entorno.js";
 import { Marco } from "./marco.jsx";
@@ -110,9 +112,13 @@ export function Aplicacion({ areas }) {
     );
   }
 
+  // Don Dato (ADR 0015) solo en las pantallas del negocio afectado y de la ciudadanía.
+  const ayuda = destino.tipo === "pagina" ? dondeAparece(destino.area?.id, destino.pagina?.ruta) : null;
+
   return (
     <Marco sesion={sesion} areas={visibles} actual={{ areaId: destino.area?.id ?? destino.tipo, paginaId: destino.pagina?.ruta }} alSalir={salir}>
       {contenido}
+      {ayuda && <DonDato pantalla={ayuda.pantalla} publico={ayuda.publico} />}
     </Marco>
   );
 }
