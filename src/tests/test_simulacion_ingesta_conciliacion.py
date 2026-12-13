@@ -251,11 +251,23 @@ def test_la_conciliacion_propone_por_coincidencia_exacta_de_seudonimo_y_nada_mas
     importacion = importar_a(personas)
     with datos.sesion(personas["entidad_a"]) as s:
         coincidencias = conciliacion.buscar_coincidencias(s, importacion)
-    assert {c["beneficiario_id"] for c in coincidencias} == {ids.b(k) for k in ("z3-09", "z3-11", "z1-01", "z1-02", "z2-01")}
-    assert all(c["puntaje"] == 1.0 and c["banda"] == "muy alta" and c["estado"] == "pendiente" for c in coincidencias)
-    assert all(c["motivos"] == [{"campo": "documento", "tipo": "exacta", "peso": 1.0}] for c in coincidencias)
-    # El documento 1000000999 no está en el padrón: ese registro no tiene coincidencia.
-    assert len({c["registro_ayuda_id"] for c in coincidencias}) == 5
+    por_documento = [c for c in coincidencias if c["motivos"][0]["campo"] == "documento" and c["motivos"][0]["aporte"] > 0]
+    assert {c["beneficiario_id"] for c in por_documento} == {ids.b(k) for k in ("z3-09", "z3-11", "z1-01", "z1-02", "z2-01")}
+    assert all(c["puntaje"] == 1.0 and c["banda"] == "muy alta" and c["estado"] == "pendiente" for c in por_documento)
+    assert all(c["accion"] == "proponer_vinculacion" for c in por_documento)
+    assert all(c["motivos"][0] == {"campo": "documento", "tipo": "exacta", "peso": 1.0, "similitud": 1.0, "aporte": 1.0}
+               for c in por_documento)
+    # El documento 1000000999 no está en el padrón: ese registro no tiene coincidencia por documento.
+    assert len({c["registro_ayuda_id"] for c in por_documento}) == 5
+    # Con el motor real, un registro que ya coincide por documento con una persona comparte además el teléfono y un
+    # nombre parecido con otra persona del padrón: esa segunda coincidencia solo llega a revisión humana (banda media).
+    otras = [c for c in coincidencias if c not in por_documento]
+    assert len(otras) == 1
+    assert (otras[0]["banda"], otras[0]["accion"], otras[0]["estado"]) == ("media", "revision_humana", "pendiente")
+    del_documento = {c["beneficiario_id"] for c in por_documento if c["registro_ayuda_id"] == otras[0]["registro_ayuda_id"]}
+    assert len(del_documento) == 1 and otras[0]["beneficiario_id"] not in del_documento
+    assert next(m for m in otras[0]["motivos"] if m["campo"] == "documento")["aporte"] == 0.0
+    assert next(m for m in otras[0]["motivos"] if m["campo"] == "telefono")["aporte"] > 0.0
 
 
 def test_ninguna_vinculacion_se_crea_sin_la_confirmacion_de_una_persona(personas, ids):
