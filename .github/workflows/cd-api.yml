@@ -123,10 +123,10 @@ jobs:
             DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
           else
             PORT=5001
-            DOMAIN="${NGINX_SERVER_NAME:-staging-api.arkoiot.com}"
+            DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
           fi
           if [ -z "$DOMAIN" ] || [ "$DOMAIN" = "_" ]; then
-            echo "::error::Falta NGINX_SERVER_NAME para ${TARGET_ENV}; cada entorno necesita un host propio."
+            echo "::error::Falta NGINX_SERVER_NAME para ${TARGET_ENV}."
             exit 1
           fi
           echo "port=$PORT" >> "$GITHUB_OUTPUT"

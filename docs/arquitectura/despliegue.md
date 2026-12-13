@@ -10,7 +10,7 @@ Estado real del despliegue en `main` (diciembre de 2026), estado objetivo de TRA
 | API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` (PostGIS, pruebas, lint, tipos, auditoría y gitleaks) y `cd-api.yml` (staging automático y production manual) |
 | Proceso trabajador | VPS: segunda unidad de systemd por entorno, con el mismo código | Pendiente en #49; el wrapper actual solo instala la API |
 | PostgreSQL con PostGIS | VPS: un clúster con una base por entorno, sin puerto público | Aprovisionamiento una sola vez; migraciones en el CD |
-| Nginx | VPS: puerto 443 con certificado de origen de Cloudflare; enruta por `server_name` | `transparencia-deploy` |
+| Nginx | VPS: puerto 443 con certificado de origen de Cloudflare; enruta por el `Origin` de la UI | `transparencia-deploy` |
 | Regla de caché del corte público | Cloudflare, sobre la ruta pública de la API | Panel de Cloudflare; se describe más abajo |
 | Respaldos | VPS y fuera de la VPS | `migrar-remoto.sh` cifra y publica el respaldo en cada migración; la tarea diaria está pendiente |
 
@@ -49,7 +49,7 @@ Otros hechos del repositorio que el cambio toca:
 - `src/requirements.txt` fija `fastapi==0.168.0` y `uvicorn==0.56.0`, sin archivo de bloqueo.
 - `cd-api.yml` descarga el artefacto, genera `appsettings.json`, copia `src/` con `rsync --delete` a `/opt/transparencia-api-staging/src` o `/opt/transparencia-api-production/src` (excluye `venv`, `.venv` y cachés), crea o actualiza con `python3 -m venv` un entorno virtual por entorno, instala `requirements.txt`, ejecuta `transparencia-deploy` con `sudo` y consulta `/api/health` en `127.0.0.1` hasta 15 veces.
 - `transparencia-deploy.sh` escribe la unidad de systemd con `uvicorn app.main:app --host 127.0.0.1` y el puerto local del entorno (3001 en production, 5001 en staging), con `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectHome` y `APPSETTINGS_PATH`.
-- Nginx escucha en el puerto **443** con el certificado de origen y un `server` por entorno: production usa `api.arkoiot.com,hackathon.arkoiot.com` y staging `staging-api.arkoiot.com`; el sitio por defecto responde 444. El CD exige la versión 2 del wrapper, que valida el certificado, la llave y los nombres, y ejecuta `nginx -t` antes de reiniciar la API.
+- Nginx escucha en el puerto **443** con el certificado de origen y un solo site con `map $http_origin`: staging (`https://staging.transparencia-1ih.pages.dev`) va al 5001 y el resto al 3001. El sitio por defecto responde 444. El CD exige la versión 2 del wrapper, que valida el certificado, la llave y los nombres, y ejecuta `nginx -t` antes de reiniciar la API.
 - `bootstrap-vps.sh` instala `python3`, `python3-venv`, `python3-pip`, Nginx y ufw, crea `/etc/nginx/tls`, instala el wrapper y el script de firewall, y aplica las reglas de Cloudflare.
 - `DATABASE_URL` y las cuatro llaves (`TRAZA_SEUDONIMO_LLAVE_V1`, `TRAZA_CIFRADO_LLAVE_V1`, `TRAZA_INDICE_CIEGO_LLAVE_V1`, `TRAZA_SESION_LLAVE_V1`) salen de secrets; el resto de la configuración sale de variables no secretas. El CD falla si una clave secreta llega como variable o por `APPSETTINGS_OVERRIDES`. El archivo queda con permisos 600 y el paso que lo genera imprime solo los nombres de sus claves.
 - `src/app/config.py` relee `appsettings.json` en cada petición si cambia su fecha de modificación.
@@ -102,7 +102,7 @@ La regla vive fuera del repositorio. Si falta o se escribe mal, la VPS atiende c
 
 Estado en el repositorio (issue #11), con la parte de Cloudflare y la VPS pendiente de aplicar en el panel y en la máquina:
 
-- `transparencia-deploy.sh` escribe un `server` de Nginx por entorno en `/etc/nginx/sites-available/transparencia-api-<entorno>.conf`, escucha en **443** con el certificado de origen (`/etc/nginx/tls/origin.crt` y `.key`, 600 de root) y enruta por `server_name` al puerto local 3001/5001.
+- `transparencia-deploy.sh` escribe un solo site TLS en `/etc/nginx/sites-available/transparencia-api-tls.conf`, escucha en **443** con el certificado de origen (`/etc/nginx/tls/origin.crt` y `.key`, 600 de root) y enruta por el `Origin` de la UI al puerto local 3001/5001.
 - Antes de reiniciar nada, el wrapper comprueba que el certificado no esté vencido, que la llave corresponda, que cubra cada nombre de host (SAN o CN) y que `nginx -t` acepte la configuración. Si algo falla, no reinicia la API ni recarga Nginx.
 - Un sitio por defecto responde 444 a cualquier otro nombre de host. El puerto 8000 y el `map $http_origin` anterior dejan de existir; el CD exige la versión 2 del wrapper y falla si la VPS todavía tiene el viejo.
 - `deploy/vps/actualizar-firewall-cloudflare.sh` descarga los rangos publicados por Cloudflare, valida que sean CIDR y reemplaza las reglas del 443. Cierra 80, 8000 y 5432 y conserva SSH. Si la descarga o la validación fallan, no toca el firewall. El firewall de Hetzner Cloud se ajusta en su panel con la misma lista.
@@ -110,8 +110,8 @@ Estado en el repositorio (issue #11), con la parte de Cloudflare y la VPS pendie
 
 Pasos manuales que no puede hacer el repositorio:
 
-1. Generar en Cloudflare el certificado de origen que cubra los nombres de host de production y staging, instalarlo con permisos 600 de root y anotar su vencimiento en el calendario.
-2. Poner los dos nombres en la zona de Cloudflare con proxy activo y modo **Full (strict)**. Un registro sin proxy no confía en el certificado de origen y queda fuera del firewall.
+1. Generar en Cloudflare el certificado de origen que cubra `api.arkoiot.com` y `hackathon.arkoiot.com`, instalarlo con permisos 600 de root y anotar su vencimiento en el calendario.
+2. Poner `api.arkoiot.com` y `hackathon.arkoiot.com` en la zona de Cloudflare con proxy activo y modo **Full (strict)**. Un registro sin proxy no confía en el certificado de origen y queda fuera del firewall.
 3. Aplicar el firewall en la VPS y en el panel de Hetzner. Comprobar desde fuera que 80, 8000 y 5432 no responden y que el 443 rechaza IPs que no sean de Cloudflare.
 4. Cuando production y staging ya sirvan TLS, retirar el sitio histórico de 8000 con `sudo /usr/local/sbin/transparencia-deploy --retirar-legado`. El wrapper lo conserva durante la transición para no cortar el otro entorno.
 
@@ -218,8 +218,8 @@ Contrastado con `.github/workflows`, `deploy/vps` y el README del repositorio el
 
 | Dato | Qué dice el repositorio | Estado |
 |---|---|---|
-| Host de la API de staging | `cd-api.yml` usa `staging-api.arkoiot.com` por defecto si el Environment no define otro; production conserva `api.arkoiot.com,hackathon.arkoiot.com`. Nginx enruta por `server_name`, no por `Origin` | Falta crear el registro DNS de staging en Cloudflare, con proxy activo, e incluirlo en el certificado de origen. El nombre real lo confirma quien administra la zona |
-| Modo TLS de Cloudflare para el dominio de la API | El repositorio ya exige Full (strict) en la documentación y el wrapper sirve TLS en el 443 | Falta verificar en el panel de Cloudflare que ambos hosts estén en Full (strict) |
+| Host de la API de staging | Staging y production comparten `api.arkoiot.com`; Nginx selecciona staging por el `Origin: https://staging.transparencia-1ih.pages.dev` | Falta confirmar en Cloudflare que el host tiene proxy activo y el certificado de origen lo cubre; no se usa un host nuevo |
+| Modo TLS de Cloudflare para el dominio de la API | El repositorio ya exige Full (strict) en la documentación y el wrapper sirve TLS en el 443 | Falta verificar en el panel de Cloudflare que `api.arkoiot.com` esté en Full (strict) |
 | Firewall del puerto 8000 | `actualizar-firewall-cloudflare.sh` cierra 80, 443, 8000 y 5432, y abre 443 solo a Cloudflare; `bootstrap-vps.sh` lo instala y lo aplica | Falta aplicarlo en la VPS y replicar la lista en el firewall de Hetzner Cloud |
 | Capacidad, sistema operativo y arquitectura de la VPS | El repositorio no dice cuánta memoria y disco tiene, qué sistema operativo ni qué arquitectura, ni qué versión de `python3` trae | Sin dato. El CI prueba con Python 3.14 y se necesita 3.11 o superior en la VPS |
 | País y región de la VPS | El repositorio no los dice | Sin dato; el aviso de privacidad los incluye |

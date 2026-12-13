@@ -205,7 +205,7 @@ $env:VITE_API_BASE_URL="http://127.0.0.1:5001"; npm run build
 Requisitos para que la UI vea los datos:
 
 1. La API debe permitir el origen de la UI en `CORS_ALLOWED_ORIGINS` (por ejemplo `https://transparencia-1ih.pages.dev`).
-2. `api.arkoiot.com` (production) y `staging-api.arkoiot.com` (staging) deben enrutar a la VPS con proxy activo en Cloudflare.
+2. `api.arkoiot.com` debe enrutar a la VPS con proxy activo en Cloudflare. Staging se sirve por el mismo host y se selecciona con el `Origin` de su UI.
 3. El firewall de la VPS debe aceptar el 443 solo desde los rangos de Cloudflare; el 80, 8000 y 5432 quedan cerrados.
 4. Nginx presenta el certificado de origen de Cloudflare en el 443 y Cloudflare usa el modo Full (strict).
 
@@ -227,16 +227,16 @@ La API es Python/FastAPI y corre con un **venv por ambiente**. No hay build de b
 | `production` | `/opt/transparencia-api-production` | `transparencia-api-production` | `3001`       |
 | `staging`    | `/opt/transparencia-api-staging`    | `transparencia-api-staging`    | `5001`       |
 
-**Nginx escucha en `:443` con el certificado de origen de Cloudflare y enruta por `server_name`.** Las APIs solo escuchan en `127.0.0.1`:
+**Nginx escucha en `:443` con el certificado de origen de Cloudflare y enruta por el `Origin` de la UI.** Las APIs solo escuchan en `127.0.0.1`:
 
-| Nombre de host (`server_name`) | Upstream |
-| --- | --- |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `127.0.0.1:3001` (production) |
-| `staging-api.arkoiot.com` | `127.0.0.1:5001` (staging) |
+| Host (`server_name`) | `Origin` | Upstream |
+| --- | --- | --- |
+| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://staging.transparencia-1ih.pages.dev` | `127.0.0.1:5001` (staging) |
+| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://hackathon.arkoiot.com`, `https://transparencia-1ih.pages.dev`, sin `Origin` u otro | `127.0.0.1:3001` (production) |
 
-El sitio por defecto responde 444 a cualquier otro host. El certificado de origen debe cubrir los nombres de los dos entornos; se instala en `/etc/nginx/tls/origin.crt` y `/etc/nginx/tls/origin.key`, con permisos 600 de root, fuera del repositorio y del CD. La guía de instalación, firewall y verificación está en [`deploy/vps/README.md`](deploy/vps/README.md).
+El sitio por defecto responde 444 a cualquier otro host. El certificado de origen se instala en `/etc/nginx/tls/origin.crt` y `/etc/nginx/tls/origin.key`, con permisos 600 de root, fuera del repositorio y del CD. La guía de instalación, firewall y verificación está en [`deploy/vps/README.md`](deploy/vps/README.md).
 
-La API sigue aplicando CORS para el origen de la UI (`CORS_ALLOWED_ORIGINS`). El host de la API ya no depende del encabezado `Origin`: un cliente sin `Origin` llega al host que pidió y Nginx lo envía a la API de ese entorno.
+La API sigue aplicando CORS para el origen de la UI (`CORS_ALLOWED_ORIGINS`). El `Origin` lo envía el navegador; clientes sin `Origin` (curl, server-to-server) van a production por defecto.
 
 Cada directorio contiene:
 
@@ -329,7 +329,7 @@ El CD declara `environment: ${{ inputs.environment }}`, por lo que los valores s
 | `VPS_HOST` | `116.203.114.120` | `116.203.114.120` |
 | `VPS_USER` | `hackathon` | `hackathon` |
 | `CORS_ALLOWED_ORIGINS` | `https://staging.transparencia-1ih.pages.dev` | `https://hackathon.arkoiot.com` |
-| `NGINX_SERVER_NAME` | `staging-api.arkoiot.com` | `api.arkoiot.com,hackathon.arkoiot.com` |
+| `NGINX_SERVER_NAME` | `api.arkoiot.com,hackathon.arkoiot.com` | `api.arkoiot.com,hackathon.arkoiot.com` |
 | `NGINX_LISTEN_PORT` | `443` | `443` |
 | `TLS_CERT_PATH` | `/etc/nginx/tls/origin.crt` | `/etc/nginx/tls/origin.crt` |
 | `TLS_KEY_PATH` | `/etc/nginx/tls/origin.key` | `/etc/nginx/tls/origin.key` |
@@ -381,8 +381,8 @@ La guía para el certificado de origen, los nombres de host y el firewall está 
 
 - La clave pública de CI está en `/home/hackathon/.ssh/authorized_keys` (solo la PEM); la privada está en `C:\Users\USUARIO\.ssh\hackathon-deploy.pem` y **no** se versiona. El despliegue usa `hackathon`, nunca `root`.
 - Las APIs escuchan solo en `127.0.0.1` (`3001` production, `5001` staging); Nginx escucha en `0.0.0.0:443` con el certificado de origen. Los puertos 80, 8000 y 5432 quedan cerrados.
-- `api.arkoiot.com` y `hackathon.arkoiot.com` son los hosts de production; `staging-api.arkoiot.com` es el de staging. Los dos deben estar en la zona de Cloudflare con proxy activo y cubiertos por el certificado de origen.
-- `staging.transparencia-1ih.pages.dev` lo sirve Cloudflare Pages; no es un host de la API y sus peticiones no llegan a la VPS.
+- `api.arkoiot.com` y `hackathon.arkoiot.com` son los hosts de la API; staging y production comparten host y Nginx elige la API por el `Origin` de la UI. Los hosts deben estar en la zona de Cloudflare con proxy activo y cubiertos por el certificado de origen.
+- Staging no tiene un host propio: se sirve por `api.arkoiot.com` y se selecciona con `Origin: https://staging.transparencia-1ih.pages.dev`. Un cliente sin `Origin` cae en production.
 - Cloudflare debe usar **Full (strict)**. Un registro sin proxy no confía en el certificado de origen y queda fuera del firewall.
 - Si usas `cloudflared`, apunta el origen del túnel a `https://127.0.0.1:443` con `noTLSVerify: true` o con el nombre de origen configurado; el túnel ya cifra el tramo.
 

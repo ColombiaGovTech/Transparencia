@@ -6,9 +6,9 @@ Cloudflare y la VPS: no viaja en el repositorio ni en el CD.
 
 ## 1. Certificado de origen
 
-1. En Cloudflare, genera un **Origin CA Certificate** que cubra los nombres de
-   host de production y de staging. El certificado admite varios nombres y
-   comodines de un solo nivel.
+1. En Cloudflare, genera un **Origin CA Certificate** que cubra
+   `api.arkoiot.com` y `hackathon.arkoiot.com`. El certificado admite varios
+   nombres y comodines de un solo nivel.
 2. Guárdalo en la VPS, fuera del repositorio:
 
    ```bash
@@ -30,20 +30,19 @@ Cloudflare y la VPS: no viaja en el repositorio ni en el CD.
 
 ## 2. Variables del GitHub Environment
 
-Cada entorno necesita un nombre de host propio y distinto del host de Cloudflare
-Pages:
+Ambos entornos comparten el host de la API (`api.arkoiot.com`); Nginx elige
+staging o production por el `Origin` de la interfaz. El certificado debe cubrir
+`api.arkoiot.com` y `hackathon.arkoiot.com`.
 
 | Variable | production | staging |
 |---|---|---|
-| `NGINX_SERVER_NAME` | `api.arkoiot.com,hackathon.arkoiot.com` | `staging-api.arkoiot.com` |
+| `NGINX_SERVER_NAME` | `api.arkoiot.com,hackathon.arkoiot.com` | `api.arkoiot.com,hackathon.arkoiot.com` |
 | `NGINX_LISTEN_PORT` | `443` | `443` |
 | `TLS_CERT_PATH` | `/etc/nginx/tls/origin.crt` | `/etc/nginx/tls/origin.crt` |
 | `TLS_KEY_PATH` | `/etc/nginx/tls/origin.key` | `/etc/nginx/tls/origin.key` |
 
-El nombre de staging es una propuesta: quien administra la zona confirma el
-registro DNS, lo deja con proxy activo y lo incluye en el certificado. No uses
-`staging.transparencia-1ih.pages.dev`: ese host lo sirve Cloudflare Pages y no
-llega a la VPS.
+No uses `staging.transparencia-1ih.pages.dev` como host de la API: ese host lo
+sirve Cloudflare Pages. Staging se selecciona por su `Origin`.
 
 Cloudflare debe quedar en modo **Full (strict)** para ambos hosts. Un registro
 sin proxy no confía en el certificado de origen y además queda fuera del
@@ -95,10 +94,10 @@ En una VPS nueva, `bootstrap-vps.sh` instala ambos y crea `/etc/nginx/tls`.
 Aplica el firewall solo con `TRAZA_APLICAR_FIREWALL=1`; en una VPS en transición
 deja el 8000 abierto hasta que ambos entornos sirvan TLS.
 
-El wrapper escribe un `server` por entorno en
-`/etc/nginx/sites-available/transparencia-api-<entorno>.conf`, enruta por
-`server_name` al puerto local 3001/5001, exige un certificado vigente que cubra
-el nombre y valida `nginx -t` antes de reiniciar la API. El sitio por defecto
+El wrapper escribe un solo site TLS en
+`/etc/nginx/sites-available/transparencia-api-tls.conf`, con el `map $http_origin`
+que envía staging al 5001 y el resto al 3001, exige un certificado vigente que
+cubra el host y valida `nginx -t` antes de reiniciar la API. El sitio por defecto
 responde 444 a cualquier otro host.
 
 Si usas un túnel de Cloudflare (`cloudflared`) en vez de un registro proxy
@@ -129,9 +128,9 @@ falla con el nombre de la ruta, nunca con el valor.
 openssl s_client -connect 127.0.0.1:443 -servername api.arkoiot.com </dev/null 2>/dev/null \
   | openssl x509 -noout -subject -enddate
 
-# La API responde por HTTPS a través de Cloudflare
+# La API responde por HTTPS a través de Cloudflare (staging con Origin)
 curl -fsS https://api.arkoiot.com/api/health
-curl -fsS https://staging-api.arkoiot.com/api/health
+curl -fsS -H "Origin: https://staging.transparencia-1ih.pages.dev" https://api.arkoiot.com/api/health
 
 # El puerto viejo ya no escucha
 ss -ltnp | grep -E ':(80|8000|5432)\b' || true

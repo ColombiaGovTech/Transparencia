@@ -44,7 +44,7 @@ case "$ENV" in
 esac
 
 if [ -z "$DOMAIN" ] || [ "$DOMAIN" = "_" ]; then
-  echo "Falta NGINX_SERVER_NAME para ${ENV}: cada entorno necesita un nombre de host propio." >&2
+  echo "Falta NGINX_SERVER_NAME para ${ENV}." >&2
   exit 2
 fi
 if ! [[ "$TLS_CERT" =~ ^/[A-Za-z0-9._/-]+$ ]] || ! [[ "$TLS_KEY" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
@@ -182,11 +182,23 @@ EOF
 
 NGINX_AVAILABLE="/etc/nginx/sites-available"
 NGINX_ENABLED="/etc/nginx/sites-enabled"
-install -d -m 755 "$NGINX_AVAILABLE" "$NGINX_ENABLED"
+NGINX_CONF_D="/etc/nginx/conf.d"
+install -d -m 755 "$NGINX_AVAILABLE" "$NGINX_ENABLED" "$NGINX_CONF_D"
 
-# Un site por entorno. Ambos escuchan en 443 con nombres distintos; Nginx elige
-# por server_name. El sitio por defecto cierra la conexión de un host conocido.
-cat > "${NGINX_AVAILABLE}/transparencia-api-${ENV}.conf" <<EOF
+# Un solo site TLS para los dos entornos. El host es el mismo; el `Origin` de
+# la UI decide si la petición va a production (3001) o a staging (5001). El
+# sitio por defecto cierra la conexión de cualquier otro host.
+cat > "${NGINX_CONF_D}/transparencia-origin.conf" <<'EOF'
+map $http_origin $transparencia_api_upstream {
+    default                                       http://127.0.0.1:3001;
+    "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
+    "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
+    "https://staging.transparencia-1ih.pages.dev" http://127.0.0.1:5001;
+    "http://localhost:5173"                       http://127.0.0.1:3001;
+}
+EOF
+
+cat > "${NGINX_AVAILABLE}/transparencia-api-tls.conf" <<EOF
 server {
     listen ${LISTEN_PORT} ssl http2;
     listen [::]:${LISTEN_PORT} ssl http2;
@@ -204,7 +216,7 @@ server {
     gzip_types text/plain text/css application/json application/javascript text/javascript application/xml;
 
     location / {
-        proxy_pass http://127.0.0.1:${PORT};
+        proxy_pass \$transparencia_api_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
@@ -238,8 +250,14 @@ server {
 }
 EOF
 
-ln -sfn "${NGINX_AVAILABLE}/transparencia-api-${ENV}.conf" "${NGINX_ENABLED}/transparencia-api-${ENV}.conf"
+ln -sfn "${NGINX_AVAILABLE}/transparencia-api-tls.conf" "${NGINX_ENABLED}/transparencia-api-tls.conf"
 ln -sfn "${NGINX_AVAILABLE}/transparencia-default.conf" "${NGINX_ENABLED}/transparencia-default.conf"
+
+# Retira configuraciones por entorno de versiones intermedias, si existen.
+rm -f "${NGINX_ENABLED}/transparencia-api-staging.conf" \
+      "${NGINX_ENABLED}/transparencia-api-production.conf" \
+      "${NGINX_AVAILABLE}/transparencia-api-staging.conf" \
+      "${NGINX_AVAILABLE}/transparencia-api-production.conf"
 
 # El sitio histórico de 8000 se conserva durante la transición para no cortar
 # el tráfico mientras el otro entorno todavía no sirve TLS. Se retira con

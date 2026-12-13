@@ -2,21 +2,22 @@
 # Corre contra staging los pasos de LECTURA del guion de demo (docs/desarrollo/guion-demo.md).
 # No escribe nada: solo GET. Usa las personas FICTICIAS de la semilla (src/app/datos_simulados).
 #
-#   TRAZA_STAGING_URL=https://staging-api.arkoiot.com scripts/probar_staging.sh
+#   TRAZA_STAGING_URL=https://api.arkoiot.com scripts/probar_staging.sh
 #
 # Antes de probar nada exige que /api/health diga environment=staging: staging y production
-# llegaron a compartir host, y un cliente sin navegador caía en production. Para otro entorno
-# (por ejemplo la API local) se declara con TRAZA_ENTORNO_ESPERADO=local.
+# comparten host y Nginx elige por el Origin de la UI; este script envía el Origin de staging.
+# Para otro entorno (por ejemplo la API local) se declara con TRAZA_ENTORNO_ESPERADO=local.
 #
 # Requiere curl y python3. Sale con 1 si alguna comprobación falla. Una ruta que todavía
 # no existe (404) se informa como pendiente con su issue y no cuenta como falla.
-# La URL la fija el issue [02] #11 (NGINX_SERVER_NAME de staging); no hay valor por defecto.
+# La URL la fija el issue [02] #11; no hay valor por defecto.
 
 set -euo pipefail
 
-BASE="${TRAZA_STAGING_URL:?Defina TRAZA_STAGING_URL con la URL de staging (issue [04] #22).}"
+BASE="${TRAZA_STAGING_URL:?Defina TRAZA_STAGING_URL con la URL de staging (issue [02] #11).}"
 BASE="${BASE%/}"
 ENTORNO_ESPERADO="${TRAZA_ENTORNO_ESPERADO:-staging}"
+ORIGEN="${TRAZA_ORIGEN:-https://staging.transparencia-1ih.pages.dev}"
 
 # Identificadores de la semilla ficticia (uuid5 estables, ya públicos en el repositorio).
 ORG_ALCALDIA="b595d26b-c236-58b1-baf0-af13cb3b461a"
@@ -48,6 +49,7 @@ simulado()  {
 pedir() {
   local ruta="$1" rol="${2:-}" usuario="${3:-}"
   local args=(-sS -o "$TMP" -D "$CABECERAS" -w '%{http_code}' --max-time 20)
+  args+=(-H "Origin: $ORIGEN")
   if [[ -n "$rol" ]]; then
     args+=(-H "X-Traza-Rol: $rol" -H "X-Traza-Usuario: $usuario" -H "X-Traza-Organizacion: $ORG_ALCALDIA")
   fi
