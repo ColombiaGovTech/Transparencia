@@ -45,6 +45,7 @@ FUNCIONES_DEL_DUENO = {
     "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano",
     "tiene_concesion", "organizaciones_receptoras",
     "organizaciones_para_simulacion", "solicitud_por_numero_y_telefono",
+    "beneficiario_ciudadano_por_documento",
 }
 
 
