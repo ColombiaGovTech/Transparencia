@@ -93,10 +93,12 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
           <span aria-hidden="true" className="inline-block size-2 rounded-pildora bg-cielo" />
           TRAZA
         </span>
-        <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">
-          <span className="md:hidden">Datos ficticios</span>
-          <span className="max-md:hidden">{ROTULO}</span>
-        </span>
+        {ENTORNO !== "production" && (
+          <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">
+            <span className="md:hidden">Datos ficticios</span>
+            <span className="max-md:hidden">{ROTULO}</span>
+          </span>
+        )}
         {ENTORNO !== "production" && <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs max-md:hidden">Entorno: {ENTORNO}</span>}
         {publico && (
           <nav aria-label="Secciones públicas" className="ml-auto flex items-center gap-1 max-md:hidden">
