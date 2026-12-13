@@ -8,7 +8,8 @@ los contratos de entregas, ingesta, conciliación e identidad,
 siempre desde todas las evidencias vigentes y no de forma incremental, así que repetir, reordenar o anular
 un evento no cambia el resultado. Leer un puntaje no escribe nada; recalcular agrega una fila al historial y
 no sobrescribe ninguna. Solo lo ven las entidades autorizadas (regla 5 y flujo del puntaje): cada función
-lanza `Prohibido` a un entregador o a un comerciante.
+lanza `Prohibido` a un entregador o a un comerciante. Los tipos de apoyo se comparan por el catálogo único
+(`nucleo/catalogos.py`), y `puntaje_de` solo acepta el de algún programa de la entidad (CA-18).
 
 Siguen simuladas dos piezas que este módulo no puede escribir: la tabla del historial (hoy en memoria del
 proceso, ver `historial.py`) y la evidencia de otras entidades (`nucleo/cruce.py`, que en PostgreSQL será una
@@ -62,10 +63,13 @@ def recalcular(sesion: Sesion, beneficiario_id: UUID) -> list[Fila]:
 def puntaje_de(sesion: Sesion, beneficiario_id: UUID, tipo_apoyo: str, programa_id: UUID) -> Fila | None:
     """Puntaje vigente con sus motivos, calculado ahora desde todas las evidencias. Solo lo ven las entidades autorizadas.
 
-    El periodo es el del programa; el tipo de apoyo, el pedido. None si el beneficiario o
-    el programa no existen para esta sesión. Sin evidencia vale 0, no es un error. No escribe.
+    El periodo es el del programa; el tipo de apoyo, el pedido, que debe ser el de algún programa
+    de la entidad (CA-18): uno libre dejaría sondear qué recibió una persona en otra entidad y es
+    `ValorInvalido`. None si el beneficiario o el programa no existen para esta sesión. Sin
+    evidencia vale 0, no es un error. No escribe.
     """
     simulacion.exigir_entidad(sesion, "El puntaje")
+    calculo.exigir_tipo_ofrecido(sesion, tipo_apoyo)
     beneficiario = identidad.obtener_beneficiario(sesion, beneficiario_id)
     programa = entregas.obtener_programa(sesion, programa_id)
     if beneficiario is None or programa is None:

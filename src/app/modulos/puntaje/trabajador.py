@@ -15,12 +15,12 @@ from uuid import UUID
 
 from ...nucleo import datos
 from ...nucleo.claims import ROL_ENTIDAD, Claims
-from ...nucleo.datos.protocolo import NoEncontrado, Sesion
+from ...nucleo.datos.protocolo import Fila, NoEncontrado, Sesion
 from ..conciliacion import contrato as conciliacion
 from ..entregas import contrato as entregas
 from ..identidad import contrato as identidad
 from ..ingesta import contrato as ingesta
-from . import calculo, historial
+from . import calculo, historial, motor
 
 log = logging.getLogger("traza.puntaje")
 
@@ -29,6 +29,9 @@ log = logging.getLogger("traza.puntaje")
 LOTE_POR_DEFECTO = 100
 MENSAJE_ENTREGA_SIN_DUENO = "La entrega no existe o la sesión no puede verla."
 MENSAJE_COINCIDENCIA_SIN_DUENO = "La coincidencia no existe o la sesión no puede verla."
+MENSAJE_PROGRAMA_SIN_DUENO = "El programa no existe o la sesión no puede verlo."
+# Beyond this many people with aid records the owner of a match is looked up by the worker, not inside the request.
+LIMITE_EN_LINEA = 25
 
 
 # --- MODELS ---------------------------------------------------------------
@@ -51,24 +54,38 @@ def beneficiarios_de_importacion(sesion: Sesion, importacion_id: UUID) -> set[st
     return ids
 
 
-# Beneficiaries with a saved score that was asked for through a program.
-def beneficiarios_de_programa(organizacion_id: str, programa_id: str) -> set[str]:
+# Beneficiaries with a saved score of the program's type of aid. A saved row keeps only the first program that
+# shares its type and period, so matching by program would miss the others; recalculating a person is complete
+# anyway (one row per program) and repeating it changes nothing.
+def beneficiarios_de_programa(sesion: Sesion, organizacion_id: str, programa_id: str) -> set[str]:
+    programa = entregas.obtener_programa(sesion, programa_id)
+    if programa is None:
+        raise NoEncontrado(MENSAJE_PROGRAMA_SIN_DUENO)
+    tipo = motor.normalizar_tipo(programa["tipo_apoyo"])
     return {
         c.beneficiario_id for c in historial.ultimos_calculos()
-        if c.organizacion_id == organizacion_id and c.programa_id == programa_id
+        if c.organizacion_id == organizacion_id and (c.programa_id == programa_id or c.tipo_apoyo == tipo)
     }
 
 
-# Beneficiary a match belongs to: only people whose document matches some aid record can have one.
-def beneficiario_de_coincidencia(sesion: Sesion, coincidencia_id: UUID) -> UUID:
+# People who can own a match: those whose document matches some aid record. Each one costs a pass over the records.
+def candidatos_de_coincidencia(sesion: Sesion) -> list[Fila]:
     en_registros = {
         (r["seudonimo_documento"], r["version_llave"]) for r in ingesta.listar_registros_de_ayuda(sesion)
         if r["seudonimo_documento"] is not None
     }
-    for b in identidad.listar_beneficiarios(sesion):
-        if (b["seudonimo_documento"], b["version_llave"]) in en_registros and any(
-            c["id"] == str(coincidencia_id) for c in conciliacion.coincidencias_de(sesion, UUID(b["id"]))
-        ):
+    return [b for b in identidad.listar_beneficiarios(sesion) if (b["seudonimo_documento"], b["version_llave"]) in en_registros]
+
+
+# True when finding the owner of a match is too much work for the request that resolved it (CL-5).
+def es_pesada_la_busqueda(sesion: Sesion) -> bool:
+    return len(candidatos_de_coincidencia(sesion)) > LIMITE_EN_LINEA
+
+
+# Beneficiary a match belongs to: only people whose document matches some aid record can have one.
+def beneficiario_de_coincidencia(sesion: Sesion, coincidencia_id: UUID) -> UUID:
+    for b in candidatos_de_coincidencia(sesion):
+        if any(c["id"] == str(coincidencia_id) for c in conciliacion.coincidencias_de(sesion, UUID(b["id"]))):
             return UUID(b["id"])
     raise NoEncontrado(MENSAJE_COINCIDENCIA_SIN_DUENO)
 
@@ -109,7 +126,7 @@ def atender(sesion: Sesion, p: historial.Pendiente) -> tuple[int, int]:
     if p.clase == historial.CLASE_IMPORTACION:
         afectados = beneficiarios_de_importacion(sesion, UUID(p.referencia))
     else:
-        afectados = beneficiarios_de_programa(p.organizacion_id, p.referencia)
+        afectados = beneficiarios_de_programa(sesion, p.organizacion_id, p.referencia)
     for b in sorted(afectados):
         historial.encolar(historial.Pendiente(p.organizacion_id, historial.CLASE_BENEFICIARIO, b, p.causa))
     return 0, len(afectados)

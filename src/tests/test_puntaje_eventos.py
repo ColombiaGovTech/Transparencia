@@ -28,8 +28,10 @@ from app.nucleo.datos.semilla import DIR_SEMILLA
 from .test_puntaje_ayuda import (
     EN_BLANCO,
     KIT_ALIMENTOS,
+    ZONA_EN_BLANCO,
     nueva_jornada,
     parametros_iniciales,  # noqa: F401  (fixture autouse que restablece los parámetros)
+    nuevo_programa,
     poner_entrega,
     puntaje_de,
     registrar_ayuda,
@@ -112,7 +114,7 @@ def test_ca10_beneficiario_registrado_recalcula_a_esa_persona(personas, ids):
 
 def test_ca10_cada_cambio_de_estado_de_una_entrega_recalcula_y_agrega_una_fila(personas, ids):
     with datos.sesion(personas["entidad_a"]) as s:
-        jornada = nueva_jornada(s, ids, "a3", date(2026, 12, 14))
+        jornada = nueva_jornada(s, ids, "a3", date(2026, 12, 14), zona=ZONA_EN_BLANCO)
         (entrega,) = entregas.incluir_en_jornada(s, UUID(jornada["id"]), [UUID(ids.b(EN_BLANCO))])
         entregas.asignar_entregador(s, UUID(entrega["id"]), UUID(ids.entregador_de("a")))
         entregas.cambiar_estado(s, UUID(entrega["id"]), "en_camino")
@@ -152,6 +154,20 @@ def test_ca10_una_importacion_guardada_solo_se_anota_y_el_trabajador_recalcula_a
     assert [f["causa"] for f in filas] == ["importación guardada"]
     assert filas[0]["probabilidad"] == pytest.approx(ahora)
     assert ahora > 0
+
+
+def test_cl5_si_buscar_al_dueno_de_la_coincidencia_es_pesado_la_peticion_solo_anota_y_el_trabajador_calcula(
+    personas, ids, monkeypatch
+):
+    monkeypatch.setattr(trabajador, "LIMITE_EN_LINEA", 0)  # cualquier padrón con registros ya es "grande"
+    with datos.sesion(personas["entidad_a"]) as s:
+        coincidencia = conciliacion.coincidencias_de(s, UUID(ids.b("z3-09")))[0]
+        conciliacion.resolver_coincidencia(s, UUID(coincidencia["id"]), "rechazada")
+        assert [(p.clase, p.referencia) for p in historial.pendientes()] == [("coincidencia", coincidencia["id"])]
+        assert guardados(s, ids, "z3-09") == [], "la petición no buscó al dueño ni calculó nada"
+        assert trabajador.procesar_pendientes().recalculados == 1
+        filas = guardados(s, ids, "z3-09")
+    assert [(f["probabilidad"], f["causa"]) for f in filas] == [(0.0, "coincidencia resuelta")]
 
 
 def test_cl5_el_manejador_de_una_importacion_no_lee_ni_calcula_nada(personas, ids):
@@ -194,7 +210,7 @@ def test_un_fallo_del_puntaje_no_revierte_la_operacion_que_lo_origino_y_queda_en
         raise RuntimeError("falla de prueba")
 
     with datos.sesion(personas["entidad_a"]) as s:
-        jornada = nueva_jornada(s, ids, "a3", date(2026, 12, 14))
+        jornada = nueva_jornada(s, ids, "a3", date(2026, 12, 14), zona=ZONA_EN_BLANCO)
         with monkeypatch.context() as parche:
             parche.setattr(calculo, "recalcular_y_guardar", falla)
             (entrega,) = entregas.incluir_en_jornada(s, UUID(jornada["id"]), [UUID(ids.b(EN_BLANCO))])  # no lanza
@@ -322,6 +338,30 @@ def test_un_cambio_de_periodo_encola_los_puntajes_del_programa_y_el_trabajador_l
         todas = historial.calculos_de(ids.org_a, ids.b(EN_BLANCO))
     assert valores(nuevas) == [0.0] and [m["razon"] for m in nuevas[0]["motivos"]] == ["fuera del periodo"]
     assert len(todas) >= 2 and todas[0].probabilidad == pytest.approx(0.80), "la fila del periodo anterior se conserva"
+
+
+def test_dos_programas_con_el_mismo_tipo_y_periodo_comparten_el_puntaje_y_el_cambio_de_cualquiera_lo_recalcula(personas, ids):
+    with datos.sesion(personas["entidad_a"]) as s:
+        otro = nuevo_programa(s, tipo=KIT_ALIMENTOS, inicio="2026-11-01", fin="2027-02-28", nombre="Mercado de refuerzo (FICTICIO)")
+        registrar_ayuda(s, ids, EN_BLANCO, fecha="2026-12-02", certeza=0.8)
+        puntaje.recalcular(s, UUID(ids.b(EN_BLANCO)))
+        (guardado,) = [c for c in historial.calculos_de(ids.org_a, ids.b(EN_BLANCO)) if c.tipo_apoyo == KIT_ALIMENTOS]
+        # Las dos filas son un solo puntaje y queda guardado con el primero; cambia el periodo del otro.
+        segundo = otro["id"] if guardado.programa_id != otro["id"] else ids.programa("a3")
+        assert segundo != guardado.programa_id
+        s.repo("entregas").actualizar("programa", segundo, {"periodo_fin": "2027-03-31"})
+        assert puntaje.encolar_recalculo_de_programa(s, UUID(segundo)) == 1
+        assert trabajador.procesar_pendientes(maximo=1).expandidos == 1, "el programa que no quedó guardado también encuentra a la persona"
+        trabajador.procesar_pendientes()
+        periodos = {(c.periodo_inicio, c.periodo_fin) for c in historial.calculos_de(ids.org_a, ids.b(EN_BLANCO)) if c.tipo_apoyo == KIT_ALIMENTOS}
+    assert ("2026-11-01", "2027-03-31") in periodos and ("2026-11-01", "2027-02-28") in periodos
+
+
+def test_el_trabajador_descarta_un_programa_que_ya_no_existe_para_la_sesion_sin_detener_la_cola(personas, ids):
+    historial.encolar(historial.Pendiente(ids.org_a, "programa", str(uuid4()), "prueba"))
+    historial.encolar(historial.Pendiente(ids.org_a, "beneficiario", ids.b("z3-09"), "prueba"))
+    primero = trabajador.procesar_pendientes()
+    assert (primero.recalculados, primero.reintentados) == (1, 1)
 
 
 # ------------------------------------------------------------------------ permisos de lo que escribe

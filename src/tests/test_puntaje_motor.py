@@ -330,6 +330,21 @@ def test_ca14_el_motor_no_tiene_ningun_umbral_que_filtre_por_puntaje():
     assert sobre_el_valor == []
 
 
+@pytest.mark.parametrize("texto, canonico", [
+    ("Kit de Mercado", "kit de alimentos"), ("  mercado   solidario ", "kit de alimentos"),
+    ("Kit de Recuperación", "kit de recuperación"), ("kit de recuperacion", "kit de recuperación"),
+    ("kit de herramientas", "kit de recuperación"), ("Apoyo Económico", "dinero"),
+])
+def test_el_tipo_de_apoyo_se_compara_por_el_catalogo_unico(texto, canonico):
+    assert motor.normalizar_tipo(texto) == canonico
+
+
+def test_un_tipo_que_el_catalogo_no_conoce_se_compara_como_texto_sin_inventarle_un_tipo():
+    assert motor.normalizar_tipo("  Subsidio   de TRANSPORTE ") == "subsidio de transporte"
+    assert motor.normalizar_tipo("kit de alimentos y algo más") == "kit de alimentos y algo mas"
+    assert motor.normalizar_tipo("") == ""
+
+
 def test_el_motor_es_puro_no_importa_datos_modulos_ni_entrada_salida():
     arbol = ast.parse((SRC / "app/modulos/puntaje/motor.py").read_text(encoding="utf-8"))
     importados = set()
@@ -339,6 +354,6 @@ def test_el_motor_es_puro_no_importa_datos_modulos_ni_entrada_salida():
         elif isinstance(n, ast.ImportFrom):
             importados.add(("." * n.level) + (n.module or ""))
     assert importados <= {"__future__", "math", "unicodedata", "collections.abc", "dataclasses", "datetime", "typing",
-                          "...nucleo.datos.protocolo"}
+                          "...nucleo.datos.protocolo", "...nucleo.catalogos"}  # el catálogo es una función pura de texto
     llamadas = {n.func.id for n in ast.walk(arbol) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
     assert not llamadas & {"open", "print", "input", "eval", "exec"}

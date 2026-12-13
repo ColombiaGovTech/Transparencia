@@ -18,7 +18,8 @@ def puntaje_del_beneficiario(
 ) -> dict[str, Any]:
     """Probabilidad de recepción previa de un tipo de apoyo, con sus motivos. Solo entidades autorizadas.
 
-    El periodo es el del programa. Las columnas son las de `contrato.COLUMNAS`: la probabilidad
+    El periodo es el del programa. El tipo de apoyo debe ser el de algún programa de la entidad (422 si no).
+    Las columnas son las de `contrato.COLUMNAS`: la probabilidad
     (de 0 a 1), sus motivos propios y una sola línea agregada de "evidencia de otra entidad".
     El valor es una estimación: el campo `aviso` lo dice y aclara que un valor bajo no prueba nada.
     Un comerciante o un entregador recibe 403; el puntaje no sale en ninguna ruta pública.

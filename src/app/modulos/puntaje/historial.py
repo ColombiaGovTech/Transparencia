@@ -6,6 +6,10 @@ mientras llega, las filas viven en memoria del proceso, atadas al almacén de da
 almacén nuevo (una prueba, una recarga) arranca sin historial. Cada fila lleva su organización y quien la
 lee la pide con la suya; la lectura de otra organización no encuentra nada.
 
+Límites de la simulación, que la tabla real no tendrá: la fila se agrega al instante y no sigue la transacción
+de quien la originó (si esa transacción se revierte después, la fila se queda), y se pierde al reiniciar el
+proceso. Con la tabla escrita por la misma sesión, el rollback la quita y nada se pierde.
+
 La cola guarda lo que el proceso trabajador debe recalcular cuando un evento o un cambio de parámetros
 afecta a muchos beneficiarios (CL-5): la petición solo anota, el trabajador calcula.
 """

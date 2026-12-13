@@ -16,10 +16,11 @@ from fastapi.testclient import TestClient
 from app.main import crear_app
 from app.modulos.entregas import contrato as entregas
 from app.modulos.identidad import contrato as identidad
+from app.modulos.puntaje import calculo
 from app.modulos.puntaje import contrato as puntaje
 from app.nucleo import datos
 from app.nucleo.claims import Claims
-from app.nucleo.datos.protocolo import Prohibido
+from app.nucleo.datos.protocolo import Prohibido, ValorInvalido
 
 from .conftest import SRC
 from .test_fronteras import APP, violaciones_de_modulo
@@ -111,13 +112,13 @@ def _secretos(ids) -> list[str]:
     return [ids.org_b, ids.b("diego_b"), *SECRETOS_DE_B]
 
 
-def _agregar_evidencia_de_b(personas, ids) -> None:
+def _agregar_evidencia_de_b(personas, ids, tipo: str = KIT_ALIMENTOS) -> None:
     """Una ayuda histórica más de Diego en la Fundación, con su documento (así la cruza la simulación) y un monto."""
     with datos.sesion(personas["entidad_b"]) as sb:
         diego = identidad.obtener_beneficiario(sb, ids.b("diego_b"))
         sb.repo("ingesta").insertar("registro_ayuda", {
             "beneficiario_id": ids.b("diego_b"), "seudonimo_documento": diego["seudonimo_documento"],
-            "version_llave": diego["version_llave"], "ciudad": "Cali", "tipo_apoyo": KIT_ALIMENTOS, "fecha": "2026-12-02",
+            "version_llave": diego["version_llave"], "ciudad": "Cali", "tipo_apoyo": tipo, "fecha": "2026-12-02",
             "estado_entrega": "entregado", "archivo_origen": "archivo_secreto_de_b.csv", "certeza": 0.8, "monto_cop": 12345678})
 
 
@@ -150,6 +151,32 @@ def test_ca18_la_cantidad_de_evidencias_de_b_no_se_deja_ver_solo_el_efecto_en_el
     assert [m for m in dos["motivos"] if m["origen"] == "otra entidad"] == [ajena]
     assert una["motivos"] == dos["motivos"], "la lista de motivos no cambia con la cantidad de evidencias ajenas"
     assert una["probabilidad"] == pytest.approx(0.95) and dos["probabilidad"] == pytest.approx(1 - 0.05 * 0.20)
+
+
+SONDA = "subsidio de transporte"  # un apoyo que la Alcaldía no ofrece y que la Fundación sí registró para Diego
+
+
+def test_ca18_un_tipo_de_apoyo_que_la_entidad_no_ofrece_no_sirve_para_sondear_a_otra(api, personas, ids, monkeypatch):
+    _agregar_evidencia_de_b(personas, ids, tipo=SONDA)
+    with monkeypatch.context() as sin_control:  # sin la validación, el sondeo funciona: la prueba tiene dientes
+        sin_control.setattr(calculo, "exigir_tipo_ofrecido", lambda *_: None)
+        with datos.sesion(personas["entidad_a"]) as s:
+            fuga = puntaje.puntaje_de(s, UUID(ids.b("z3-07")), SONDA, UUID(ids.programa("a3")))
+    assert fuga is not None and fuga["probabilidad"] == pytest.approx(0.80), "sin el control se vería qué recibió en B"
+    with datos.sesion(personas["entidad_a"]) as s:
+        for tipo in (SONDA, "tipo inventado", ""):
+            with pytest.raises(ValorInvalido, match="ningún programa de la entidad"):
+                puntaje.puntaje_de(s, UUID(ids.b("z3-07")), tipo, UUID(ids.programa("a3")))
+        # Los tipos de sus propios programas y sus sinónimos del catálogo siguen siendo válidos.
+        for tipo in (KIT_ALIMENTOS, "Kit de Mercado", "kit de recuperación"):
+            assert puntaje.puntaje_de(s, UUID(ids.b("z3-07")), tipo, UUID(ids.programa("a3"))) is not None
+    for tipo in (SONDA, "tipo inventado"):
+        r = api.get(ruta(ids, "z3-07"), headers=cab(personas["entidad_a"]), params=parametros_de(ids, tipo=tipo))
+        assert r.status_code == 422
+        assert not any(p in r.text.lower() for p in ("probabilidad", "motivos", "evidencia", "0.8"))
+    # La Fundación pide lo suyo, con su propio programa, y la validación no la afecta.
+    with datos.sesion(personas["entidad_b"]) as s:
+        assert puntaje.puntaje_de(s, UUID(ids.b("diego_b")), KIT_ALIMENTOS, UUID(ids.programa("b"))) is not None
 
 
 def test_ca18_la_evidencia_ajena_que_no_cuenta_no_se_muestra(personas, ids):

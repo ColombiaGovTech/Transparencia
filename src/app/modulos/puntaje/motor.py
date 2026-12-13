@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
+from ...nucleo.catalogos import normalizar_tipo_apoyo
 from ...nucleo.datos.protocolo import ValorInvalido
 
 # --- CONSTANTS ------------------------------------------------------------
@@ -189,10 +190,13 @@ class _Linea:
 
 # --- HELPERS --------------------------------------------------------------
 
-# Lowercase text without accents, to compare types of aid ("Kit de Recuperación" equals "kit de recuperacion").
+# Canonical type of aid from the single catalog; a text it does not know compares as plain text (never invented).
 def normalizar_tipo(texto: str) -> str:
+    canonico = normalizar_tipo_apoyo(texto)
+    if canonico is not None:
+        return canonico
     sin_tildes = "".join(c for c in unicodedata.normalize("NFKD", texto or "") if not unicodedata.combining(c))
-    return sin_tildes.lower().strip()
+    return " ".join(sin_tildes.lower().split())
 
 
 # Noisy-OR: one minus the product of what each piece of evidence leaves unexplained (no evidence gives 0).

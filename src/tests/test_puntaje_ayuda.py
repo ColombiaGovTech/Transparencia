@@ -21,6 +21,7 @@ KIT_ALIMENTOS = "kit de alimentos"
 KIT_RECUPERACION = "kit de recuperación"
 ZONA = "CALI-003"
 EN_BLANCO = "z4-03"
+ZONA_EN_BLANCO = "CALI-004"  # el único negocio de z4-03 está aquí: solo con una jornada en su zona se le puede incluir
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +47,10 @@ def registrar_ayuda(
     return s.repo("ingesta").insertar("registro_ayuda", valores)
 
 
-def nueva_jornada(s: Sesion, ids, programa: str, fecha: date, nombre: str = "Jornada de prueba (FICTICIO)") -> Fila:
-    return entregas.crear_jornada(s, programa_id=UUID(ids.programa(programa)), zona_codigo=ZONA, nombre=nombre, fecha=fecha)
+def nueva_jornada(
+    s: Sesion, ids, programa: str, fecha: date, nombre: str = "Jornada de prueba (FICTICIO)", zona: str = ZONA
+) -> Fila:
+    return entregas.crear_jornada(s, programa_id=UUID(ids.programa(programa)), zona_codigo=zona, nombre=nombre, fecha=fecha)
 
 
 def poner_entrega(s: Sesion, jornada: Fila, ids, persona: str, estado: str) -> Fila:

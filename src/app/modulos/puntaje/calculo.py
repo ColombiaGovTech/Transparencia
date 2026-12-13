@@ -12,7 +12,7 @@ from datetime import date
 from uuid import UUID
 
 from ...nucleo import cruce
-from ...nucleo.datos.protocolo import Fila, NoEncontrado, Prohibido, Sesion
+from ...nucleo.datos.protocolo import Fila, NoEncontrado, Prohibido, Sesion, ValorInvalido
 from ..conciliacion import contrato as conciliacion
 from ..entregas import contrato as entregas
 from ..identidad import contrato as identidad
@@ -26,6 +26,7 @@ AVISO = "Estimación. Un puntaje bajo indica ausencia de evidencia en los datos 
 ESTADO_ENTREGADO = "entregado"
 MENSAJE_SIN_BENEFICIARIO = "El beneficiario no existe o la sesión no puede verlo."
 MENSAJE_SIN_ORGANIZACION = "El puntaje se guarda en la organización de la sesión."
+MENSAJE_TIPO_NO_OFRECIDO = "El tipo de apoyo no es de ningún programa de la entidad."
 
 
 # --- MODELS ---------------------------------------------------------------
@@ -65,6 +66,14 @@ class Contexto:
 # An ISO date as stored in a row, or None when the row has none.
 def _fecha(texto: str | None) -> date | None:
     return None if texto is None else date.fromisoformat(texto)
+
+
+# Rejects a type of aid that no program of the entity offers: a free type would let an entity probe, through the
+# "evidence from another entity" line, what a person received elsewhere (CA-18).
+def exigir_tipo_ofrecido(sesion: Sesion, tipo_apoyo: str) -> None:
+    ofrecidos = {motor.normalizar_tipo(p["tipo_apoyo"]) for p in entregas.listar_programas(sesion)}
+    if motor.normalizar_tipo(tipo_apoyo) not in ofrecidos:
+        raise ValorInvalido(MENSAJE_TIPO_NO_OFRECIDO)
 
 
 # Own evidence of a beneficiary for one type of aid: deliveries, linked aid records and pending matches.

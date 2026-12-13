@@ -54,12 +54,21 @@ def test_ca1_cada_beneficiario_tiene_un_valor_entre_0_y_100_con_las_columnas_del
 
 def test_ca1_y_cl6_sin_evidencia_vale_cero_con_el_aviso_y_sin_error_tambien_con_un_tipo_nuevo(personas, ids):
     with datos.sesion(personas["entidad_a"]) as s:
+        nuevo_programa(s, tipo="herramientas", inicio="2026-11-01", fin="2027-02-28")  # un tipo que la entidad ofrece desde hoy
         en_blanco = puntaje_de(s, ids, EN_BLANCO)
         nuevo_tipo = puntaje_de(s, ids, EN_BLANCO, tipo="herramientas")
     for fila in (en_blanco, nuevo_tipo):
         assert (fila["probabilidad"], fila["porcentaje"], fila["motivos"]) == (0.0, 0.0, [])
         assert "no prueba de que no haya recibido" in fila["aviso"]
     assert nuevo_tipo["tipo_apoyo"] == "herramientas"
+
+
+def test_un_registro_con_un_sinonimo_del_catalogo_cuenta_para_el_tipo_del_programa(personas, ids):
+    with datos.sesion(personas["entidad_a"]) as s:
+        registrar_ayuda(s, ids, EN_BLANCO, fecha="2026-12-02", certeza=0.8, tipo="Kit de Mercado")
+        registrar_ayuda(s, ids, "z4-02", fecha="2026-12-02", certeza=0.8, tipo="subsidio de transporte")
+        assert valor(s, ids, EN_BLANCO) == pytest.approx(0.80)
+        assert valor(s, ids, "z4-02") == 0.0, "un tipo fuera del catálogo no se confunde con el del programa"
 
 
 # ------------------------------------------------------------------------ CA-2
