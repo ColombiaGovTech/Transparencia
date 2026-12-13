@@ -582,28 +582,48 @@ def test_un_telefono_sin_evidencia_no_entra_al_esquema():
 
 
 @pytest.mark.postgres
-def test_la_migracion_completa_el_contacto_de_las_ofertas_ya_cargadas(base_pg):
-    """En staging las 58 ofertas existen antes de la 0003 y la semilla no sobrescribe: la migración
-    completa su contacto. Se ejecuta su mismo UPDATE sobre una copia con el contacto vacío."""
+def test_la_migracion_0004_completa_el_contacto_con_rls_forzado(base_pg):
+    """Como en staging y production: el rol que migra es dueño de la tabla, no salta RLS y las 58
+    ofertas ya existían sin contacto. El UPDATE de la 0003 no toca ninguna fila; la 0004 las completa.
+    Todo ocurre en una transacción que se revierte."""
     import json
     import re
     from pathlib import Path
 
     raiz = Path(__file__).resolve().parents[1]
-    sql_migracion = (raiz / "app/modulos/oferta/migraciones/0003_oferta_de_la_entidad.sql").read_text(encoding="utf-8")
-    bloque = re.search(r"UPDATE traza\.oferta o SET.*?;", sql_migracion, re.S).group(0)
+    carpeta = raiz / "app/modulos/oferta/migraciones"
+    sql_0003 = (carpeta / "0003_oferta_de_la_entidad.sql").read_text(encoding="utf-8")
+    sql_0004 = (carpeta / "0004_contacto_de_las_ofertas_existentes.sql").read_text(encoding="utf-8")
+    update_0003 = re.search(r"UPDATE traza\.oferta o SET.*?;", sql_0003, re.S).group(0)
     semilla = {f["codigo"]: f for f in json.loads((raiz / "app/datos_simulados/ofertas.json").read_text(encoding="utf-8"))["filas"]}
     campos = ("contacto_telefono", "contacto_correo", "contacto_alcance", "contacto_url_info", "contacto_evidencia", "contacto_fecha")
-    with base_pg.admin() as conn:
-        conn.execute("CREATE TEMP TABLE oferta_previa AS SELECT * FROM traza.oferta")
-        conn.execute("UPDATE oferta_previa SET " + ", ".join(f"{c} = NULL" for c in campos))
-        conn.execute(bloque.replace("UPDATE traza.oferta o", "UPDATE oferta_previa o"))
-        filas = conn.execute("SELECT codigo, " + ", ".join(campos) + " FROM oferta_previa").fetchall()
-    assert len(filas) == 58
+    rol = f"migra_prueba_{uuid.uuid4().hex[:8]}"
+    with base_pg.admin() as conn, conn.transaction(force_rollback=True):
+        conn.execute(f"CREATE ROLE {rol} NOSUPERUSER NOBYPASSRLS")
+        conn.execute(f"GRANT USAGE, CREATE ON SCHEMA traza TO {rol}")  # como el dueño del esquema en el servidor
+        conn.execute(f"ALTER TABLE traza.oferta OWNER TO {rol}")
+        conn.execute(f"ALTER FUNCTION traza.oferta_solo_cambia_estado() OWNER TO {rol}")
+        conn.execute("SET LOCAL session_replication_role = replica")  # vaciar sin disparadores: el estado de staging
+        conn.execute("UPDATE traza.oferta SET " + ", ".join(f"{c} = NULL" for c in campos) + " WHERE origen = 'catalogo_referencia'")
+        conn.execute("SET LOCAL session_replication_role = DEFAULT")
+        conn.execute(f"SET LOCAL ROLE {rol}")
+        assert conn.execute(update_0003).rowcount == 0  # el defecto de la 0003
+        conn.execute(sql_0004)
+        conn.execute("RESET ROLE")
+        filas = conn.execute("SELECT codigo, " + ", ".join(campos) + " FROM traza.oferta WHERE origen = 'catalogo_referencia'").fetchall()
+        politicas = conn.execute("SELECT count(*) FROM pg_policies WHERE tablename = 'oferta' AND policyname LIKE 'oferta_migracion_%'").fetchone()[0]
+    assert len(filas) == 58 and politicas == 0
     for codigo, *valores in filas:
-        esperado = [semilla[codigo][c] for c in campos]
         obtenido = [v.isoformat() if hasattr(v, "isoformat") else v for v in valores]
-        assert obtenido == esperado, codigo
+        assert obtenido == [semilla[codigo][c] for c in campos], codigo
+
+
+@pytest.mark.postgres
+def test_la_aplicacion_sigue_sin_poder_tocar_el_contacto_del_catalogo(personas, base_pg):
+    from app.nucleo import db
+
+    with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
+        assert conn.execute("UPDATE traza.oferta SET contacto_telefono = '6020000000' WHERE codigo = 'OF-N01' RETURNING codigo").fetchall() == []
 
 
 @pytest.mark.postgres
