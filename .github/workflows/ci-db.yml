@@ -14,26 +14,14 @@ on:
       - "scripts/iniciar_postgis_ci.ps1"
       - "deploy/postgres/**"
       - ".github/workflows/ci-db.yml"
-  pull_request:
-    branches: ["main"]
-    paths:
-      - "src/db/**"
-      - "src/app/modulos/*/migraciones/**"
-      - "src/app/nucleo/datos/**"
-      - "src/app/datos_simulados/**"
-      - "src/tests/**"
-      - "scripts/verificar_esquema_json.py"
-      - "scripts/preparar_postgres_ci.py"
-      - "scripts/iniciar_postgis_ci.ps1"
-      - "deploy/postgres/**"
-      - ".github/workflows/ci-db.yml"
+  # Sin pull_request: las pruebas de base se corren en local y en la cola de merge.
   merge_group:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Igual que la API: el CI más reciente reemplaza al anterior en main y en la PR.
+# Igual que la API: el CI más reciente reemplaza al anterior en main.
 # En merge_group no se cancela para no romper la validación de la cola.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.merge_group.head_ref || github.ref }}

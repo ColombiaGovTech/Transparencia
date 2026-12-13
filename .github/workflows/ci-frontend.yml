@@ -5,14 +5,11 @@ on:
     branches: [ "main" ]
     paths:
       - 'frontend/**'
-  pull_request:
-    branches: [ "main" ]
-    paths:
-      - 'frontend/**'
+  # Sin pull_request: el build se valida en local y en la cola de merge.
   merge_group:
   workflow_dispatch:
 
-# Un cambio nuevo en la misma PR o en main cancela el build anterior.
+# Un cambio nuevo en main cancela el build anterior.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.merge_group.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}

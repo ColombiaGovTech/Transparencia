@@ -63,7 +63,7 @@ Igual que en DengueAlertas, **no hay ramas Git por entorno**: siempre se trabaja
 
 ### Flujo
 
-1. Push o PR sobre `main` que toque `frontend/**` → corre `ci-frontend.yml`.
+1. Un push a `main` que toque `frontend/**`, o la entrada en la cola de merge, corre `ci-frontend.yml`. Las ramas de PR no disparan el CI: el build se valida al entrar a la cola.
 2. El CI compila `frontend/dist/` y lo publica como artefacto `frontend-build`.
 3. Se ejecuta `cd-frontend.yml` manualmente (`workflow_dispatch`) eligiendo `staging` o `production`.
 4. El CD descarga el artefacto (del `run_id` indicado o del último CI exitoso de `main`) y lo despliega con Wrangler en el branch correspondiente.
@@ -219,7 +219,7 @@ cd src && pytest -m "not postgres" # solo lo que no necesita base
 
 Las pruebas de PostgreSQL se saltan, con el motivo en el resumen, si no hay base. Crean bases desechables `traza_test_*` a partir de una plantilla y las sueltan al terminar; la base de desarrollo no se toca. Esas pruebas solo corren si `TRAZA_TEST_ADMIN_URL` nombra el servidor de pruebas: `make test` la pone con la base de `make db-up` (cámbiela con `make test TEST_ADMIN_URL=...`); con `pytest` a secas y sin la variable, se saltan con el motivo, y en el CI faltar la variable es un error. Toda prueba que toca PostgreSQL lleva la marca `postgres`, así que `-m "not postgres"` no toca ninguna base.
 
-El CI corre solo el subconjunto marcado `ci_api`/`ci_db` (contratos, seguridad, RLS, migraciones y rutas críticas) para no tardar más de 15 minutos. **Antes de fusionar, el agente corre la suite completa en local**:
+El CI corre solo el subconjunto marcado `ci_api`/`ci_db` (contratos, seguridad, RLS, migraciones y rutas críticas) para no tardar más de 15 minutos, y solo en `push` a `main` o en la cola de merge; las ramas de PR no lanzan tests. **Antes de fusionar, el agente corre la suite completa en local**:
 
 ```bash
 make test        # o: cd src && pytest

@@ -187,11 +187,11 @@ server {
 
 | Workflow | Se dispara con | Qué hace |
 |---|---|---|
-| `ci-frontend.yml` | push/PR a `main`, cambios en `frontend/**` | `npm ci`, build de Vite y artefacto `frontend-build` |
+| `ci-frontend.yml` | push a `main` o cola de merge, cambios en `frontend/**` | `npm ci`, build de Vite y artefacto `frontend-build` |
 | `cd-frontend.yml` | `workflow_dispatch` (staging/production) | Descarga el build y publica en Cloudflare Pages |
-| `ci-api.yml` | push/PR/merge_group a `main` | Python 3.14, pruebas que no tocan PostgreSQL en paralelo (`pytest-xdist`), `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
+| `ci-api.yml` | push a `main`, `merge_group` o manual | Python 3.14, pruebas que no tocan PostgreSQL en paralelo (`pytest-xdist`), `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
 | `cd-api.yml` | `workflow_run` del CI y `workflow_dispatch` | Staging automático; production manual con aprobación; genera `appsettings.json`, sube fuente, crea/actualiza el venv y verifica `/api/health` |
-| `ci-db.yml` | push/PR/merge_group con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de PostgreSQL en paralelo (`-m postgres`) |
+| `ci-db.yml` | push a `main` o `merge_group` con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de PostgreSQL en paralelo (`-m postgres`) |
 | `cd-db.yml` | `workflow_dispatch` (staging/production) | Artefacto de `ci-api.yml` en `main`; respaldo cifrado, restauración de prueba, migraciones y semilla ficticia sin tocar el código en ejecución |
 
 - Artefactos: 7 días.

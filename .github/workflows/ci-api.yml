@@ -1,9 +1,9 @@
 name: CI Pipeline - API
 
 on:
+  # Los agentes corren las pruebas en local antes de abrir el PR. El CI solo
+  # valida lo que va a entrar a main (cola de merge) y lo que ya entró (push).
   push:
-    branches: ["main"]
-  pull_request:
     branches: ["main"]
   merge_group:
   workflow_dispatch:
@@ -11,8 +11,8 @@ on:
 permissions:
   contents: read
 
-# Un push nuevo a main (o a la misma PR) cancela el CI anterior y deja el más
-# reciente. En la cola de merge no se cancela: la cola valida cada entrada.
+# Un push nuevo a main cancela el CI anterior y deja el más reciente. En la
+# cola de merge no se cancela: la cola valida cada entrada.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.merge_group.head_ref || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'merge_group' }}

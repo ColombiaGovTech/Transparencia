@@ -33,7 +33,7 @@ Los workflows actuales ya aplican el flujo:
 | Staging del frontend | `cd-frontend.yml` sigue siendo manual; Cloudflare Pages publica por rama |
 | Production | Manual (`workflow_dispatch`) y el Environment `production` tiene revisores requeridos: el job no accede a los secrets hasta que alguien aprueba |
 | Cola de merge | `ci-api.yml`, `ci-frontend.yml` y `ci-db.yml` escuchan `merge_group`; sin ese evento el check requerido no se reporta |
-| Concurrencia | El CI y el CD de staging usan un grupo por workflow y rama/PR: un cambio nuevo cancela el run anterior. En `merge_group`, production y `cd-db` no se cancela nada |
+| Concurrencia | El CI y el CD de staging usan un grupo por workflow y rama: un cambio nuevo a `main` cancela el run anterior. En `merge_group`, production y `cd-db` no se cancela nada |
 
 ## Lo que existe hoy
 
@@ -59,7 +59,7 @@ Otros hechos del repositorio que el cambio toca:
 
 | Archivo | Estado actual |
 |---|---|
-| `ci-api.yml` | Python 3.14; subconjunto crítico que no toca PostgreSQL (`-m "ci_api and not postgres"`) en paralelo con `pytest-xdist`; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
+| `ci-api.yml` | Python 3.14; subconjunto crítico que no toca PostgreSQL (`-m "ci_api and not postgres"`) en paralelo con `pytest-xdist`; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push` a `main`, `merge_group` y `workflow_dispatch`, sin `pull_request` |
 | `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; subconjunto crítico de PostgreSQL (`-m "ci_db and postgres"`) en un solo proceso; `merge_group` |
 | `cd-api.yml` | Staging automático al terminar bien `ci-api.yml` sobre `main`; production manual con aprobación; artefacto del `run_id` indicado o del último CI exitoso de `main`; genera `appsettings.json` con backend `postgres` |
 | `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS; carga la semilla ficticia de forma idempotente |
