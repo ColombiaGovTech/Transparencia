@@ -22,6 +22,9 @@ VOZ_POR_DEFECTO = {
     "pais": "Estados Unidos",
     "region": "eastus2",
     "localizacion": "es-CO",
+    # Voz de Don Dato para hablar (ADR 0015): hombre, español de Colombia. Verificada en
+    # https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support?tabs=tts (2026-12-13).
+    "voz_sintesis": "es-CO-GonzaloNeural",
 }
 EXTRACCION_POR_DEFECTO = {"proveedor": "Anthropic", "pais": "Estados Unidos", "modelo": ""}
 
@@ -34,6 +37,7 @@ class Proveedor:
     region: str = ""
     localizacion: str = "es-CO"
     modelo: str = ""
+    voz_sintesis: str = ""
 
     @property
     def disponible(self) -> bool:
@@ -61,6 +65,7 @@ def _bloque(nombre: str, por_defecto: dict[str, str]) -> Proveedor:
         region=valores.get("region", ""),
         localizacion=valores.get("localizacion", "es-CO") or "es-CO",
         modelo=valores.get("modelo", ""),
+        voz_sintesis=valores.get("voz_sintesis", ""),
     )
 
 

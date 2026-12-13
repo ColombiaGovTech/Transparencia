@@ -17,7 +17,7 @@ from typing import Any
 from uuid import UUID
 
 from ...nucleo.claims import ROL_COMERCIANTE
-from ...nucleo.datos.protocolo import Fila, Prohibido, Sesion, ValorInvalido
+from ...nucleo.datos.protocolo import Fila, NoEncontrado, Prohibido, Sesion, ValorInvalido
 from ..conversacion import contrato as conversacion
 from ..entregas import contrato as entregas
 from ..identidad import contrato as identidad
@@ -50,9 +50,12 @@ def _rol(sesion: Sesion, publico: bool) -> str:
 
 
 def capacidades() -> Fila:
-    """Qué puede hacer Don Dato en esta instalación: voz de entrada y su aviso previo."""
+    """Qué puede hacer Don Dato en esta instalación: voz de entrada con su aviso previo y voz de salida."""
     voz = conversacion.voz_disponible()
-    return {"voz_entrada": voz, "aviso_voz": conversacion.aviso_de_voz() if voz else None}
+    return {
+        "voz_entrada": voz, "aviso_voz": conversacion.aviso_de_voz() if voz else None,
+        "voz_salida": conversacion.voz_de_salida_disponible(),
+    }
 
 
 def bienvenida(sesion: Sesion, *, pantalla: str | None, publico: bool = False) -> Fila:
@@ -97,7 +100,11 @@ def _ofertas_posibles(sesion: Sesion) -> tuple[list[dict[str, Any]], list[str], 
     catalogo = _catalogo(sesion)
     vistas: dict[str, dict[str, Any]] = {}
     for negocio in negocios:
-        for cruce in ofertas.activa().ofertas_posibles_para(sesion, negocio):
+        try:
+            cruces = ofertas.activa().ofertas_posibles_para(sesion, negocio)
+        except NoEncontrado:
+            continue  # un negocio que la fuente de ofertas no ve no detiene el cruce de los demás
+        for cruce in cruces:
             codigo = str(cruce.get("oferta_codigo") or "")
             base = catalogo.get(codigo)
             if base is None or codigo in vistas:
@@ -165,7 +172,47 @@ def responder(sesion: Sesion, *, pantalla: str | None, texto: str, publico: bool
     return respuesta
 
 
-def transcribir_pregunta(sesion: Sesion, *, audio: bytes, tipo_mime: str | None) -> Fila:
-    """Nota de voz a texto con el proveedor del stack (ADR 0005), en memoria. Devuelve el texto ya filtrado (CA-8)."""
+def transcribir_pregunta(sesion: Sesion, *, audio: bytes, tipo_mime: str | None, publico: bool = False) -> Fila:
+    """Nota de voz a texto con el proveedor del stack (ADR 0005), en memoria. Devuelve el texto ya filtrado (CA-8).
+
+    Atiende a los mismos que `responder`: el entregador y la entidad reciben Prohibido antes de
+    que el audio salga hacia el proveedor.
+    """
+    _rol(sesion, publico)
     texto = conversacion.transcribir_nota(sesion, audio, tipo_mime, origen=str(uuid.uuid4()))
     return {"texto": conversacion.retirar_sensibles(texto)[:MAXIMO_CARACTERES]}
+
+
+# ------------------------------------------------------------------ voz de salida (ADR 0015)
+
+_AUDIOS: dict[str, bytes] = {}  # el texto curado no cambia: su audio se genera una vez por proceso
+_MAXIMO_AUDIOS = 200
+
+
+def texto_para_hablar(sesion: Sesion, *, pantalla: str | None, tema: str | None, publico: bool = False) -> str:
+    """El texto curado que Don Dato dice en voz alta: el saludo de la pantalla o un tema suyo.
+
+    Nunca incluye lo que viene de la persona (sus entregas, sus ofertas posibles): eso queda escrito.
+    """
+    rol = _rol(sesion, publico)
+    p = ayudas.pantalla_para(pantalla, rol)
+    if not tema:
+        return p.saludo
+    elegido = next((t for t in ayudas.temas_de(p, rol) if t.id == tema), None)
+    if elegido is None:
+        raise ValorInvalido("Ese tema no existe en esta pantalla.")
+    return " ".join([elegido.titulo.rstrip(".") + ".", *elegido.parrafos])
+
+
+def hablar(sesion: Sesion, *, pantalla: str | None, tema: str | None, publico: bool = False) -> bytes:
+    """Audio MP3 del texto curado con la voz de Don Dato (hombre, español de Colombia)."""
+    texto = texto_para_hablar(sesion, pantalla=pantalla, tema=tema, publico=publico)
+    if not conversacion.voz_de_salida_disponible():
+        raise ValorInvalido("La voz de Don Dato no está disponible. La respuesta sigue escrita.")
+    audio = _AUDIOS.get(texto)
+    if audio is None:
+        audio = conversacion.sintetizar_voz(texto)
+        if len(_AUDIOS) >= _MAXIMO_AUDIOS:
+            _AUDIOS.clear()
+        _AUDIOS[texto] = audio
+    return audio

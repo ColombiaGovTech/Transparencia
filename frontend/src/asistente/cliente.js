@@ -35,6 +35,19 @@ export async function transcribir(blob, publico) {
   }
 }
 
+// Voz de Don Dato (Azure, hombre, español de Colombia): la API recibe solo la pantalla y el tema,
+// y devuelve el audio del texto curado. Nada de la persona sale hacia el proveedor.
+export async function audioDe(pantalla, tema, publico) {
+  const r = await fetch(API_BASE_URL + `${BASE}/hablar`, {
+    method: "POST",
+    headers: { Accept: "audio/mpeg", "Content-Type": "application/json", ...(publico ? {} : cabecerasDeSesion()) },
+    body: JSON.stringify({ pantalla, tema: tema ?? null }),
+    credentials: publico ? "omit" : "include",
+  });
+  if (!r.ok) throw new ErrorApi("Sin voz de Don Dato", { estado: r.status });
+  return r.blob();
+}
+
 // Áreas donde Don Dato aparece (flujo: negocio afectado y ciudadanía). Nunca en las pantallas del
 // entregador ni en las de trabajo de la entidad.
 const AREAS = { observatorio: true, registro: true, comerciante: false };

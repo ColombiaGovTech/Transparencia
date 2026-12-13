@@ -5,18 +5,19 @@
 import { useEffect, useRef, useState } from "react";
 import { usarGrabadora } from "../registro/grabadora.js";
 import { Avatar } from "./avatar.jsx";
-import { bienvenida, preguntar, transcribir } from "./cliente.js";
-import { callar, leer, textoHablado, vozDisponible } from "./voz.js";
+import { audioDe, bienvenida, preguntar, transcribir } from "./cliente.js";
+import { callar, leer, reproducir, textoHablado, vozDisponible } from "./voz.js";
 import "./don-dato.css";
 
 const CLAVE_VOZ = "traza-don-dato-voz";
 let avisoDeVozAceptado = false; // en memoria, por pestaña: se vuelve a preguntar al recargar
 
+// La voz viene encendida: Don Dato habla salvo que la persona la haya apagado en este equipo.
 function leerPreferencia() {
   try {
-    return localStorage.getItem(CLAVE_VOZ) === "1";
+    return localStorage.getItem(CLAVE_VOZ) !== "0";
   } catch {
-    return false;
+    return true;
   }
 }
 function guardarPreferencia(valor) {
@@ -151,8 +152,21 @@ export function DonDato({ pantalla, publico }) {
     boton.current?.focus();
   }
 
-  function hablar(r) {
-    if (!conVoz || !sintesis) return;
+  // Con la voz de Azure activa, Don Dato dice el texto curado del tema (o el saludo) con la voz de
+  // Gonzalo; lo que viene de la persona queda escrito. Sin ella, o si falla, lee el navegador.
+  async function hablarConAzure(tema) {
+    try {
+      const blob = await audioDe(pantalla, tema, publico);
+      return await reproducir(blob, { alEmpezar: () => setEstado("hablando"), alTerminar: () => setEstado("reposo") });
+    } catch {
+      return false;
+    }
+  }
+
+  async function hablar(r) {
+    if (!conVoz) return;
+    if (saludo.voz_salida && r.tema && (await hablarConAzure(r.tema))) return;
+    if (!sintesis) return;
     const leyo = leer(textoHablado(r), {
       privada: r.privada,
       alEmpezar: () => setEstado("hablando"),
@@ -172,7 +186,7 @@ export function DonDato({ pantalla, publico }) {
     try {
       const r = await preguntar(pantalla, limpia, publico);
       setMensajes((m) => [...m, { de: "don-dato", respuesta: r }]);
-      hablar(r);
+      void hablar(r);
     } catch (e) {
       setError(e?.message ?? "No pude responder. Intente de nuevo.");
     } finally {
@@ -239,7 +253,16 @@ export function DonDato({ pantalla, publico }) {
   return (
     <>
       {!abierto && (
-        <button ref={boton} type="button" className="dd-lanzador" onClick={() => setAbierto(true)} aria-haspopup="dialog">
+        <button
+          ref={boton}
+          type="button"
+          className="dd-lanzador"
+          onClick={() => {
+            setAbierto(true);
+            if (conVoz && saludo.voz_salida) void hablarConAzure(null); // saluda en voz alta al abrir
+          }}
+          aria-haspopup="dialog"
+        >
           <Avatar estado="reposo" tamano={48} />
           <span className="dd-lanzador-texto">Pregúntele a Don Dato</span>
         </button>
@@ -252,7 +275,7 @@ export function DonDato({ pantalla, publico }) {
               <h2 id="dd-nombre">Don Dato</h2>
               <p>Ayuda de {saludo.nombre_pantalla}</p>
             </div>
-            {sintesis && (
+            {(sintesis || saludo.voz_salida) && (
               <button type="button" className="dd-icono" onClick={cambiarVoz} aria-pressed={conVoz} title={conVoz ? "Dejar de leer en voz alta" : "Leer las respuestas en voz alta"}>
                 {conVoz ? "Voz sí" : "Voz no"}
               </button>

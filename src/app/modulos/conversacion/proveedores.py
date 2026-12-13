@@ -71,6 +71,41 @@ class TranscriptorAzureSpeech:
 
 
 @dataclass
+class SintetizadorAzureSpeech:
+    """Texto a voz por REST de Azure AI Speech (ADR 0015), tiempo real, MP3.
+
+    Endpoint, cabeceras y formato según https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-text-to-speech
+    (consultado el 2026-12-13). Microsoft no retiene el texto de la síntesis en tiempo real.
+    """
+
+    llave: str
+    region: str = "eastus2"
+    voz: str = "es-CO-GonzaloNeural"
+    proveedor: str = "Microsoft (Azure AI Speech)"
+    transporte: TransporteHttp = _transporte_urllib
+
+    def sintetizar(self, texto: str) -> bytes:
+        from xml.sax.saxutils import escape, quoteattr
+
+        region = (self.region or "eastus2").strip()
+        url = f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
+        ssml = (
+            f"<speak version='1.0' xml:lang='es-CO'><voice xml:lang='es-CO' name={quoteattr(self.voz)}>"
+            f"{escape(texto)}</voice></speak>"
+        )
+        cabeceras = {
+            "Ocp-Apim-Subscription-Key": self.llave,
+            "Content-Type": "application/ssml+xml",
+            "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+            "User-Agent": "traza-don-dato",
+        }
+        estado, crudo = self.transporte(url, ssml.encode("utf-8"), cabeceras, TIMEOUT_SEGUNDOS)
+        if estado != 200 or not crudo:
+            raise capacidades.FalloDelProveedor(f"Azure AI Speech respondió {estado}.")
+        return crudo
+
+
+@dataclass
 class ExtractorAnthropic:
     """Adaptador REST de Anthropic Messages API (ADR 0011) con inferencia en Estados Unidos."""
 
@@ -148,4 +183,12 @@ def registrar_proveedores_configurados() -> None:
         if cfg_ext.disponible and not cfg_ext.llave.startswith("EJEMPLO-INSEGURO")
         else None
     )
-    capacidades.fijar(transcriptor=transcriptor, extractor=extractor)
+    sintetizador = (
+        SintetizadorAzureSpeech(
+            llave=cfg_voz.llave, region=cfg_voz.region or "eastus2",
+            voz=cfg_voz.voz_sintesis or "es-CO-GonzaloNeural", proveedor=cfg_voz.proveedor,
+        )
+        if transcriptor is not None
+        else None
+    )
+    capacidades.fijar(transcriptor=transcriptor, extractor=extractor, sintetizador=sintetizador)
