@@ -1,28 +1,32 @@
 // Catálogo de oferta (ADR 0016): ofertas reales de apoyo a comerciantes afectados por el sismo, con
-// entidad, lugar, tipo de apoyo, requisitos y fuente. Filtros con total y Limpiar filtros.
-import { useMemo, useState } from "react";
+// entidad, lugar, tipo de apoyo, requisitos y fuente. Los filtros se aplican al elegirlos (sin botón),
+// con el total de resultados y Limpiar filtros. La búsqueda por texto espera a que se deje de escribir.
+import { useEffect, useMemo, useState } from "react";
 import { usarConsulta } from "../comun/usar-consulta.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
 import { Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { formatearFecha, formatearNumero } from "../comun/formato.js";
 import { Detalle, Tarjeta, usarDetalle } from "./comun.jsx";
-
-const VACIO = { foco: "", ciudad: "", nivel: "", texto: "" };
-
-function ruta(f) {
-  const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v));
-  const texto = q.toString();
-  return `/api/oferta/ofertas${texto ? `?${texto}` : ""}`;
-}
+import { ESPERA_TEXTO_MS, VACIO, hayFiltros, rutaDeOfertas } from "./filtros.js";
 
 export default function Catalogo() {
-  const [borrador, setBorrador] = useState(VACIO);
   const [filtros, setFiltros] = useState(VACIO);
-  const { estado, datos, error, recargar } = usarConsulta(useMemo(() => ruta(filtros), [filtros]), { publico: true });
+  const [texto, setTexto] = useState("");
+  const { estado, datos, error, recargar } = usarConsulta(useMemo(() => rutaDeOfertas(filtros), [filtros]), { publico: true });
   const detalle = usarDetalle();
-  const hayFiltros = Object.values(filtros).some(Boolean);
-  const cambiar = (campo) => (e) => setBorrador((b) => ({ ...b, [campo]: e.target.value }));
+  const conFiltros = hayFiltros(filtros) || Boolean(texto);
+  const cambiar = (campo) => (e) => setFiltros((f) => ({ ...f, [campo]: e.target.value }));
+  const limpiar = () => {
+    setTexto("");
+    setFiltros(VACIO);
+  };
+
+  useEffect(() => {
+    const limpio = texto.trim();
+    const espera = setTimeout(() => setFiltros((f) => (f.texto === limpio ? f : { ...f, texto: limpio })), ESPERA_TEXTO_MS);
+    return () => clearTimeout(espera);
+  }, [texto]);
 
   return (
     <div>
@@ -33,16 +37,10 @@ export default function Catalogo() {
         alcaldías y otras organizaciones. Cada oferta lleva su fuente y la fecha en que se consultó.
       </p>
 
-      <form
-        className="of-filtros mt-8"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setFiltros(borrador);
-        }}
-      >
+      <div className="of-filtros mt-8" role="search" aria-label="Filtrar ofertas">
         <Campo etiqueta="Tipo de apoyo">
           {(p) => (
-            <Seleccion {...p} value={borrador.foco} onChange={cambiar("foco")}>
+            <Seleccion {...p} value={filtros.foco} onChange={cambiar("foco")}>
               <option value="">Todos</option>
               {datos && Object.entries(datos.focos).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </Seleccion>
@@ -50,7 +48,7 @@ export default function Catalogo() {
         </Campo>
         <Campo etiqueta="Ciudad">
           {(p) => (
-            <Seleccion {...p} value={borrador.ciudad} onChange={cambiar("ciudad")}>
+            <Seleccion {...p} value={filtros.ciudad} onChange={cambiar("ciudad")}>
               <option value="">Todas</option>
               {(datos?.ciudades ?? ["Cali", "Pereira", "Manizales"]).map((c) => <option key={c} value={c}>{c}</option>)}
             </Seleccion>
@@ -58,24 +56,31 @@ export default function Catalogo() {
         </Campo>
         <Campo etiqueta="Quién ofrece">
           {(p) => (
-            <Seleccion {...p} value={borrador.nivel} onChange={cambiar("nivel")}>
+            <Seleccion {...p} value={filtros.nivel} onChange={cambiar("nivel")}>
               <option value="">Todos</option>
               {datos && Object.entries(datos.niveles).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </Seleccion>
           )}
         </Campo>
-        <Campo etiqueta="Buscar">
-          {(p) => <Entrada {...p} type="search" value={borrador.texto} onChange={cambiar("texto")} />}
+        <Campo etiqueta="Entidad">
+          {(p) => (
+            <Seleccion {...p} value={filtros.entidad} onChange={cambiar("entidad")}>
+              <option value="">Todas</option>
+              {datos?.entidades && Object.entries(datos.entidades).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Seleccion>
+          )}
         </Campo>
-        <div className="flex flex-wrap gap-3 md:col-span-4">
-          <Boton type="submit">Aplicar filtros</Boton>
-          {hayFiltros && (
-            <Boton variante="secundario" onClick={() => { setBorrador(VACIO); setFiltros(VACIO); }}>
+        <Campo etiqueta="Buscar">
+          {(p) => <Entrada {...p} type="search" value={texto} onChange={(e) => setTexto(e.target.value)} />}
+        </Campo>
+        {conFiltros && (
+          <div className="of-filtros-acciones">
+            <Boton variante="secundario" onClick={limpiar}>
               Limpiar filtros
             </Boton>
-          )}
-        </div>
-      </form>
+          </div>
+        )}
+      </div>
 
       <section className="mt-12" aria-busy={estado === "cargando"} aria-labelledby="of-resultados">
         <h2 id="of-resultados" className="m-0 mb-6 text-lg font-semibold">
@@ -84,7 +89,7 @@ export default function Catalogo() {
         {estado === "cargando" && !datos && <Cargando mensaje="Cargando ofertas." />}
         {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} conservado={Boolean(datos)} />}
         {datos && datos.total === 0 && (
-          <Vacio accion={<Boton variante="secundario" onClick={() => { setBorrador(VACIO); setFiltros(VACIO); }}>Limpiar filtros</Boton>}>
+          <Vacio accion={<Boton variante="secundario" onClick={limpiar}>Limpiar filtros</Boton>}>
             Ninguna oferta abierta coincide con estos filtros.
           </Vacio>
         )}

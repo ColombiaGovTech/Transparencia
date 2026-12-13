@@ -256,6 +256,7 @@ REALES = {
     "observatorio": {"listar_zonas", "obtener_zona"},
     "oferta": {  # reales desde su creación (ADR 0016)
         "listar_ofertas", "obtener_oferta", "ofertas_posibles_para", "confirmar_aviso", "anular_aviso", "listar_avisos",
+        "entidades_con_oferta",  # lista del filtro por entidad del catálogo (T5)
     },
     "entregas": {  # reales desde el #18
         "crear_programa", "crear_jornada", "asignar_entregador", "asignar_entregador_a_varias",

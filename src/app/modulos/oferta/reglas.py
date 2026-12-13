@@ -47,6 +47,43 @@ ETIQUETAS_NIVEL: dict[str, str] = {
     "privado": "Empresa privada",
 }
 
+# Entidades que ofrecen apoyo, para el filtro del catálogo. El oferente es texto libre y a veces
+# nombra varias entidades ("MinCIT y Bancóldex"): una oferta sale bajo cada entidad que nombra.
+# Cada patrón se busca en el oferente sin tildes ni mayúsculas. Una prueba exige que toda oferta
+# del catálogo caiga al menos en una entidad: un oferente nuevo obliga a agregarlo aquí.
+ENTIDADES: dict[str, tuple[str, str]] = {
+    "alcaldia_armenia": ("Alcaldía de Armenia", r"alcaldia de armenia"),
+    "alcaldia_cali": ("Alcaldía de Cali", r"alcaldia de cali"),
+    "alcaldia_dosquebradas": ("Alcaldía de Dosquebradas", r"alcaldia de dosquebradas"),
+    "alcaldia_manizales": ("Alcaldía de Manizales", r"alcaldia de manizales"),
+    "alcaldia_pereira": ("Alcaldía de Pereira", r"alcaldia de pereira"),
+    "alcaldia_quibdo": ("Alcaldía de Quibdó", r"alcaldia de quibdo"),
+    "banco_agrario": ("Banco Agrario", r"banco agrario"),
+    "bancoldex": ("Bancóldex", r"bancoldex"),
+    "bancolombia": ("Bancolombia", r"bancolombia"),
+    "cajas_compensacion": ("Cajas de compensación familiar", r"comfamiliar|comfandi|comfenalco|cajas de compensacion"),
+    "camaras_comercio": ("Cámaras de comercio", r"camaras? de comercio"),
+    "colpensiones": ("Colpensiones", r"colpensiones"),
+    "cooperativas": ("Cooperativas de ahorro y crédito", r"cooperativas"),
+    "dian": ("DIAN", r"\bdian\b"),
+    "fenalco": ("Fenalco", r"\bfenalco\b"),
+    "fng": ("Fondo Nacional de Garantías", r"fondo nacional de garantias|\bfng\b"),
+    "fontur": ("Fontur", r"fontur"),
+    "gobernacion_valle": ("Gobernación del Valle", r"gobernacion del valle"),
+    "gobierno_nacional": ("Gobierno nacional", r"(?<!por el )gobierno nacional"),
+    "innpulsa": ("iNNpulsa", r"innpulsa"),
+    "mercado_libre": ("Mercado Libre", r"mercado libre"),
+    "mincit": ("MinCIT", r"mincit"),
+    "minhacienda": ("MinHacienda", r"minhacienda"),
+    "mintrabajo": ("MinTrabajo", r"mintrabajo|ministerio del trabajo"),
+    "nutresa_nubank": ("Grupo Nutresa y Nubank", r"nutresa|nubank"),
+    "propacifico": ("Propacífico", r"propacifico"),
+    "prosperidad_social": ("Prosperidad Social", r"prosperidad social"),
+    "sena": ("SENA", r"\bsena\b"),
+    "supersociedades": ("Superintendencia de Sociedades", r"superintendencia de sociedades"),
+    "ungrd": ("UNGRD", r"\bungrd\b"),
+}
+
 ETIQUETAS_SECTOR: dict[str, str] = {
     "comercio": "comercio",
     "gastronomia": "gastronomía",
@@ -88,6 +125,12 @@ def normalizar(texto: str | None) -> str:
     """Minúsculas y sin tildes, para comparar texto libre."""
     base = unicodedata.normalize("NFKD", str(texto or "")).encode("ascii", "ignore").decode("ascii")
     return " ".join(base.lower().split())
+
+
+def entidades_de(oferente: str | None) -> list[str]:
+    """Claves de ENTIDADES que nombra el oferente, en el orden del catálogo."""
+    o = normalizar(oferente)
+    return [clave for clave, (_, patron) in ENTIDADES.items() if re.search(patron, o)]
 
 
 def lista(valor: str | None) -> list[str]:

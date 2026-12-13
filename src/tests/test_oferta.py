@@ -60,6 +60,39 @@ def test_los_filtros_combinan_foco_y_ciudad(almacen, personas):
     assert not any("Pereira" == o["lugar"] for o in de_cali)
 
 
+def test_toda_oferta_cae_al_menos_en_una_entidad(almacen, personas):
+    # Si un oferente nuevo no cae en ninguna, el filtro por entidad lo escondería: se agrega a reglas.ENTIDADES.
+    with almacen.sesion(personas["entidad_a"]) as s:
+        todas = contrato.listar_ofertas(s, {"estado": "todas"})
+    sin_entidad = [o["oferente"] for o in todas if not reglas.entidades_de(o["oferente"])]
+    assert sin_entidad == []
+
+
+def test_el_filtro_por_entidad_incluye_las_ofertas_compartidas(almacen, personas):
+    with almacen.sesion(personas["entidad_a"]) as s:
+        de_bancoldex = contrato.listar_ofertas(s, {"entidad": "bancoldex", "estado": "todas"})
+        de_mincit = contrato.listar_ofertas(s, {"entidad": "mincit", "estado": "todas"})
+        entidades = contrato.entidades_con_oferta(s)
+    oferentes = {o["oferente"] for o in de_bancoldex}
+    assert "MinCIT y Bancóldex" in oferentes and "Bancóldex y Fontur" in oferentes
+    assert all("bancoldex" in reglas.entidades_de(o["oferente"]) for o in de_bancoldex)
+    assert "MinCIT y Bancóldex" in {o["oferente"] for o in de_mincit}
+    assert entidades["alcaldia_cali"] == "Alcaldía de Cali" and "bancoldex" in entidades
+
+
+def test_las_variantes_de_una_entidad_se_agrupan():
+    assert reglas.entidades_de("Ministerio del Trabajo (Circular 0096 de 2026)") == ["mintrabajo"]
+    assert reglas.entidades_de("MinTrabajo y cajas de compensación familiar") == ["cajas_compensacion", "mintrabajo"]
+    # Comfenalco no es Fenalco, y quien habilita una oferta no la ofrece.
+    assert "fenalco" not in reglas.entidades_de("Alcaldía de Armenia, Comfenalco Quindío y Cámara de Comercio")
+    assert reglas.entidades_de("Cámaras de comercio del país, habilitadas por el Gobierno nacional") == ["camaras_comercio"]
+
+
+def test_una_entidad_desconocida_es_un_error(almacen, personas):
+    with almacen.sesion(personas["entidad_a"]) as s, pytest.raises(ValueError):
+        contrato.listar_ofertas(s, {"entidad": "no_existe"})
+
+
 def test_un_filtro_desconocido_es_un_error(almacen, personas):
     with almacen.sesion(personas["entidad_a"]) as s, pytest.raises(ValueError):
         contrato.listar_ofertas(s, {"documento": "123"})
