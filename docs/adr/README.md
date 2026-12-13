@@ -23,7 +23,7 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 | [0001](./0001-topologia-y-lenguaje-de-la-api.md) | Topología híbrida por sensibilidad del dato y API en Python | Aceptado, reemplazado en parte por 0012 | 2026-12-12 | #9 |
 | [0002](./0002-postgresql-con-permisos-en-la-base.md) | PostgreSQL en la VPS con permisos por fila y sin borrados | Aceptado | 2026-12-12 | #9 |
 | [0003](./0003-configuracion-y-secretos.md) | Configuración en appsettings.json y llaves solo como secrets | Aceptado | 2026-12-12 | #9 |
-| [0004](./0004-canal-conversacional.md) | Chat web propio en el MVP y adaptador de WhatsApp por webhook | Aceptado | 2026-12-12 | #9 |
+| [0004](./0004-canal-conversacional.md) | Chat web propio en el MVP y adaptador de WhatsApp por webhook | Aceptado, reemplazado en parte por 0014 | 2026-12-12 | #9 |
 | [0005](./0005-transcripcion-de-audio.md) | Transcripción de voz con una interfaz por capacidad y Azure AI Speech | Aceptado | 2026-12-12 | #9 |
 | [0006](./0006-conciliacion-de-registros.md) | Conciliación en el servidor con reglas exactas y comparación difusa | Aceptado | 2026-12-12 | #9 |
 | [0007](./0007-calculo-del-puntaje-de-recepcion-previa.md) | Puntaje de recepción previa como combinación probabilística de evidencias | Aceptado | 2026-12-12 | #9 |
@@ -33,5 +33,6 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 | [0011](./0011-modelo-de-lenguaje-para-la-extraccion.md) | Claude de Anthropic por API para la extracción de campos, con inferencia en Estados Unidos | Aceptado | 2026-12-12 | #9 |
 | [0012](./0012-interfaz-unica-en-cloudflare-pages.md) | Interfaz única en Cloudflare Pages que consume la API con CORS y credenciales | Aceptado | 2026-12-12 | #28, #30 |
 | [0013](./0013-react-tailwind-y-shadcn-en-la-interfaz.md) | React, Tailwind y shadcn/ui en la interfaz, con los tokens de TRAZA | Aceptado | 2026-12-12 | #14 |
+| [0014](./0014-telegram-como-canal-mensajeria.md) | Telegram Bot API como canal de mensajería conversacional | Propuesto | 2026-12-13 | #97 |
 | [0015](./0015-don-dato.md) | Don Dato responde con ayudas curadas por pantalla, sin modelo de lenguaje y sin actuar por la persona | Propuesto | 2026-12-13 | #121 |
 | [0016](./0016-catalogo-de-oferta-y-cruce-por-reglas.md) | Catálogo público de oferta con fuente por fila y cruce por reglas con el negocio | Propuesto | 2026-12-13 | #113 |

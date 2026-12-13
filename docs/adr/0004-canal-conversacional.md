@@ -1,6 +1,6 @@
 # ADR-0004: Chat web propio en el MVP y adaptador de WhatsApp por webhook
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado, reemplazado en parte por [ADR-0014](./0014-telegram-como-canal-mensajeria.md)
 - **Fecha:** 2026-12-12
 - **Issue / PR:** #9
 
