@@ -4,7 +4,8 @@ from __future__ import annotations
 
 
 def iniciar() -> None:
-    """Registra los proveedores configurados de voz y extracción al arrancar la API (ADR 0003)."""
-    from . import proveedores
+    """Registra los proveedores configurados de voz/extracción y el polling local de Telegram si aplica."""
+    from . import proveedores, telegram_polling
 
     proveedores.registrar_proveedores_configurados()
+    telegram_polling.iniciar_si_aplica()

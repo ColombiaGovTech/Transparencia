@@ -25,14 +25,13 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
-from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from ...nucleo import datos, limite
 from ...nucleo.claims import ROL_COMERCIANTE, Claims
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http
-from . import contrato, whatsapp
+from . import contrato, telegram
 from .capacidades import MAXIMO_BYTES_AUDIO
 from .puerta import RegistroNoDisponible
 
@@ -189,37 +188,108 @@ def confirmacion(
         return contrato.confirmar(s, conversacion_id=id, acepta_tratamiento=entrada.acepta_tratamiento, clave_idempotencia=idempotency_key)
 
 
-_SESIONES_WHATSAPP: dict[str, tuple[UUID, UUID]] = {}
+_TELEGRAM_LOCK = threading.Lock()
+_SESIONES_TELEGRAM: dict[str, tuple[UUID, UUID]] = {}
+_UPDATES_TELEGRAM_VISTOS: deque[int] = deque(maxlen=5000)
 
 
-def _clave_remitente(remitente: str, secreto: str) -> str:
-    return hmac.new(secreto.encode("utf-8"), remitente.encode("utf-8"), hashlib.sha256).hexdigest()
+def _clave_chat(chat_id: str, secreto: str) -> str:
+    return hmac.new(secreto.encode("utf-8"), chat_id.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-@router.get("/whatsapp/webhook", include_in_schema=False)
-def whatsapp_verificar(request: Request) -> PlainTextResponse:
-    """Verificación del reto de Meta WhatsApp Cloud API (ADR 0004)."""
-    token = whatsapp.configuracion_whatsapp().get("verify_token", "").strip()
-    if not token:
-        raise HTTPException(status_code=503, detail="Canal WhatsApp no configurado.", headers=_SIN_CACHE)
-    modo = request.query_params.get("hub.mode", "")
-    recibido = request.query_params.get("hub.verify_token", "")
-    reto = request.query_params.get("hub.challenge", "")
-    if modo == "subscribe" and hmac.compare_digest(recibido, token):
-        return PlainTextResponse(reto, headers=_SIN_CACHE)
-    raise HTTPException(status_code=403, detail="Token de verificación inválido.", headers=_SIN_CACHE)
+def _mensajes_traza_del_turno(estado: dict[str, Any]) -> str:
+    """Devuelve las respuestas de TRAZA generadas después del último mensaje del comerciante."""
+    mensajes = estado.get("mensajes") or []
+    recientes: list[str] = []
+    for item in reversed(mensajes):
+        if item.get("de") != "traza":
+            break
+        texto = str(item.get("texto") or "").strip()
+        if texto:
+            recientes.append(texto)
+    return "\n\n".join(reversed(recientes))
 
 
-@router.post("/whatsapp/webhook", include_in_schema=False)
-async def whatsapp_recibir(request: Request, response: Response) -> dict[str, Any]:
-    """Recibe eventos de WhatsApp Cloud API verificando firma HMAC-SHA256 e idempotencia."""
+def procesar_actualizacion_telegram(
+    payload: dict[str, Any],
+    *,
+    cfg: telegram.ConfiguracionTelegram | None = None,
+    enviar: bool = True,
+) -> dict[str, Any]:
+    """Procesa un `Update` de Telegram (compartido por el webhook y el polling local)."""
+    config = cfg or telegram.configuracion_telegram()
+    msg = telegram.extraer_mensaje(payload)
+    if msg is None:
+        return {"procesado": False, "motivo": "sin_mensaje"}
+
+    with _TELEGRAM_LOCK:
+        if msg.update_id in _UPDATES_TELEGRAM_VISTOS:
+            return {"procesado": False, "motivo": "duplicado", "update_id": msg.update_id}
+        clave = _clave_chat(msg.chat_id, config.bot_token)
+        actual = _SESIONES_TELEGRAM.get(clave)
+
+    es_start = msg.texto.lower().startswith("/start")
+    if es_start or actual is None:
+        usuario_id = actual[0] if actual else uuid4()
+        claims = Claims(usuario_id=usuario_id, organizacion_id=None, rol=ROL_COMERCIANTE)
+        with errores_http(), datos.sesion(claims) as s:
+            estado = contrato.iniciar_conversacion(s, canal="telegram")
+            cid = UUID(str(estado["conversacion_id"]))
+        with _TELEGRAM_LOCK:
+            _SESIONES_TELEGRAM[clave] = (usuario_id, cid)
+        texto_respuesta = _mensajes_traza_del_turno(estado)
+    else:
+        usuario_id, cid = actual
+        claims = Claims(usuario_id=usuario_id, organizacion_id=None, rol=ROL_COMERCIANTE)
+        if msg.voice_file_id:
+            try:
+                audio_bytes = telegram.descargar_archivo_en_memoria(msg.voice_file_id, config=config)
+            except telegram.ErrorTelegram:
+                texto_respuesta = "No pudimos leer su nota de voz. Escriba su respuesta o inténtelo de nuevo."
+            else:
+                with errores_http(), datos.sesion(claims) as s:
+                    estado = contrato.procesar_mensaje(
+                        s,
+                        conversacion_id=cid,
+                        audio=audio_bytes,
+                        tipo_mime=msg.voice_mime,
+                        clave_idempotencia=str(msg.update_id),
+                    )
+                texto_respuesta = _mensajes_traza_del_turno(estado)
+        elif msg.texto:
+            with errores_http(), datos.sesion(claims) as s:
+                estado = contrato.procesar_mensaje(
+                    s,
+                    conversacion_id=cid,
+                    texto=msg.texto,
+                    clave_idempotencia=str(msg.update_id),
+                )
+            texto_respuesta = _mensajes_traza_del_turno(estado)
+        else:
+            texto_respuesta = "Por ahora en Telegram recibimos texto o notas de voz. Escriba su respuesta."
+
+    with _TELEGRAM_LOCK:
+        _UPDATES_TELEGRAM_VISTOS.append(msg.update_id)
+
+    if enviar and texto_respuesta:
+        telegram.enviar_mensaje(msg.chat_id, texto_respuesta, config=config)
+    return {"procesado": True, "update_id": msg.update_id, "respuesta": texto_respuesta}
+
+
+@router.post("/telegram/webhook", include_in_schema=False)
+async def telegram_recibir(request: Request, response: Response) -> dict[str, Any]:
+    """Recibe actualizaciones de Telegram Bot API validando `X-Telegram-Bot-Api-Secret-Token` (ADR 0014)."""
     response.headers.update(_SIN_CACHE)
-    secreto = whatsapp.configuracion_whatsapp().get("app_secret", "").strip()
-    if not secreto:
-        raise HTTPException(status_code=503, detail="Canal WhatsApp no configurado.", headers=_SIN_CACHE)
+    cfg = telegram.configuracion_telegram()
+    if not cfg.webhook_activo:
+        raise HTTPException(status_code=503, detail="Canal Telegram no configurado.", headers=_SIN_CACHE)
+
+    if not telegram.verificar_secreto(
+        request.headers.get("x-telegram-bot-api-secret-token"), cfg.webhook_secret
+    ):
+        raise HTTPException(status_code=403, detail="Token secreto de webhook inválido.", headers=_SIN_CACHE)
+
     cuerpo = await request.body()
-    if not whatsapp.verificar_firma(cuerpo, request.headers.get("x-hub-signature-256"), secreto):
-        raise HTTPException(status_code=403, detail="Firma del webhook inválida.", headers=_SIN_CACHE)
     try:
         payload = json.loads(cuerpo.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -227,26 +297,9 @@ async def whatsapp_recibir(request: Request, response: Response) -> dict[str, An
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Cuerpo JSON inválido.", headers=_SIN_CACHE)
 
-    mensajes = whatsapp.extraer_mensajes(payload)
-    respuestas: list[dict[str, Any]] = []
-    for msg in mensajes:
-        clave = _clave_remitente(msg.remitente, secreto)
-        actual = _SESIONES_WHATSAPP.get(clave)
-        usuario_id = actual[0] if actual else uuid4()
-        claims = Claims(usuario_id=usuario_id, organizacion_id=None, rol=ROL_COMERCIANTE)
-        try:
-            with errores_http(), datos.sesion(claims) as s:
-                if actual is None:
-                    inicio = contrato.iniciar_conversacion(s, canal="whatsapp")
-                    cid = UUID(str(inicio["conversacion_id"]))
-                    _SESIONES_WHATSAPP[clave] = (usuario_id, cid)
-                else:
-                    cid = actual[1]
-                estado = contrato.procesar_mensaje(
-                    s, conversacion_id=cid, texto=msg.texto, clave_idempotencia=msg.message_id,
-                )
-        except RegistroNoDisponible:
-            raise HTTPException(status_code=503, detail=MENSAJE_REGISTRO_NO_DISPONIBLE, headers=_SIN_CACHE) from None
-        ultimo = next((m["texto"] for m in reversed(estado.get("mensajes", [])) if m.get("de") == "traza"), "")
-        respuestas.append({"message_id": msg.message_id, "fase": estado.get("fase"), "respuesta": ultimo})
-    return {"procesados": len(respuestas), "respuestas": respuestas}
+    try:
+        return procesar_actualizacion_telegram(payload, cfg=cfg, enviar=True)
+    except RegistroNoDisponible:
+        raise HTTPException(status_code=503, detail=MENSAJE_REGISTRO_NO_DISPONIBLE, headers=_SIN_CACHE) from None
+    except telegram.ErrorTelegram:
+        raise HTTPException(status_code=502, detail="No se pudo entregar la respuesta en Telegram.", headers=_SIN_CACHE) from None

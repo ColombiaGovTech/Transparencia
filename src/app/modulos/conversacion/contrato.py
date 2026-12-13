@@ -22,7 +22,7 @@ from . import almacen, capacidades, configuracion, motor
 from . import puerta as _puerta
 
 ISSUES = (23,)
-CANALES = ("chat", "whatsapp")
+CANALES = ("chat", "telegram", "whatsapp")
 
 MENSAJE_SIN_VOZ = "Este chat no recibe audio por ahora. Escriba su respuesta, por favor."
 MENSAJE_VOZ_CAIDA = "No pudimos entender su audio por un problema del servicio de voz. Escriba el dato, por favor; lo que ya nos contó sigue aquí."
@@ -103,7 +103,7 @@ def aviso_previo(sesion: Sesion) -> Fila:
 def iniciar_conversacion(sesion: Sesion, *, canal: str = "chat") -> Fila:
     """Abre una conversación nueva: su primer mensaje es el aviso previo, antes de procesar nada."""
     if canal not in CANALES:
-        raise ValorInvalido("El canal es 'chat' o 'whatsapp'.")
+        raise ValorInvalido("El canal es 'chat', 'telegram' o 'whatsapp'.")
     ctx = _contexto()
     estado = motor.nuevo(str(uuid.uuid4()), canal, ctx)
     almacen.guardar(estado)
