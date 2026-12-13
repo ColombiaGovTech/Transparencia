@@ -3,8 +3,6 @@ name: Limpiar production (temporal)
 # Temporal: deja production con la semilla realista y el admin de la Alcaldía.
 # Se borra la rama al terminar.
 on:
-  push:
-    branches: [santiagojs/limpiar-produccion]
   workflow_dispatch:
 
 permissions:
