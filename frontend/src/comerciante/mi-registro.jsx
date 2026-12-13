@@ -134,7 +134,7 @@ export default function MiRegistro() {
       ) : (
         <>
           {pendientes.length > 0 && (
-            <section aria-labelledby="titulo-pendientes" className="mb-10 border-t-2 border-tinta pt-3">
+            <section aria-labelledby="titulo-pendientes" className="mb-10 border-t-2 border-cielo pt-3">
               <h2 id="titulo-pendientes" className="mt-0 text-lg">Entregas por confirmar</h2>
               <p className="m-0 mb-2 text-sm text-secundario">El entregador escaneó su QR. Confirme solo si recibió el apoyo.</p>
               <ul className="m-0 list-none p-0">

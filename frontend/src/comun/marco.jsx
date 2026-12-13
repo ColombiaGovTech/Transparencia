@@ -86,7 +86,10 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
         <Boton ref={botonMenu} variante="franja" aria-controls="menu" aria-expanded={!plegado} onClick={alternar}>
           Menú
         </Boton>
-        <span className="text-base font-semibold tracking-[0.2em]">TRAZA</span>
+        <span className="inline-flex items-center gap-2 text-base font-semibold tracking-[0.2em]">
+          <span aria-hidden="true" className="inline-block size-2 rounded-pildora bg-cielo" />
+          TRAZA
+        </span>
         <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">
           <span className="md:hidden">Datos ficticios</span>
           <span className="max-md:hidden">{ROTULO}</span>
@@ -134,7 +137,7 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
                       <a
                         href={`#/${area.id}/${p.ruta}`}
                         aria-current={esActual ? "page" : undefined}
-                        className={cn("block min-h-11 border-b border-regla px-2 py-2.5 no-underline hover:bg-hundido", esActual && "bg-hundido font-semibold")}
+                        className={cn("block min-h-11 border-b border-regla px-2 py-2.5 no-underline hover:bg-hundido", esActual && "bg-cielo-fondo font-semibold")}
                       >
                         {p.titulo}
                       </a>

@@ -96,13 +96,13 @@ function Atencion({ rol }) {
   return (
     <section aria-labelledby="titulo-atencion" className="mb-8">
       <h2 id="titulo-atencion" className="mt-6">Para revisar</h2>
-      <dl className="m-0 grid border-y border-regla sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="m-0 grid border-t-2 border-b border-t-cielo border-b-regla sm:grid-cols-2 lg:grid-cols-4">
         {filas.map((f, i) => (
           <div key={f.titulo} className={"grid content-between gap-2 border-regla py-3 sm:px-4 " + (i > 0 ? "max-sm:border-t sm:border-l" : "")}>
             <dt className="text-sm text-secundario">{f.titulo}</dt>
             <dd className="m-0">
               <span className="cifras block text-xl font-semibold">{f.valor}</span>
-              <a href={`#/entidad/${f.destino}`} className="inline-flex min-h-11 items-center text-sm">
+              <a href={`#/entidad/${f.destino}`} className="inline-flex min-h-11 items-center text-sm text-cielo-tinta">
                 {f.accion}
               </a>
             </dd>
@@ -115,7 +115,7 @@ function Atencion({ rol }) {
           <ul className="m-0 list-none border-t border-regla p-0">
             {proximas.slice(0, 3).map((j) => (
               <li key={j.id} className="flex flex-wrap items-center gap-3 border-b border-regla py-2 text-sm">
-                <span className="cifras rounded-pildora border border-control px-2.5 py-0.5 text-xs">{formatearFecha(j.fecha)}</span>
+                <span className="cifras rounded-pildora border border-cielo bg-cielo-fondo px-2.5 py-0.5 text-xs">{formatearFecha(j.fecha)}</span>
                 <span className="font-semibold">{j.nombre}</span>
                 <span className="text-secundario">{j.zona_codigo}</span>
               </li>

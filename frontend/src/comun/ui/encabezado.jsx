@@ -5,7 +5,7 @@ export function Encabezado({ antetitulo, titulo, children, acciones }) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-regla pb-4">
       <div className="min-w-0 max-w-[48rem]">
-        {antetitulo && <p className="m-0 mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">{antetitulo}</p>}
+        {antetitulo && <p className="m-0 mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-cielo-tinta">{antetitulo}</p>}
         <h1 id="titulo-pagina" className="m-0 text-xl font-semibold">
           {titulo}
         </h1>

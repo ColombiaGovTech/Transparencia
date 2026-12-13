@@ -34,6 +34,14 @@ def main():
         pares.append(('control', fondo, 3, 'Límite de control'))
         pares.append(('tinta', fondo, 3, 'Foco oscuro'))
     pares.append(('inverso', 'tinta', 3, 'Foco del pie'))
+    # Acento cielo (2026-12-13): texto de acento, selección, etiqueta confirmada y marcas gráficas.
+    for fondo in ('panel', 'fondo', 'cielo-fondo'):
+        pares.append(('cielo-tinta', fondo, 4.5, 'Texto de acento'))
+    for tinta in ('tinta', 'secundario'):
+        pares.append((tinta, 'cielo-fondo', 4.5, 'Texto sobre selección'))
+    pares.append(('tinta', 'cielo', 4.5, 'Texto sobre relleno cielo'))
+    pares.append(('cielo-medio', 'panel', 3, 'Marca gráfica'))
+    pares.append(('cielo-tinta', 'panel', 3, 'Borde de marca gráfica'))
     print('| Uso | Primer plano | Fondo | Razón | Umbral | Resultado |')
     print('|---|---|---|---|---|---|')
     fallos = []
