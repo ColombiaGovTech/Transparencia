@@ -48,8 +48,8 @@ Otros hechos del repositorio que el cambio toca:
 
 - `src/requirements.txt` fija `fastapi==0.168.0` y `uvicorn==0.56.0`, sin archivo de bloqueo.
 - `cd-api.yml` descarga el artefacto, genera `appsettings.json`, copia `src/` con `rsync --delete` a `/opt/transparencia-api-staging/src` o `/opt/transparencia-api-production/src` (excluye `venv`, `.venv` y cachés), crea o actualiza con `python3 -m venv` un entorno virtual por entorno, instala `requirements.txt`, ejecuta `transparencia-deploy` con `sudo` y consulta `/api/health` hasta 15 veces.
-- `transparencia-deploy.sh` escribe la unidad de systemd con `uvicorn app.main:app --host 127.0.0.1` y el puerto local del entorno (3001 en production, 5001 en staging), con `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectHome` y `APPSETTINGS_PATH`.
-- Nginx escucha en el puerto 8000 sin TLS (`NGINX_LISTEN_PORT` vale 8000 por defecto en `cd-api.yml` y en `transparencia-deploy.sh`). Un solo sitio sirve a los dos entornos con el mismo `server_name` (`api.arkoiot.com,hackathon.arkoiot.com` por defecto) y escoge el puerto local según el encabezado `Origin`: `https://staging.transparencia-1ih.pages.dev` va al 5001 y los demás orígenes, y las peticiones sin `Origin`, van al 3001. El sitio fija `Upgrade` y `Connection "upgrade"` en todas las peticiones, con `proxy_read_timeout 60s`.
+- `transparencia-deploy.sh` escribe la unidad de systemd de la API (`uvicorn app.main:app --host 127.0.0.1`) y, cuando existe `src/app/trabajador.py`, la unidad independiente `transparencia-worker-<entorno>` (`python -m app.trabajador`), ambas con `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectHome` y `APPSETTINGS_PATH`.
+- Nginx crea un sitio por entorno (`/etc/nginx/sites-available/transparencia-api-<entorno>.conf`) enrutado por `server_name` (`staging-api.arkoiot.com` en staging y `api.arkoiot.com` en production por defecto, sin depender del encabezado `Origin`), conserva `/api` hacia `127.0.0.1:<puerto>` con `proxy_buffering off`, `Connection ""` y `proxy_read_timeout 90s` para SSE (ADR 0010), aplica `limit_conn` por IP (#43) y responde un marcador JSON en `/` consistente con ADR 0012.
 - `bootstrap-vps.sh` instala `python3`, `python3-venv`, `python3-pip` y Nginx (ya no instala Node.js), crea el usuario de despliegue y abre 80 y 443 solo si ufw está activo.
 - Solo `DATABASE_URL` sale de un secret hacia `appsettings.json`; el resto de la configuración sale de las variables del Environment, que ganan sobre los secrets cuando una clave existe en ambos. `APPSETTINGS_OVERRIDES` admite cualquier clave. El archivo queda con permisos 600 y el paso que lo genera imprime solo los nombres de sus claves.
 - `src/app/config.py` relee `appsettings.json` en cada petición si cambia su fecha de modificación.
@@ -65,7 +65,7 @@ Otros hechos del repositorio que el cambio toca:
 | `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS |
 | `ci-frontend.yml` | Node 24, `npm ci`, `npm run build`, artefacto y `merge_group` |
 | `cd-frontend.yml` | Manual, con grupo de concurrencia por entorno |
-| `transparencia-deploy.sh` | Unidad de la API y sitio de Nginx; la unidad del trabajador queda para #49 |
+| `transparencia-deploy.sh` | Unidad de la API, unidad independiente del trabajador (`transparencia-worker-<entorno>` si existe `app/trabajador.py`), sitio Nginx por `server_name` con `limit_conn` y SSE sin buffering (#49, #43) |
 
 PyPI publica ruedas `manylinux` para aarch64 de psycopg-binary, rapidfuzz y pydantic-core (verificado el 12 de diciembre de 2026): si la VPS es arm64, no necesita compilador para ellas. La arquitectura de la VPS no consta en el repositorio. El resto de las dependencias se verifica en el primer issue de la API.
 

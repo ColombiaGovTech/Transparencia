@@ -14,6 +14,7 @@ frontend/                     # Sitio Vite (demo "Hello World Colombia GovTech")
   package-lock.json
 src/                          # API FastAPI (monolito modular)
   app/main.py                 # /api/health, /api/hello y los routers de los módulos
+  app/trabajador.py           # Proceso trabajador independiente (puntaje en segundo plano)
   app/config.py               # Lee appsettings.json con recarga en caliente
   app/cors.py                 # CORS por Origin
   app/nucleo/                 # Lo común: configuración validada, datos, eventos, seudónimo, migrador
@@ -218,53 +219,34 @@ Requisitos para que la UI vea los datos:
 
 ### Cómo se despliega
 
-La API es Python/FastAPI y corre con un **venv por ambiente**. No hay build de binarios: el CI valida la app y empaqueta el código fuente; el CD crea/actualiza el venv en la VPS con `requirements.txt`.
+La API es Python/FastAPI (CI en **Python 3.14** con PostgreSQL/PostGIS, `pytest`, `ruff`, `mypy`, `pip-audit` y `gitleaks`) y corre con un **venv por ambiente**. Staging se despliega automáticamente cuando `ci-api.yml` termina en verde sobre `main`; production se despliega a mano con aprobación del Environment.
 
-| Entorno      | Directorio                          | Servicio systemd               | Puerto local |
-| ------------ | ----------------------------------- | ------------------------------ | ------------ |
-| `production` | `/opt/transparencia-api-production` | `transparencia-api-production` | `3001`       |
-| `staging`    | `/opt/transparencia-api-staging`    | `transparencia-api-staging`    | `5001`       |
+| Entorno      | Directorio                          | Servicios systemd                                                    | Puerto local | Host Nginx por defecto    |
+| ------------ | ----------------------------------- | -------------------------------------------------------------------- | ------------ | ------------------------- |
+| `production` | `/opt/transparencia-api-production` | `transparencia-api-production` y `transparencia-worker-production`   | `3001`       | `api.arkoiot.com`         |
+| `staging`    | `/opt/transparencia-api-staging`    | `transparencia-api-staging` y `transparencia-worker-staging`         | `5001`       | `staging-api.arkoiot.com` |
 
-**Nginx escucha en `:8000` y enruta según el header `Origin` de la UI.** Las APIs solo escuchan en `127.0.0.1`:
+**Nginx enruta por `server_name` (un sitio por entorno, sin depender de `Origin`).** Las APIs solo escuchan en `127.0.0.1`. Cada sitio conserva el prefijo `/api`, desactiva el buffering para SSE (ADR 0010), aplica `limit_conn` por IP, mantiene `gzip` y devuelve un marcador JSON en `/` porque la interfaz vive en Cloudflare Pages (ADR 0012).
 
-| Host (`server_name`) | `Origin` | Upstream |
-| --- | --- | --- |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://hackathon.arkoiot.com` | `127.0.0.1:3001` (production) |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://transparencia-1ih.pages.dev` | `127.0.0.1:3001` (production) |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | `https://staging.transparencia-1ih.pages.dev` | `127.0.0.1:5001` (staging) |
-| `api.arkoiot.com`, `hackathon.arkoiot.com` | *(sin Origin / otro)* | `127.0.0.1:3001` (production) |
-
-El mapeo vive en `/etc/nginx/sites-available/transparencia-api.conf`:
-
-```nginx
-map $http_origin $transparencia_api_upstream {
-    default                                       http://127.0.0.1:3001;
-    "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
-    "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
-    "https://staging.transparencia-1ih.pages.dev" http://127.0.0.1:5001;
-    "http://localhost:5173"                       http://127.0.0.1:3001;
-}
-```
-
-La API sigue aplicando CORS para el origen de la UI (`CORS_ALLOWED_ORIGINS`). El `Origin` lo envía el navegador; clientes sin `Origin` (curl, server-to-server) van a production por defecto.
+Las unidades `transparencia-api-<env>` y `transparencia-worker-<env>` son independientes: detener una no detiene la otra.
 
 Cada directorio contiene:
 
 ```
 /opt/transparencia-api-<env>/
-  src/                 # código fuente (FastAPI)
+  src/                 # código fuente (FastAPI + app/trabajador.py)
   venv/                # virtualenv con requirements.txt
   appsettings.json     # configuración del ambiente (0600, dueño hackathon)
 ```
 
 Flujo del CD (`cd-api.yml`):
 
-1. Descarga el artefacto `api-source` del CI (o del `run_id` indicado).
-2. Genera `appsettings.json` a partir de `src/appsettings.example.json` y las variables del environment seleccionado.
+1. Descarga el artefacto `api-source` del CI (automático en staging tras `ci-api.yml` en `main`; manual con `run_id` opcional en production).
+2. Genera `appsettings.json` a partir de `src/appsettings.example.json` y las variables/secrets del environment seleccionado.
 3. Sube fuente y configuración a `/opt/transparencia-api-<env>/`.
-4. En la VPS crea/actualiza `venv/` e instala `requirements.txt`; luego arranca `uvicorn app.main:app` con systemd.
-5. Ejecuta `sudo /usr/local/sbin/transparencia-deploy <env> <server_name>`, que crea/actualiza la unidad systemd y el site de Nginx, valida `nginx -t` y reinicia el servicio.
-6. Verifica `http://127.0.0.1:<puerto>/api/health`.
+4. En la VPS valida Python >= 3.11, crea/actualiza `venv/` e instala `requirements.txt`.
+5. Ejecuta `sudo /usr/local/sbin/transparencia-deploy <env> <server_name> <listen_port>`, que crea/actualiza la unidad de la API, la unidad independiente del trabajador y el site de Nginx por host, valida `nginx -t`, reinicia los servicios y recarga Nginx.
+6. Verifica `http://127.0.0.1:<puerto>/api/health` y el estado de `transparencia-worker-<env>`.
 
 ### Configuración en caliente (`appsettings.json`)
 
@@ -317,7 +299,7 @@ Ejemplo resultante con `appName=Transparencia API`, `greeting=Hola desde staging
 }
 ```
 
-Además, `lib/config.ts` relee el archivo en cada petición si cambia su `mtime`, así que también puedes ajustar valores manualmente sin reiniciar:
+Además, `src/app/config.py` relee el archivo en cada petición si cambia su `mtime`, así que también puedes ajustar valores manualmente sin reiniciar:
 
 ```bash
 ssh hackathon@116.203.114.120
@@ -338,7 +320,7 @@ El CD declara `environment: ${{ inputs.environment }}`, por lo que los valores s
 | `VPS_HOST`             | `116.203.114.120`                        | `116.203.114.120`                |
 | `VPS_USER`             | `hackathon`                              | `hackathon`                      |
 | `CORS_ALLOWED_ORIGINS` | `https://staging.transparencia-1ih.pages.dev` | `https://hackathon.arkoiot.com` |
-| `NGINX_SERVER_NAME`    | `api.arkoiot.com,hackathon.arkoiot.com`  | `api.arkoiot.com,hackathon.arkoiot.com` |
+| `NGINX_SERVER_NAME`    | `staging-api.arkoiot.com`                | `api.arkoiot.com`                |
 | `NGINX_LISTEN_PORT`    | `8000`                                   | `8000`                           |
 | `appName`              | `Transparencia API (staging)`            | `Transparencia API`              |
 | `greeting`             | `Hello World Colombia GovTech (staging)` | `Hello World Colombia GovTech`   |
@@ -374,7 +356,7 @@ ssh root@116.203.114.120 \
   'PUBLIC_KEY="$(cat /tmp/govtech-ci.pub)" bash /tmp/govtech-bootstrap/bootstrap-vps.sh'
 ```
 
-Esto crea el usuario `hackathon`, las carpetas `/opt/transparencia-api-*`, instala Node 24 y Nginx, el wrapper `transparencia-deploy` y la regla sudoers:
+Esto crea el usuario `hackathon`, las carpetas `/opt/transparencia-api-*`, instala Python 3 (`python3`, `python3-venv`, `python3-pip`) y Nginx, el wrapper `transparencia-deploy` y la regla sudoers:
 
 ```
 hackathon ALL=(root) NOPASSWD: /usr/local/sbin/transparencia-deploy

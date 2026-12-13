@@ -118,10 +118,10 @@ jobs:
         run: |
           if [ "$TARGET_ENV" = "production" ]; then
             PORT=3001
-            DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
+            DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com}"
           else
             PORT=5001
-            DOMAIN="${NGINX_SERVER_NAME:-api.arkoiot.com,hackathon.arkoiot.com}"
+            DOMAIN="${NGINX_SERVER_NAME:-staging-api.arkoiot.com}"
           fi
           echo "port=$PORT" >> "$GITHUB_OUTPUT"
           echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
@@ -261,9 +261,31 @@ jobs:
             "sudo /usr/local/sbin/transparencia-deploy '${TARGET_ENV}' '${{ steps.target.outputs.domain }}' '${{ steps.target.outputs.listen_port }}'"
 
       - name: Health check
+        id: health
         run: |
           ssh "${VPS_USER}@${VPS_HOST}" \
             "for i in \$(seq 1 15); do curl -fsS http://127.0.0.1:${{ steps.target.outputs.port }}/api/health && exit 0; sleep 2; done; journalctl -u transparencia-api-${TARGET_ENV} -n 50 --no-pager; exit 1"
+
+          WORKER_STATUS=$(ssh "${VPS_USER}@${VPS_HOST}" "TARGET_ENV='${TARGET_ENV}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          ROOT="/opt/transparencia-api-${TARGET_ENV}"
+          UNIT="transparencia-worker-${TARGET_ENV}.service"
+          if [ ! -f "${ROOT}/src/app/trabajador.py" ]; then
+            echo "sin_archivo"
+          elif systemctl list-unit-files "${UNIT}" --no-legend | grep -q "${UNIT}"; then
+            if systemctl is-active --quiet "${UNIT}"; then
+              echo "activo"
+            else
+              journalctl -u "${UNIT}" -n 40 --no-pager >&2
+              exit 1
+            fi
+          else
+            echo "unidad_pendiente_actualizar_deploy"
+          fi
+          REMOTE
+          )
+          echo "worker_status=${WORKER_STATUS}" >> "$GITHUB_OUTPUT"
+          echo "Estado trabajador (${TARGET_ENV}): ${WORKER_STATUS}"
 
       - name: Deployment summary
         run: |
@@ -275,7 +297,8 @@ jobs:
             echo "- Código fuente: \`/opt/transparencia-api-${TARGET_ENV}/src\`"
             echo "- Runtime: \`/opt/transparencia-api-${TARGET_ENV}/venv\`"
             echo "- Config: \`/opt/transparencia-api-${TARGET_ENV}/appsettings.json\`"
-            echo "- Servicio: \`transparencia-api-${TARGET_ENV}\`"
+            echo "- Servicio API: \`transparencia-api-${TARGET_ENV}\`"
+            echo "- Servicio trabajador: \`transparencia-worker-${TARGET_ENV}\` (\`${{ steps.health.outputs.worker_status }}\`)"
             echo "- Puerto local: \`${{ steps.target.outputs.port }}\`"
             echo "- Nginx listen: \`${{ steps.target.outputs.listen_port }}\`"
             echo "- Dominio nginx: \`${{ steps.target.outputs.domain }}\`"
