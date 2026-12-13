@@ -27,12 +27,12 @@ Las rutas de escritura no están fijadas en ningún issue. Las de la tabla son l
 | # | Qué pasa | Quién y en qué pantalla | Ruta de la API | Lectura que lo verifica | Lo hace real |
 |---|---|---|---|---|---|
 | 0 | Corte público antes de empezar | Ciudadano, observatorio público | `GET /api/observatorio/cifras` (sin sesión) | la misma | [14] #20 |
-| 1 | Juan se registra por chat y envía un audio con los daños de su local; confirma el resumen | Juan, chat web (pantalla nueva del área comerciante) | `POST /api/registro/registros` | `GET /api/identidad/beneficiarios/{id}` como Juan; `GET /api/registro/negocios` como entidad, con la zona que asigna el contrato; `GET /api/registro/web` responde el formulario | beneficiario [03] #12, chat [06] #23; el negocio y su zona son reales desde el #39 |
+| 1 | Juan se registra por chat y envía un audio con los daños de su local; confirma el resumen | Juan, chat web (pantalla nueva del área comerciante) | `POST /api/registro/registros` | `GET /api/identidad/beneficiarios/{id}` y `GET /api/registro/negocios` como Juan, con la zona que asigna el contrato; ninguna entidad los ve todavía (404 y lista sin Juan); `GET /api/registro/web` responde el formulario | beneficiario [03] #12, chat [06] #23; el negocio y su zona son reales desde el #39 |
 | 2 | Recibe su perfil y su QR | Juan, área comerciante, mi registro | `POST /api/identidad/beneficiarios/{id}/qr` | el QR resuelve a Juan y no contiene documento, teléfono, nombre ni id | [07] #24 |
 | 3a | La fundación sube su archivo sin adaptarlo | Analista Fundación, área entidad (pantalla de importación nueva) | `POST /api/ingesta/importaciones` (multipart) | `GET /api/ingesta/registros-ayuda` sin columnas sensibles | [09] #15 |
-| 3b | El motor propone que Juan aparece con un kit de alimentos | Analista Fundación, revisión de coincidencias | `GET /api/conciliacion/importaciones/{id}/coincidencias` | banda muy alta o media | [10] #16 |
+| 3b | La Fundación recibe la señal de que existe un registro que podría ser el de Juan, y lo toma. Después el motor propone que Juan aparece con un kit de alimentos | Analista Fundación, revisión de coincidencias | `GET /api/conciliacion/senales-registro-ciudadano`, `POST /api/identidad/tomas`, `GET /api/conciliacion/importaciones/{id}/coincidencias` | la señal no lleva datos personales y la Alcaldía no la recibe; tras la toma la Fundación ve el perfil de Juan y la Alcaldía sigue sin verlo; banda muy alta o media | [10] #16, [03] #12 |
 | 3c | Una persona confirma la coincidencia | Analista Fundación | `POST /api/conciliacion/coincidencias/{id}/resolucion` | auditoría | [10] #16 |
-| 3d | Sube su puntaje de alimentos y no el de kits de recuperación | Analista Alcaldía | `GET /api/puntaje/beneficiarios/{id}?tipo_apoyo=&programa_id=` | alimentos mayor que 0; recuperación igual a 0 | [11] #17 |
+| 3d | La Alcaldía toma el registro de Juan con su propio motivo (el guion le da el identificador: hoy no hay otra vía para descubrir un registro que no coincide con nada suyo). Sube su puntaje de alimentos y no el de kits de recuperación | Analista Alcaldía | `POST /api/identidad/tomas`; `GET /api/puntaje/beneficiarios/{id}?tipo_apoyo=&programa_id=` | la Alcaldía ve el perfil de Juan; alimentos mayor que 0; recuperación igual a 0 | [03] #12, [11] #17 |
 | 4a | La alcaldía crea una jornada de kits de recuperación en `CALI-001` | Analista Alcaldía, área entidad | `POST /api/entregas/jornadas` | `GET /api/entregas/jornadas/{id}` | [12] #18 |
 | 4b | La lista sale ordenada por puntaje y Juan queda arriba | Analista Alcaldía | `GET /api/entregas/jornadas/{id}/candidatos` | nadie queda excluido; ninguno tiene menor puntaje que Juan | [12] #18, [11] #17 |
 | 4c | La alcaldía incluye a Juan | Analista Alcaldía | `POST /api/entregas/jornadas/{id}/entregas` | `GET /api/entregas/entregas/{id}` en estado programada | [12] #18 |
@@ -61,7 +61,7 @@ En modo simulado las reglas del paso (un QR ajeno se rechaza, una entrega no se 
 cd src && TRAZA_GUION_ESTRICTO=1 ~/.venvs/traza/bin/python -m pytest tests/test_guion_demo.py
 ```
 
-Cuando un carril reemplaza su simulación y la prueba falla, la falla señala un desajuste entre su implementación y lo que el guion necesita: se corrige la implementación o se acuerda el cambio de contrato en el issue 03, no se ajusta la prueba para que pase.
+Cuando un carril reemplaza su simulación y la prueba falla, la falla señala un desajuste entre su implementación y lo que el guion necesita: se corrige la implementación o se acuerda el cambio de contrato en el issue #12, no se ajusta la prueba para que pase.
 
 ## Pasos de lectura contra staging
 
@@ -75,11 +75,11 @@ Comprueba la salud de la API, que sin sesión no se vea nada, el perfil de Juan 
 
 ## Lo que el guion necesita de los contratos
 
-La prueba se armó con los contratos de `main` al 12 de diciembre de 2026. Estos puntos no alcanzan para el guion. Se reportaron a la coordinación para que el carril interesado los pida en el issue 03; la simulación los cubre mientras tanto.
+La prueba se armó con los contratos de `main` al 12 de diciembre de 2026. Estos puntos no alcanzan para el guion. Se reportaron a la coordinación para que el carril interesado los pida en el issue #12; la simulación los cubre mientras tanto.
 
 | Paso | Necesidad | Dónde |
 |---|---|---|
-| 1 | El comerciante que se registra solo no puede escribir `beneficiario` ni `negocio`: la política lo permite solo a la entidad, y `crear_beneficiario` usa la organización de la sesión. La organización del registro propio quedó decidida en #12 ("Registro ciudadano") y su implementación está en #43 | `politicas.py`, `identidad.crear_beneficiario` |
+| 1 | El comerciante que se registra solo no puede escribir `beneficiario` ni `negocio`: la política lo permite solo a la entidad, y `crear_beneficiario` usa la organización de la sesión. La organización del registro propio quedó decidida en #12 ("Registro ciudadano") y su implementación está en #43. Cerrado en la base de simulaciones: ninguna entidad lo ve por defecto, solo por señal y toma (ver [contratos.md](./contratos.md)) | `politicas.py`, `identidad.crear_beneficiario` |
 | 2 | Juan no puede leer su propio negocio: la política de `negocio` no incluye al comerciante dueño | `politicas.py` |
 | 3d | `puntaje_de` devuelve una fila sin columnas definidas; la prueba lee `probabilidad` | `puntaje.contrato` |
 | 3b, 3d | El puntaje de la alcaldía usa evidencia de la fundación; con permisos por organización hace falta una vía de la base para ese cruce que no exponga la fila ajena | [10] #16, [11] #17 |

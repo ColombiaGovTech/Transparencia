@@ -146,7 +146,7 @@ La credencial del administrador de la base solo se usa en `make migrar` y `make 
 
 #### Sesión simulada
 
-Mientras el módulo identidad no entrega la autenticación real (issue 3), las rutas leen los claims de tres cabeceras. Solo existe con datos ficticios: el arranque la rechaza con `datos.backend` en `postgres` en producción, y se apaga con `seguridad.sesion_simulada` en `false`.
+Mientras el módulo identidad no entrega la autenticación real (#12), las rutas leen los claims de tres cabeceras. Solo existe con datos ficticios: el arranque la rechaza con `datos.backend` en `postgres` en producción, y se apaga con `seguridad.sesion_simulada` en `false`.
 
 | Cabecera | Valor |
 | --- | --- |
