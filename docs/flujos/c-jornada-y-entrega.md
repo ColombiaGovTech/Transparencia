@@ -46,7 +46,7 @@ Ver [estados-de-la-entrega.md](./estados-de-la-entrega.md).
 
 ## Módulos que toca
 
-Jornadas y entregas, Identidad y acceso (QR), Puntaje (orden de la lista y recálculo), Auditoría. La interfaz del entregador es una web móvil servida desde la plataforma privada, en el mismo dominio que la API (ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)).
+Jornadas y entregas, Identidad y acceso (QR), Puntaje (orden de la lista y recálculo), Auditoría. El área del entregador es una web móvil de la interfaz única en Cloudflare Pages, que llama a la API con credenciales (ADR [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md)).
 
 ## Decisión del equipo (ADR 0002 y 0010)
 

@@ -28,11 +28,11 @@ Los criterios de aceptación de cada función no viven aquí: van en su GitHub I
 
 ## Decisiones de arquitectura
 
-Los once ADR están aceptados desde el 12 de diciembre de 2026. El estado y la fecha de cada uno están en el [índice](./adr/README.md). Si el criterio cambia, se crea un ADR nuevo que reemplaza al anterior.
+Los doce ADR están aceptados desde el 12 de diciembre de 2026. El estado y la fecha de cada uno están en el [índice](./adr/README.md). Si el criterio cambia, se crea un ADR nuevo que reemplaza al anterior.
 
 | ADR | Qué decide |
 |---|---|
-| [0001](./adr/0001-topologia-y-lenguaje-de-la-api.md) | Observatorio estático en Cloudflare Pages, plataforma privada en la VPS bajo un solo dominio, monolito modular de ocho módulos y API en Python |
+| [0001](./adr/0001-topologia-y-lenguaje-de-la-api.md) | Observatorio estático en Cloudflare Pages, monolito modular de ocho módulos y API en Python; su decisión de servir la interfaz privada desde la VPS la reemplaza el 0012 |
 | [0002](./adr/0002-postgresql-con-permisos-en-la-base.md) | PostgreSQL con PostGIS, permisos por fila, migraciones solo hacia adelante, nada se borra, seudónimo del documento y cifrado por campo |
 | [0003](./adr/0003-configuracion-y-secretos.md) | Configuración en appsettings.json generado por el CD y toda llave como secret |
 | [0004](./adr/0004-canal-conversacional.md) | Chat web propio en el MVP y adaptador de WhatsApp por webhook |
@@ -43,6 +43,7 @@ Los once ADR están aceptados desde el 12 de diciembre de 2026. El estado y la f
 | [0009](./adr/0009-mapas-y-graficas.md) | Mapas con Leaflet y zonas hexagonales, gráficas con Chartist |
 | [0010](./adr/0010-actualizacion-en-vivo.md) | Observatorio por cortes con caché y mapa operativo con eventos del servidor |
 | [0011](./adr/0011-modelo-de-lenguaje-para-la-extraccion.md) | Claude de Anthropic por API para la extracción de campos, con inferencia en Estados Unidos y un aviso previo que nombra proveedor y país |
+| [0012](./adr/0012-interfaz-unica-en-cloudflare-pages.md) | Interfaz única en Cloudflare Pages: observatorio y áreas con sesión en `frontend/`, que llama a la API con CORS y credenciales solo desde los orígenes permitidos |
 
 ## Origen
 

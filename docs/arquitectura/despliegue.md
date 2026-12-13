@@ -1,13 +1,12 @@
 # Despliegue
 
-Estado real del despliegue en `main` (commit 0273438, PR #8), estado objetivo de TRAZA y cambios que este exige a los pipelines del repositorio. Las decisiones están en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md), [0003](../adr/0003-configuracion-y-secretos.md) y [0010](../adr/0010-actualizacion-en-vivo.md), aceptados el 12 de diciembre de 2026; el [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md) agrega la llave del modelo de lenguaje.
+Estado real del despliegue en `main` (commit 0273438, PR #8), estado objetivo de TRAZA y cambios que este exige a los pipelines del repositorio. Las decisiones están en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md), [0003](../adr/0003-configuracion-y-secretos.md), [0010](../adr/0010-actualizacion-en-vivo.md) y [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md), aceptados el 12 de diciembre de 2026; el [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md) agrega la llave del modelo de lenguaje.
 
 ## Estado objetivo
 
 | Pieza | Dónde | Cómo se despliega |
 |---|---|---|
-| Observatorio público | Cloudflare Pages, rama `main` para production y rama `staging` para staging | `ci-frontend.yml` y `cd-frontend.yml`; el GeoJSON de las zonas y `public/_headers` viajan en el build |
-| Interfaz privada | VPS: archivos estáticos que sirve Nginx, un directorio por entorno | El build de Vite viaja en el mismo artefacto del CI de la API y lo copia `cd-api.yml`, de modo que interfaz y API cambian de versión juntas |
+| Interfaz: observatorio público y áreas con sesión | Cloudflare Pages, rama `main` para production y rama `staging` para staging | `ci-frontend.yml` y `cd-frontend.yml`; el GeoJSON de las zonas y `public/_headers` viajan en el build. Interfaz y API se publican por separado: la API acepta como origen la interfaz de su entorno |
 | API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` y `cd-api.yml`, que ya despliegan la API FastAPI de demostración y se amplían |
 | Proceso trabajador | VPS: segunda unidad de systemd por entorno, con el mismo código | Lo instala `transparencia-deploy` junto con la unidad de la API |
 | PostgreSQL con PostGIS | VPS: un clúster con una base por entorno, sin puerto público | Aprovisionamiento una sola vez; migraciones en el CD |
@@ -17,9 +16,9 @@ Estado real del despliegue en `main` (commit 0273438, PR #8), estado objetivo de
 
 Staging y production comparten la VPS y se separan por base de datos, directorio, unidades de systemd, secrets del GitHub Environment, nombre de host y puerto local.
 
-El camino de una petición privada: el navegador llega a Cloudflare, que lo atiende en modo Full (strict) y lo reenvía por HTTPS al puerto 443 de la VPS. Nginx entrega los archivos estáticos de la interfaz privada y reenvía `/api` y las rutas del formulario de registro sin JavaScript a la API. Un sitio por defecto cierra la conexión ante cualquier otro nombre de host, de modo que una petición directa a la IP no llega a ninguna aplicación.
+El camino de una petición privada: el navegador llega a Cloudflare, que lo atiende en modo Full (strict) y lo reenvía por HTTPS al puerto 443 de la VPS. Nginx reenvía `/api` y las rutas del formulario de registro sin JavaScript a la API. Un sitio por defecto cierra la conexión ante cualquier otro nombre de host, de modo que una petición directa a la IP no llega a ninguna aplicación.
 
-El observatorio de Pages consulta las rutas públicas de agregados de la API. La API responde CORS solo a los orígenes de Pages que figuran en `cors.allowedOrigins`, sin credenciales; hoy `src/app/cors.py` agrega `Access-Control-Allow-Credentials: true` a todo origen permitido que no sea `*`, y las rutas públicas de TRAZA no lo envían. Las rutas privadas no responden CORS porque interfaz y API comparten origen. El observatorio toma la dirección de la API de la variable de build `VITE_API_BASE_URL`, que en cada entorno apunta a la API de ese entorno.
+La interfaz de Pages consulta la API desde otro origen. La API responde CORS solo a los orígenes de Pages que figuran en `cors.allowedOrigins` (`CORS_ALLOWED_ORIGINS` de cada Environment), con el origen exacto: con `*` no hay credenciales. Las rutas públicas de agregados se piden sin credenciales; las privadas se piden con `credentials: "include"` y la API les responde `Access-Control-Allow-Credentials: true`, que hoy `src/app/cors.py` agrega a todo origen permitido que no sea `*` ([ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md)). La interfaz toma la dirección de la API de la variable de build `VITE_API_BASE_URL`, que en cada entorno apunta a la API de ese entorno.
 
 ## Ramas, entornos y aprobaciones
 
@@ -60,14 +59,13 @@ Otros hechos del repositorio que el cambio toca:
 | Archivo | Hoy | Cambio |
 |---|---|---|
 | `ci-api.yml` | Python 3.13, `pip install -r src/requirements.txt`, importación de `app.main` y empaquetado de `src/` | Versión de Python fijada en un archivo del repositorio, la misma de la VPS y 3.11 o superior; instalación desde un archivo de bloqueo; lint, tipos y pruebas; PostgreSQL con PostGIS como servicio del job; migraciones desde una base vacía; pruebas de políticas con el rol de la aplicación; prueba de reidentificación; prueba de fronteras entre módulos; gitleaks; empaquetado de fuente, migraciones y archivo de bloqueo; evento `merge_group`. El filtro `paths` cubre la carpeta de la API, las migraciones y el workflow. Se conserva `GIT_DEFAULT_HASH: sha256` |
-| `ci-api.yml`, interfaz privada | No existe | Un job de Node compila la interfaz privada con Vite y la incluye en el artefacto. Node queda solo en el CI |
 | `ci-frontend.yml` | Node 24, `npm ci`, `npm run build` y artefacto | Evento `merge_group`; el build incluye el GeoJSON de las zonas y `public/_headers`; la prueba de las zonas corre en el CI |
-| `cd-api.yml` | Descarga el artefacto, genera `appsettings.json`, copia por `rsync`, crea el entorno virtual, instala `requirements.txt` y ejecuta `transparencia-deploy`; solo manual | Staging automático tras el CI y production manual con aprobación; comprueba el archivo de bloqueo y las migraciones; instala las dependencias desde el archivo de bloqueo; copia la interfaz estática; hace el respaldo previo y aplica las migraciones. `rsync --delete` conserva el entorno virtual, las cachés y `appsettings.json` |
+| `cd-api.yml` | Descarga el artefacto, genera `appsettings.json`, copia por `rsync`, crea el entorno virtual, instala `requirements.txt` y ejecuta `transparencia-deploy`; solo manual | Staging automático tras el CI y production manual con aprobación; comprueba el archivo de bloqueo y las migraciones; instala las dependencias desde el archivo de bloqueo; hace el respaldo previo y aplica las migraciones. `rsync --delete` conserva el entorno virtual, las cachés y `appsettings.json` |
 | `cd-api.yml`, verificación final | `curl` a `/api/health` en el puerto local, hasta 15 intentos | Se conserva `/api/health` y se agrega la comprobación de que la unidad del trabajador está activa y de que la regla de caché del corte público responde con `HIT` en staging |
 | `cd-frontend.yml` | Manual, sin grupo de concurrencia | Staging automático tras el CI, production manual con aprobación y un grupo de concurrencia por entorno |
-| `transparencia-deploy.sh` | Unidad de `uvicorn` para la API; un sitio de Nginx en `LISTEN_PORT` 8000 que enruta por `Origin` | Segunda unidad del trabajador; se conservan `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem`, `ProtectHome` y `APPSETTINGS_PATH`; sitio de Nginx en 443, con archivos estáticos y proxy a `/api`, que enruta por nombre de host y no por `Origin` |
-| `bootstrap-vps.sh` | Instala `python3`, `python3-venv`, `python3-pip` y Nginx | Exige Python 3.11 o superior; instala PostgreSQL con PostGIS y los directorios de cada entorno (entorno virtual, interfaz y respaldos); restringe el firewall a los rangos de Cloudflare |
-| `src/app/cors.py` | Agrega `Access-Control-Allow-Credentials: true` a todo origen permitido que no sea `*` | Las rutas públicas responden sin credenciales; las privadas no responden CORS |
+| `transparencia-deploy.sh` | Unidad de `uvicorn` para la API; un sitio de Nginx en `LISTEN_PORT` 8000 que enruta por `Origin` | Segunda unidad del trabajador; se conservan `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem`, `ProtectHome` y `APPSETTINGS_PATH`; sitio de Nginx en 443, con proxy a `/api`, que enruta por nombre de host y no por `Origin` |
+| `bootstrap-vps.sh` | Instala `python3`, `python3-venv`, `python3-pip` y Nginx | Exige Python 3.11 o superior; instala PostgreSQL con PostGIS y los directorios de cada entorno (entorno virtual y respaldos); restringe el firewall a los rangos de Cloudflare |
+| `src/app/cors.py` | Agrega `Access-Control-Allow-Credentials: true` a todo origen permitido que no sea `*` | Las rutas públicas responden sin credenciales; las privadas responden CORS con credenciales solo a los orígenes permitidos |
 | Lectura de configuración | La API relee el archivo si cambia su fecha de modificación | La API lo lee y valida al arrancar; un cambio de configuración se aplica con el reinicio que hace cada despliegue |
 
 PyPI publica ruedas `manylinux` para aarch64 de psycopg-binary, rapidfuzz y pydantic-core (verificado el 12 de diciembre de 2026): si la VPS es arm64, no necesita compilador para ellas. La arquitectura de la VPS no consta en el repositorio. El resto de las dependencias se verifica en el primer issue de la API.
@@ -191,7 +189,7 @@ Production: quien despliega ejecuta `cd-api.yml` o `cd-frontend.yml` con el ento
 Desde ahí, para la API, el orden es el mismo en los dos entornos:
 
 1. El CD descarga el artefacto y genera `appsettings.json` con las variables y los secrets del entorno.
-2. Sube fuente, interfaz y configuración al directorio del entorno, `/opt/transparencia-api-staging/` o `/opt/transparencia-api-production/`.
+2. Sube fuente y configuración al directorio del entorno, `/opt/transparencia-api-staging/` o `/opt/transparencia-api-production/`.
 3. Hace el respaldo previo y verifica que se pueda listar.
 4. Aplica con el rol administrador las migraciones que aún no se han aplicado.
 5. Crea o actualiza el entorno virtual e instala las dependencias.
