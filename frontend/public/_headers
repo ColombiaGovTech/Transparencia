@@ -1,0 +1,9 @@
+# Cloudflare Pages (https://developers.cloudflare.com/pages/configuration/headers/).
+# Los archivos de /assets/ llevan el hash del contenido en el nombre: caché inmutable (#20, CA-13).
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# El fondo de OpenStreetMap exige poder identificar el sitio que pide las teselas: nada de
+# Referrer-Policy: no-referrer (#20, CA-20).
+/*
+  Referrer-Policy: strict-origin-when-cross-origin

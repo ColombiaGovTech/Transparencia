@@ -74,3 +74,10 @@
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   }
 }
+
+/* Gráficas de Chartist con el tema de TRAZA: barras en tinta, rótulos legibles (ADR 0009). */
+.grafica-traza .ct-bar { stroke: var(--tr-tinta); stroke-width: 2.5rem; }
+.grafica-traza .ct-label { color: var(--tr-tinta); fill: var(--tr-tinta); font-size: var(--tr-tipo-xs); }
+.grafica-traza .ct-grid { stroke: var(--tr-regla); stroke-width: 1px; }
+.grafica-traza .ct-label.ct-horizontal { justify-content: center; display: flex; }
+.grafica-traza .ct-label.ct-vertical { justify-content: flex-end; display: flex; padding-right: 0.25rem; }

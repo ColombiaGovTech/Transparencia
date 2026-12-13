@@ -1,0 +1,180 @@
+// Observatorio público (issue #20): dónde está la necesidad y dónde llegó la ayuda, sin exponer a
+// nadie. Pide el corte a la API con GET sin credenciales (CA-1, CA-4) y la geometría por separado,
+// desde el propio sitio (CA-15). Programadas, reportadas y confirmadas van siempre por separado
+// (CA-2). Debajo del mapa, la tabla con las mismas cifras (CA-16). Si la API no responde se
+// conserva el último corte con su fecha (CL-2); si el mapa falla, la tabla sigue (CL-3).
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { formatearFechaHora } from "../comun/formato.js";
+import { usarConsulta } from "../comun/usar-consulta.js";
+import { Campo, Seleccion } from "../comun/ui/campo.jsx";
+import { cn } from "../comun/ui/cn.js";
+import { Aviso, Cargando, ErrorDeCarga, Procedencia } from "../comun/ui/estado.jsx";
+import { nombreDeCiudad } from "./ciudades.js";
+import {
+  ciudadesDe, EXPLICACION_PROTEGIDO, METRICAS, SIN_ACTUALIZAR, textoDeCifra, tipoDeCifra, titularDe, totalDe, zonasDe,
+} from "./cifras-datos.js";
+import versionGeometria from "../zonas/version.json";
+
+const Mapa = lazy(() => import("./mapa.jsx"));
+const Grafica = lazy(() => import("./grafica.jsx"));
+const GEOMETRIAS = import.meta.glob("../zonas/*.geojson", { query: "?url", import: "default", eager: true });
+const RUTA = "/api/observatorio/cifras";
+
+function usarGeometria(ciudad, versionDelCorte) {
+  const [estado, setEstado] = useState({ geojson: null, error: null });
+  useEffect(() => {
+    if (!ciudad) return undefined;
+    if (versionDelCorte && versionDelCorte !== versionGeometria.version) {
+      // El corte corresponde a otra versión de la malla: no se unen cifras con zonas que no son (CL-7).
+      setEstado({ geojson: null, error: "La geometría de este corte no coincide con la del sitio. Las cifras siguen en la tabla." });
+      return undefined;
+    }
+    const url = GEOMETRIAS[`../zonas/${nombreDeCiudad(ciudad)}.geojson`];
+    if (!url) {
+      setEstado({ geojson: null, error: "No hay mapa para esta ciudad todavía. Las cifras siguen en la tabla." });
+      return undefined;
+    }
+    let vigente = true;
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((g) => vigente && setEstado({ geojson: g, error: null }))
+      .catch(() => vigente && setEstado({ geojson: null, error: "El mapa no cargó. Las cifras siguen en la tabla." }));
+    return () => {
+      vigente = false;
+    };
+  }, [ciudad, versionDelCorte]);
+  return estado;
+}
+
+function Cifra({ valor }) {
+  const tipo = tipoDeCifra(valor);
+  return (
+    <span className={cn(tipo !== "numero" && "text-secundario")} title={tipo === "protegido" ? EXPLICACION_PROTEGIDO : undefined}>
+      {textoDeCifra(valor)}
+    </span>
+  );
+}
+
+function Tira({ total, ciudad }) {
+  if (!total) return null;
+  return (
+    <dl className="m-0 grid border-y border-regla sm:grid-cols-3 lg:grid-cols-6" aria-label={`Totales de ${ciudad}`}>
+      {METRICAS.map((m) => (
+        <div key={m.clave} className="border-b border-regla px-3 py-3 sm:border-r last:border-r-0">
+          <dt className="text-xs text-secundario">{m.titulo}</dt>
+          <dd className="cifras m-0 mt-1 text-lg font-semibold"><Cifra valor={total[m.clave]} /></dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function TablaDeZonas({ zonas, ciudad, seleccion, alSeleccionar }) {
+  return (
+    <div className="overflow-x-auto" role="region" aria-label={`Tabla de cifras por zona en ${ciudad}`} tabIndex={0}>
+      <table className="w-full border-collapse text-sm">
+        <caption className="sr-only">Cifras por zona en {ciudad}, del mismo corte que el mapa</caption>
+        <thead className="sticky top-0 bg-panel">
+          <tr className="border-b border-tinta text-xs uppercase tracking-wider">
+            <th scope="col" className="px-2 py-3 text-left font-semibold">Zona</th>
+            {METRICAS.map((m) => (
+              <th key={m.clave} scope="col" className="px-2 py-3 text-right font-semibold">{m.titulo}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {zonas.map((z) => (
+            <tr key={z.zona_codigo} aria-current={seleccion === z.zona_codigo || undefined} className={cn("border-b border-regla", seleccion === z.zona_codigo && "bg-hundido font-semibold")}>
+              <th scope="row" className="whitespace-nowrap px-2 py-1 text-left font-normal">
+                <button type="button" className="min-h-11 cursor-pointer underline underline-offset-4" onClick={() => alSeleccionar(z.zona_codigo)}>
+                  {z.zona_codigo}
+                </button>
+              </th>
+              {METRICAS.map((m) => (
+                <td key={m.clave} className="cifras px-2 py-1 text-right"><Cifra valor={z[m.clave]} /></td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function Cifras() {
+  const { estado, datos, error, consultadoEn, recargar } = usarConsulta(RUTA, { publico: true });
+  const [corte, setCorte] = useState(null); // el último corte válido que la página ya tiene (CL-2)
+  useEffect(() => {
+    if (datos) setCorte(datos);
+  }, [datos]);
+
+  const ciudades = useMemo(() => ciudadesDe(corte), [corte]);
+  const [ciudad, setCiudad] = useState("");
+  const [metricaClave, setMetricaClave] = useState("entregas_confirmadas");
+  const [seleccion, setSeleccion] = useState(null);
+  const ciudadActiva = ciudad || ciudades[0] || "";
+  const metrica = METRICAS.find((m) => m.clave === metricaClave) ?? METRICAS[0];
+  const zonas = useMemo(() => zonasDe(corte, ciudadActiva), [corte, ciudadActiva]);
+  const total = totalDe(corte, ciudadActiva);
+  const geometria = usarGeometria(ciudadActiva, corte?.geometria);
+
+  return (
+    <section aria-labelledby="titulo-pagina">
+      <p className="m-0 mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">Observatorio público</p>
+      <h1 id="titulo-pagina">{corte ? titularDe(corte, ciudadActiva) : "Cifras por zona"}</h1>
+      {estado === "cargando" && !corte && <Cargando mensaje="Cargando el corte de cifras…" />}
+      {estado === "error" && !corte && <ErrorDeCarga error={error} alReintentar={recargar} />}
+      {estado === "error" && corte && <Aviso titulo={SIN_ACTUALIZAR} tono="alarma" rol="alert" />}
+
+      {corte && (
+        <>
+          <p className="text-sm text-secundario">
+            Corte del {formatearFechaHora(corte.generado_en)} (hora de Bogotá). Cada cifra cuenta al menos {corte.k} personas distintas; las de 1 a 4 se publican como "menos de {corte.k}".
+          </p>
+          <div className="my-4 grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
+            <Campo etiqueta="Ciudad">
+              {(p) => (
+                <Seleccion {...p} value={ciudadActiva} onChange={(e) => { setCiudad(e.target.value); setSeleccion(null); }}>
+                  {ciudades.map((c) => <option key={c} value={c}>{c}</option>)}
+                </Seleccion>
+              )}
+            </Campo>
+            <Campo etiqueta="Cifra del mapa">
+              {(p) => (
+                <Seleccion {...p} value={metrica.clave} onChange={(e) => setMetricaClave(e.target.value)}>
+                  {METRICAS.map((m) => <option key={m.clave} value={m.clave}>{m.titulo}</option>)}
+                </Seleccion>
+              )}
+            </Campo>
+          </div>
+
+          <Tira total={total} ciudad={ciudadActiva} />
+
+          <div className="mt-6">
+            {geometria.error ? (
+              <Aviso titulo={geometria.error} />
+            ) : geometria.geojson ? (
+              <Suspense fallback={<Cargando mensaje="Cargando el mapa…" />}>
+                <Mapa geojson={geometria.geojson} zonas={zonas} metrica={metrica} ciudad={ciudadActiva} seleccion={seleccion} alSeleccionar={setSeleccion} />
+              </Suspense>
+            ) : (
+              <Cargando mensaje="Cargando el mapa…" />
+            )}
+          </div>
+
+          <h2>Cifras por zona en {ciudadActiva}</h2>
+          <TablaDeZonas zonas={zonas} ciudad={ciudadActiva} seleccion={seleccion} alSeleccionar={setSeleccion} />
+
+          <h2>Entregas por estado</h2>
+          <Suspense fallback={<Cargando mensaje="Cargando la gráfica…" />}>
+            <Grafica total={total} ciudad={ciudadActiva} />
+          </Suspense>
+
+          <Procedencia>
+            Fuente: TRAZA, GET {RUTA} · datos ficticios · corte {formatearFechaHora(corte.generado_en)} Bogotá · {ciudadActiva} · geometría {corte.geometria ?? "sin dato"} · consultado {formatearFechaHora(consultadoEn)}. Mapa: © colaboradores de OpenStreetMap.
+          </Procedencia>
+        </>
+      )}
+    </section>
+  );
+}
