@@ -10,7 +10,7 @@ Esta carpeta está dividida en capas que no se mezclan. Cada una tiene una sola 
 | Flujos | [flujos/](./flujos/) | Qué hace cada actor, paso a paso, y qué reglas aplican | PR al documento |
 | Arquitectura | [arquitectura/](./arquitectura/) | Cómo se construye: topología, módulos, datos, seguridad, despliegue | PR al documento |
 | Decisiones | [adr/](./adr/) | Por qué se eligió una opción técnica frente a otras | ADR nuevo; uno aceptado no se reescribe |
-| Desarrollo | [desarrollo/](./desarrollo/) | Contratos entre módulos y el [guion de demo](./desarrollo/guion-demo.md) que los integra de punta a punta | PR al documento |
+| Desarrollo | [desarrollo/](./desarrollo/) | Contratos entre módulos, el [guion de demo](./desarrollo/guion-demo.md) que los integra de punta a punta y el [tablero](./desarrollo/tablero-funcional.md) de lo que sigue simulado | PR al documento |
 
 Cada documento distingue lo que viene de la propuesta de lo que añadió el equipo: lo segundo se rotula como "Decisión del equipo" con el ADR que lo decide.
 
