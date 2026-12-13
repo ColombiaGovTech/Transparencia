@@ -141,3 +141,40 @@ def registros_ciudadanos_que_coinciden(sesion: Sesion, personas: Iterable[Person
             if persona in buscadas:
                 encontrados.setdefault(persona, b["id"])
     return encontrados
+
+
+def _local(texto: str | None) -> str:
+    """Nombre del local comparable: sin tildes, minúsculas y espacios simples."""
+    return " ".join(_tipo(texto or "").split())
+
+
+def registros_ciudadanos_por_telefono(
+    sesion: Sesion, telefonos: Mapping[tuple[bytes | str, int], Iterable[str]]
+) -> list[tuple[tuple[str, int], str, str]]:
+    """Registros ciudadanos vigentes que tienen alguno de los teléfonos dados (#128, CA-3).
+
+    `telefonos` va de (índice ciego, versión) a los nombres de local que la entidad tiene
+    junto a ESE teléfono (en la misma fila o el mismo beneficiario). Devuelve
+    `[((índice, versión), registro_id, señal)]`, uno por cada registro que comparte el
+    teléfono, con señal "telefono" o "telefono y local" si uno de sus negocios coincide con
+    un local de ese mismo teléfono. El nombre del local solo refuerza: por sí solo no da
+    señal. Como `registros_ciudadanos_que_coinciden`, parte de lo que la entidad ya tiene y
+    devuelve solo identificadores.
+    """
+    buscados = {(_b64(i), v): {_local(n) for n in locales if _local(n)} for (i, v), locales in telefonos.items()}
+    ciudadana = sesion.organizacion_ciudadana()
+    encontrados: list[tuple[tuple[str, int], str, str]] = []
+    if ciudadana is None or not buscados:
+        return encontrados
+    for org, otra in _ajenas(sesion):
+        if org != ciudadana:
+            continue
+        for b in _leer(otra, "beneficiario"):
+            if b.get("telefono_indice_ciego") is None:
+                continue
+            clave = (_b64(b["telefono_indice_ciego"]), b["telefono_version_indice"])
+            if clave not in buscados:
+                continue
+            suyos = {_local(n["nombre"]) for n in _leer(otra, "negocio", beneficiario_id=b["id"])}
+            encontrados.append((clave, b["id"], "telefono y local" if suyos & buscados[clave] else "telefono"))
+    return encontrados

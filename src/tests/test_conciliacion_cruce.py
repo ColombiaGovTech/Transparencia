@@ -112,10 +112,6 @@ def test_el_registro_ciudadano_aparece_como_senal_al_importar_el_archivo_que_lo_
 
 # #109: the recorrido of Juan. He registers on his own; the foundation's file has his phone and his local but no document.
 # With only the exact document as signal, the entity is not told that a record that may be Juan's exists.
-@pytest.mark.xfail(strict=True, reason=(
-    "Pedido al carril 1 (#109): la señal del registro ciudadano solo cruza por documento exacto (nucleo.cruce). Con "
-    "teléfono y local hace falta una función con permisos propios que compare en la base y devuelva solo el "
-    "identificador y la clase."))
 def test_la_senal_del_registro_ciudadano_tambien_nace_del_telefono_y_el_local(personas):
     with datos.sesion(Claims(uuid4(), None, "comerciante")) as s:
         juan = registro.registrar_comerciante(
@@ -126,6 +122,45 @@ def test_la_senal_del_registro_ciudadano_tambien_nace_del_telefono_y_el_local(pe
         _importar(s, [_fila("2026-11-22", nombre="Juan P.", telefono="300 999 0060", negocio="Donde Juancho")])
         senales = {f["registro_ciudadano_id"] for f in conciliacion.senales_de_registro_ciudadano(s)}
     assert juan["beneficiario_id"] in senales
+
+
+# CA-3 (#128): the phone gives the signal; the shop name only reinforces it and never travels in the answer.
+def test_la_senal_por_telefono_dice_si_tambien_coincide_el_local_y_no_trae_datos(personas):
+    with datos.sesion(Claims(uuid4(), None, "comerciante")) as s:
+        marta = registro.registrar_comerciante(
+            s, tipo_documento="CC", numero_documento="2000000070", contacto={"nombre": "Marta Gil", "telefono": "3009990070"},
+            negocio={"nombre": "Miscelánea Marta", "ubicacion": {"type": "Point", "coordinates": [-76.5309, 3.4512]}},
+            acepta_tratamiento=True)
+    with datos.sesion(personas["entidad_a"]) as s:
+        _importar(s, [_fila("2026-11-23", nombre="M. Gil", telefono="300-999-0070", negocio="MISCELANEA  marta")])
+        senal = {f["registro_ciudadano_id"]: f for f in conciliacion.senales_de_registro_ciudadano(s)}[marta["beneficiario_id"]]
+    assert senal == {"registro_ciudadano_id": marta["beneficiario_id"], "clase": "posible complemento", "senal": "telefono y local"}
+
+
+def test_el_local_de_otra_fila_no_refuerza_la_senal_por_telefono(personas):
+    """Revisión del #145: el local tiene que venir en la misma fila que el teléfono."""
+    with datos.sesion(Claims(uuid4(), None, "comerciante")) as s:
+        lina = registro.registrar_comerciante(
+            s, tipo_documento="CC", numero_documento="2000000075", contacto={"nombre": "Lina Mora", "telefono": "3009990075"},
+            negocio={"nombre": "Droguería Lina", "ubicacion": {"type": "Point", "coordinates": [-76.5309, 3.4512]}},
+            acepta_tratamiento=True)
+    with datos.sesion(personas["entidad_a"]) as s:
+        _importar(s, [_fila("2026-11-25", nombre="L. Mora", telefono="3009990075", negocio="Otro negocio"),
+                      _fila("2026-11-25", nombre="Otra", telefono="3001112275", negocio="Droguería Lina")])
+        senal = {f["registro_ciudadano_id"]: f for f in conciliacion.senales_de_registro_ciudadano(s)}[lina["beneficiario_id"]]
+    assert senal["senal"] == "telefono"
+
+
+def test_el_nombre_del_local_solo_no_da_senal(personas):
+    with datos.sesion(Claims(uuid4(), None, "comerciante")) as s:
+        pedro = registro.registrar_comerciante(
+            s, tipo_documento="CC", numero_documento="2000000080", contacto={"nombre": "Pedro Ruiz", "telefono": "3009990080"},
+            negocio={"nombre": "Tienda Central", "ubicacion": {"type": "Point", "coordinates": [-76.5309, 3.4512]}},
+            acepta_tratamiento=True)
+    with datos.sesion(personas["entidad_a"]) as s:
+        _importar(s, [_fila("2026-11-24", nombre="Otra persona", telefono="3001112233", negocio="Tienda Central")])
+        senales = {f["registro_ciudadano_id"] for f in conciliacion.senales_de_registro_ciudadano(s)}
+    assert pedro["beneficiario_id"] not in senales
 
 
 # CA-15: someone with matches in all three bands stays available for a jornada and can be included.
