@@ -1,6 +1,6 @@
 from typing import Any
 
-from fastapi import Depends
+from fastapi import Depends, Response
 
 from ...nucleo import datos
 from ...nucleo.claims import SIN_CLAIMS, Claims
@@ -11,8 +11,13 @@ from . import contrato
 router = router_de_lectura("observatorio", {"zonas": "zona"})
 
 
+# Edad máxima del corte en la caché de Cloudflare y del navegador: un intervalo de regeneración
+# (ADR 0010). Una cifra puede tener hasta dos intervalos: uno de generación y uno de caché.
+INTERVALO_SEGUNDOS = 60
+
+
 @router.get("/cifras")
-def cifras() -> dict[str, Any]:
+def cifras(response: Response) -> dict[str, Any]:
     """Cifras públicas por zona, sin sesión: solo agregados con al menos 5 personas distintas (ADR 0008).
 
     Es la única ruta de la API que no pide sesión. No devuelve datos personales, puntajes,
@@ -21,9 +26,15 @@ def cifras() -> dict[str, Any]:
     with errores_http(), datos.sesion(SIN_CLAIMS) as s:
         corte = contrato.ultimo_corte(s)
         filas = contrato.cifras_por_zona(s)
+    response.headers["cache-control"] = f"public, max-age={INTERVALO_SEGUNDOS}"
+    ciudades = [
+        {"ciudad": c["ciudad"], **{m: (v["valor"] if v["valor"] is not None else v["etiqueta"]) for m, v in c["cifras"].items()}}
+        for c in corte.get("ciudades", [])
+    ]
     return {
-        "datos": filas, "total": len(filas), "k": corte["k"], "generado_en": corte["generado_en"],
-        "version": corte["version"], "simulado": True,
+        "datos": filas, "total": len(filas), "ciudades": ciudades, "k": corte["k"],
+        "generado_en": corte["generado_en"], "version": corte["version"], "geometria": corte.get("geometria"),
+        "simulado": True,
     }
 
 

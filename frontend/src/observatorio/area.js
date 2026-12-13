@@ -1,9 +1,13 @@
 // Área pública (carril 4): se ve sin sesión y solo lee rutas públicas de la API, sin credenciales.
-// Solo describe el área (ver comerciante/area.js).
+// Solo describe el área (ver comerciante/area.js). Las cifras son agregados con k de 5 o más,
+// calculados en la API (ADR 0008); el navegador no calcula ni recibe cifras individuales.
 export default {
   id: "observatorio",
   titulo: "Observatorio",
   roles: [],
   publica: true,
-  paginas: [{ ruta: "estado", titulo: "Estado de la API", endpoint: "/api/health", cargar: () => import("./estado.jsx") }],
+  paginas: [
+    { ruta: "cifras", titulo: "Cifras por zona", endpoint: "/api/observatorio/cifras", cargar: () => import("./cifras.jsx") },
+    { ruta: "estado", titulo: "Estado de la API", endpoint: "/api/health", cargar: () => import("./estado.jsx") },
+  ],
 };

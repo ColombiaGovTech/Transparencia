@@ -18,7 +18,7 @@ from uuid import UUID
 
 from ...nucleo import simulacion
 from ...nucleo.datos.protocolo import Fila, Sesion
-from . import _calculo
+from . import _calculo, geometria
 
 ISSUES = (14, 20)
 VERSION_DEL_CORTE = "simulado-1"
@@ -46,11 +46,14 @@ def _hechos(sesion: Sesion) -> dict[str, Any]:
     from ..registro import contrato as registro
 
     zonas: dict[str, str] = {}
+    filas_de_zona: list[Fila] = []
     negocios: dict[str, tuple[str, str]] = {}  # por id: lo del registro ciudadano lo ven todas las entidades
     con_entrega_confirmada: set[str] = set()
     entregas_hechas: list[tuple[str, str, str]] = []
     for _, s in simulacion.sesiones_por_organizacion(sesion):
-        zonas = zonas or {z["codigo"]: z["ciudad"] for z in listar_zonas(s)}
+        if not zonas:
+            filas_de_zona = listar_zonas(s)
+            zonas = {z["codigo"]: z["ciudad"] for z in filas_de_zona}
         persona = {b["id"]: f"{b['seudonimo_documento']}|{b['version_llave']}" for b in identidad.listar_beneficiarios(s)}
         for b_id, quien in persona.items():
             for n in registro.listar_negocios(s, UUID(b_id)):
@@ -66,11 +69,13 @@ def _hechos(sesion: Sesion) -> dict[str, Any]:
                 con_entrega_confirmada.add(persona[e["beneficiario_id"]])
     pares = list(negocios.values())
     atendidas = {(z, p) for z, p in pares if p in con_entrega_confirmada}
-    return {"zonas": zonas, "negocios": pares, "atendidas": atendidas, "entregas": entregas_hechas}
+    return {"zonas": zonas, "negocios": pares, "atendidas": atendidas, "entregas": entregas_hechas, "filas_de_zona": filas_de_zona}
 
 
 def _publicar(sesion: Sesion) -> dict[str, Any]:
-    corte = _calculo.calcular(**_hechos(sesion))
+    hechos = _hechos(sesion)
+    filas_de_zona = hechos.pop("filas_de_zona")
+    corte = _calculo.calcular(**hechos)
     problemas = _calculo.verificar(corte)
     repo = sesion.repo("observatorio")
     if problemas:
@@ -79,6 +84,8 @@ def _publicar(sesion: Sesion) -> dict[str, Any]:
         return {"publicado": False, "problemas": problemas, "corte": simulacion.ultimo_corte}
     corte = {
         "version": VERSION_DEL_CORTE,
+        # Versión de la geometría a la que corresponden estas cifras (CA-15, CL-7).
+        "geometria": geometria.version(filas_de_zona),
         "generado_en": datetime.now(timezone.utc).isoformat(),
         **corte,
     }
