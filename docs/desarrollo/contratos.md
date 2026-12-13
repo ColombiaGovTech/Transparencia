@@ -6,7 +6,7 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 
 | Módulo | Carpeta | Contrato | Issue dueño | Tablas que escribe |
 | --- | --- | --- | --- | --- |
-| Identidad y acceso | `src/app/modulos/identidad/` | `contrato.py` | #12 y #24 | `organizacion`, `usuario_organizacion`, `entregador`, `beneficiario`, `toma_registro` |
+| Identidad y acceso | `src/app/modulos/identidad/` | `contrato.py` | #12 y #24 | `organizacion`, `usuario_organizacion`, `entregador`, `beneficiario`, `toma_registro`, `concesion` |
 | Registro y canales | `src/app/modulos/registro/` | `contrato.py` | #13 y #23 | `negocio`, `identificador_qr` |
 | Registro conversacional | `src/app/modulos/conversacion/` | `contrato.py` | #23 (carril 4b) | ninguna todavía |
 | Ingesta | `src/app/modulos/ingesta/` | `contrato.py` | #15 | `registro_ayuda` |
@@ -18,7 +18,7 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | Oferta | `src/app/modulos/oferta/` | `contrato.py` | #113 (ADR 0016) | `aviso_oferta` (`oferta` es un catálogo público que se carga con la semilla y nadie escribe desde la API) |
 | Asistente (Don Dato) | `src/app/modulos/asistente/` | `contrato.py` | #121 ([ADR 0015](../adr/0015-don-dato.md)) | ninguna: no guarda la conversación |
 
-Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` funcionan desde la Parte 1 del #23, con los borradores en memoria del proceso, y por eso llevan la marca de simulación hasta que la Parte 2 los lleve a tablas. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
+Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion`, `emitir_enlace_de_acceso` y las de concesiones (`conceder_lectura`, `listar_concesiones`, `anular_concesion`, `listar_organizaciones_receptoras`, `listar_padron_concedido` y `obtener_beneficiario_concedido`) de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` funcionan desde la Parte 1 del #23, con los borradores en memoria del proceso, y por eso llevan la marca de simulación hasta que la Parte 2 los lleve a tablas. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
 
 También está implementada `emitir_enlace_de_acceso` de identidad (issue #12, CA-25): el canal conversacional la llama al terminar el registro por WhatsApp, con la sesión de un administrador u operador de la organización del comerciante. Quien llama no escoge el teléfono: el enlace queda atado al que está cifrado en el registro del beneficiario, y el canal lo envía solo a `EnlaceEmitido.telefono`, con `EnlaceEmitido.valor` en el fragmento de la URL de la interfaz (`/acceso#` seguido del valor). El valor es secreto: no se guarda ni se registra. Vale 24 horas y una sola vez, y se consume con POST `/api/identidad/enlace`, nunca con GET, porque la vista previa de WhatsApp abriría el enlace. Si la persona no es comerciante vigente de esa organización, no tiene un beneficiario con teléfono, ya tiene clave o el teléfono es la cuenta de otra persona, lanza `EnlaceNoEmitido`.
 
@@ -68,6 +68,8 @@ with datos.sesion(claims) as s:          # una transacción: todo o nada
 - Los claims son `Claims(usuario_id, organizacion_id, rol)`. Sin claims no se ve nada.
 - Una fila es un `dict` con valores JSON: uuid y fechas como texto, binarios como base64, geometrías como GeoJSON.
 - El documento de identidad se guarda con `nucleo.seudonimo.seudonimo_documento()` y el contacto con `cifrar_campo(valor, tabla=..., campo="contacto_cifrado", id_fila=...)`: el `id` de la fila se genera antes de insertar. El texto cifrado no se puede mover a otra fila ni a otro campo.
+- Beneficiarios (`identidad.contrato`, reales desde el #12): `aviso_vigente` entrega la versión del aviso de tratamiento que se le muestra a la persona. `crear_beneficiario` guarda el seudónimo, el contacto cifrado, el índice ciego del teléfono y la aceptación del aviso, y publica `BeneficiarioRegistrado`, así que quien lo llama no lo publica de nuevo. La versión aceptada es `aviso_version`; si no se indica se toma `contacto["aviso_version"]` y, si tampoco está, la vigente, y la bitácora (`aviso.aceptado`) dice de dónde salió (`indicada`, `en_el_contacto` o `vigente_por_defecto`). Una versión vacía o no publicada es `AvisoNoAceptado` y no se guarda nada. Una persona es un solo beneficiario vigente por organización (`Conflicto`, con índice único en la base). `buscar_beneficiario_por_documento` compara cada seudónimo con la llave de la versión que guarda y lo recalcula a la versión activa cuando quien busca puede escribir la fila (quien opera la organización o el propio comerciante); nunca baja la versión. `buscar_beneficiario_por_telefono` usa el índice ciego y lanza `TelefonoAmbiguo` si hay más de un beneficiario visible con ese teléfono. Las funciones devuelven la fila del repositorio, con el seudónimo y el contacto cifrado, como el resto del contrato: quien la expone a la API la pasa por `esquema.proyectar`.
+- El contacto cifrado se descifra en un solo lugar, `nucleo.contacto.leer_contacto`, que deja la entrada `beneficiario.contacto_consultado` (quién, qué beneficiario por id interno, qué campos y el motivo, sin el dato) y no devuelve nada si no puede escribirla. Dos caminos lo usan: `identidad.consultar_contacto`, que es la consulta de una persona (motivo `consulta`; comerciante el suyo, entidad, administrador y consulta el de su organización, el entregador nada, y un beneficiario anulado es `NoEncontrado`), y `emitir_enlace_de_acceso`, que necesita el teléfono del registro para atar el enlace (motivo `enlace_de_acceso`). Una prueba vigila que ningún otro archivo llame a `descifrar_campo`.
 - Eventos: `nucleo.eventos` (`BeneficiarioRegistrado`, `ImportacionGuardada`, `CoincidenciaResuelta`, `EntregaCambioEstado`). `publicar(evento, sesion)` entrega el evento a sus manejadores dentro de la misma transacción.
 
 ### Cambiar de backend y dónde están los datos
@@ -77,7 +79,7 @@ with datos.sesion(claims) as s:          # una transacción: todo o nada
 | `json` (por defecto) | `src/app/datos_simulados/*.json` | `appsettings.json`; `datos.json_persistir` y `datos.json_ruta_estado` guardan los cambios fuera del repositorio |
 | `postgres` | PostgreSQL con PostGIS | `make db-up migrar sembrar`; `database.url` apunta a la base con el rol `traza_conexion` |
 
-Archivo y tabla de cada JSON: `organizaciones.json` (`organizacion`), `usuarios.json` (`usuario_organizacion`), `entregadores.json` (`entregador`), `beneficiarios.json` (`beneficiario`), `negocios.json` (`negocio`), `zonas.json` (`zona`), `programas.json` (`programa`), `jornadas.json` (`jornada`), `entregas.json` (`entrega`) y `registros_ayuda.json` (`registro_ayuda`). Todos son ficticios y lo dicen en su encabezado.
+Archivo y tabla de cada JSON: `organizaciones.json` (`organizacion`), `usuarios.json` (`usuario_organizacion`), `entregadores.json` (`entregador`), `avisos_tratamiento.json` (`aviso_tratamiento`), `beneficiarios.json` (`beneficiario`), `aceptaciones_aviso.json` (`aceptacion_aviso`), `negocios.json` (`negocio`), `zonas.json` (`zona`), `programas.json` (`programa`), `jornadas.json` (`jornada`), `entregas.json` (`entrega`), `registros_ayuda.json` (`registro_ayuda`), `tomas_registro.json` (`toma_registro`) y `concesiones.json` (`concesion`, vacío: ninguna entidad le concede nada a otra de entrada). Todos son ficticios y lo dicen en su encabezado.
 
 ### Cuatro lugares que cambian juntos
 
@@ -117,7 +119,9 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | Módulo | Función | Estado | La reemplaza |
 | --- | --- | --- | --- |
 | identidad | `obtener_organizacion`, `emitir_enlace_de_acceso` | real | |
-| identidad | `crear_beneficiario`, `buscar_beneficiario_por_documento`, `rol_en_organizacion` | simulada | #12 |
+| identidad | `aviso_vigente`, `crear_beneficiario`, `buscar_beneficiario_por_documento`, `buscar_beneficiario_por_telefono`, `consultar_contacto` | real (#12) | |
+| identidad | `conceder_lectura`, `listar_concesiones`, `anular_concesion`, `listar_organizaciones_receptoras`, `listar_padron_concedido`, `obtener_beneficiario_concedido` (agregadas) | real (#12) | |
+| identidad | `rol_en_organizacion` | simulada | #12 |
 | identidad | `listar_beneficiarios`, `obtener_beneficiario`, `obtener_entregador` (agregadas) | simulada | #12 |
 | identidad | `emitir_qr`, `revocar_qr`, `resolver_qr` | simulada | #24 |
 | identidad | `qr_vigente`, `estado_del_qr` (agregadas) | simulada | #24 |
@@ -170,6 +174,8 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `identidad.listar_beneficiarios`, `obtener_beneficiario`, `obtener_entregador` | conciliación, puntaje, entregas, observatorio |
 | `identidad.qr_vigente`, `estado_del_qr` | las rutas de QR de `identidad` (simuladas); `confirmar_con_qr` ya no las usa y solo acepta el QR opaco de `registro.resolver_qr` (#106) |
 | `identidad.tomar_registro`, `anular_toma`, `listar_tomas` | la entidad que ve un registro ciudadano |
+| `identidad.conceder_lectura`, `listar_concesiones`, `anular_concesion`, `listar_organizaciones_receptoras` | el administrador de la entidad dueña de un padrón |
+| `identidad.listar_padron_concedido`, `obtener_beneficiario_concedido` | la entidad que recibe la lectura de otro padrón |
 | `registro.negocios_de_zona` | los candidatos de una jornada |
 | `registro.registrar_comerciante` | el registro propio del comerciante, en una transacción |
 | `ingesta.previsualizar_archivo`, `resumen_importacion` | la pantalla de mapeo y revisión |
@@ -196,8 +202,9 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `entregas.confirmar_con_qr` | Dos parámetros opcionales: `clave_idempotencia` y `aceptacion_beneficiario` (por omisión True). Un segundo intento con otra clave o sin clave es `Conflicto`. Desde el #19 los rechazos llevan los textos fijados en el issue y un QR desconocido es `Conflicto` (409) con el mismo texto que uno ajeno, no `ValorInvalido` (422): el rechazo no revela si el identificador existió. Solo escanean el entregador y quien opera la entidad. |
 | `entregas.cambiar_estado` | Parámetro opcional `clave_idempotencia` (por palabra clave). La clave vale para una persona y una operación sobre una entrega; una petición que falla no la consume. La ruta lee la cabecera `Idempotency-Key`. |
 | `entregas.lista_de_jornada` | A la entidad, cada fila trae además `entregador_desactivado`, `marca` ("entregador desactivado" en las que están en camino o reportadas) y `disponible_para_reasignar` (asignadas). |
-| `identidad.crear_beneficiario` | Si lo llama un comerciante, el registro queda a su nombre en el registro ciudadano y, si no tenía otra, recibe su membresía de comerciante allí. Pedir a nombre de otro es `Prohibido`. |
-| `identidad.listar_beneficiarios`, `obtener_beneficiario` | Para una entidad incluyen los registros ciudadanos que tiene tomados, y ningún otro. |
+| `identidad.crear_beneficiario` | Si lo llama un comerciante, el registro queda a su nombre en el registro ciudadano y, si no tenía otra, recibe su membresía de comerciante allí. Pedir a nombre de otro es `Prohibido`. Parámetro opcional `aviso_version`; la aceptación se guarda en la organización del beneficiario. |
+| `identidad.listar_beneficiarios`, `obtener_beneficiario`, `buscar_beneficiario_por_documento`, `buscar_beneficiario_por_telefono` | Para una entidad incluyen los registros ciudadanos que tiene tomados, y ningún otro; tampoco el padrón de una entidad que le concedió su lectura (eso es `listar_padron_concedido`). |
+| `identidad.consultar_contacto` | Para una entidad descifra el contacto de su padrón y, mientras dure una concesión de lectura, el del padrón concedido, con motivo `concesion` en la bitácora (decisión de producto pendiente: ver el PR de las concesiones). |
 | `registro.registrar_negocio` | Es real (#39). Esta rama le agregó una línea: si lo llama un comerciante, el negocio queda en el registro ciudadano, junto a su beneficiario. El carril de registro la conserva al tocar la función. |
 | `puntaje.puntaje_de`, `recalcular` | Las columnas quedan fijadas en `puntaje.contrato.COLUMNAS`. El valor se llama `probabilidad`. |
 | `puntaje.puntaje_de` | El `tipo_apoyo` pedido debe ser el de algún programa de la entidad; otro es `ValorInvalido` (422 en la ruta). Un tipo libre dejaría sondear, por la línea "evidencia de otra entidad", qué recibió una persona en otra (CA-18). Es la misma regla de `entregas.candidatos_de_jornada`. |
@@ -277,6 +284,29 @@ Puntos que quedan abiertos, para Efraín y para los issues dueños:
 - El comerciante crea su propia membresía en el registro ciudadano al registrarse (política nueva, solo para él mismo y solo allí). Si la regla de que solo el admin crea cuentas (#47, CA-27) debe cubrir también esta membresía, la crearía una función con permisos propios al registrar, en vez de la política.
 - `registro.registrar_negocio` (real, #39) no comprueba que el beneficiario sea visible para quien registra.** Una entidad que conozca el identificador de un beneficiario ajeno puede crear un negocio apuntando a él. No se cambió por ser una función real de otro carril.
 
+### Concesión de lectura entre entidades
+
+La entidad dueña de un padrón le concede a otra la lectura de los datos personales de ese padrón (issue #12, CA-26, CL-11 y la parte de CA-27 sobre quién concede). Las reglas de producto están en [actores-y-permisos.md](../producto/actores-y-permisos.md). Aquí va lo que hacen el contrato, la base y las rutas.
+
+| Función de `identidad` | Quién | Qué hace |
+| --- | --- | --- |
+| `conceder_lectura(sesion, organizacion_receptora_id=, dias=None)` | admin | Crea la concesión de la organización de la sesión a la receptora. `dias` por omisión sale de `seguridad.acceso.vigencia_concesion_dias` (30; de 1 a 365). Si hay una vencida a la misma receptora la anula con su motivo y concede la nueva; si hay una vigente, `Conflicto`. `Prohibido` si no es administrador, `ValorInvalido` si la receptora es la propia o `dias` está fuera de rango, `Conflicto` si la receptora no existe. Audita `concesion.concedida`. |
+| `listar_concesiones(sesion, incluir_anuladas=False)` | admin | Las que dio y las que recibió. Cualquier otro rol recibe la lista vacía. |
+| `anular_concesion(sesion, concesion_id, motivo)` | admin de la dueña | Marca fecha, autor y motivo. `Prohibido` para el administrador de la receptora, `NoEncontrado` para quien no ve la tabla, `RegistroAnulado` si ya estaba anulada. Audita `concesion.anulada` con la receptora y sin el motivo: es texto libre, la bitácora no se corrige y el motivo ya está en la concesión. |
+| `listar_organizaciones_receptoras(sesion)` | admin | `id`, `nombre` y `tipo` de las demás organizaciones vigentes, sin el registro ciudadano. Es lo único que una sesión sabe de las organizaciones ajenas; en SQL lo contesta `traza.organizaciones_receptoras()`. |
+| `listar_padron_concedido(sesion, organizacion_duena_id)` | entidad, admin, consulta | Los beneficiarios sin anular del padrón de la dueña mientras la concesión esté vigente; vacío si no la hay. Si devuelve filas deja `beneficiario.consultado_por_concesion` con los identificadores internos (CA-14). |
+| `obtener_beneficiario_concedido(sesion, beneficiario_id)` | entidad, admin, consulta | Uno solo, con la misma bitácora; `None` si es del padrón propio o no hay concesión. |
+
+Cómo se hace cumplir. La tabla `concesion` (migración `modulos/identidad/migraciones/0007_concesiones.sql`) tiene RLS forzado. La ven los administradores de las dos organizaciones, la crea y la anula el de la dueña, y sus términos no se editan (disparador en SQL, repositorio en JSON). La función `traza.tiene_concesion(p_org_duena)` (SECURITY DEFINER, `search_path` fijo, sin permiso para PUBLIC) dice si la organización de los claims tiene hoy una concesión vigente de esa dueña, con las dos organizaciones vigentes; solo responde por la organización de quien pregunta. Esta función y `traza.organizaciones_receptoras()` son propiedad de `traza_funciones` (ADR 0002), que solo puede leer `concesion` y `organizacion`, con políticas propias (`concesion_funciones` y `organizacion_funciones`). La política de lectura de `beneficiario` la usa, y la emula `politicas._por_concesion` en el backend JSON. Se evalúa en cada petición: no hay nada que invalidar al vencer, anular la concesión o anular una organización.
+
+La tabla es el registro de lo que se autorizó, así que ni por SQL escrito a mano se puede falsear. Las fechas que escribe la aplicación (`creado_en`, `anulado_en`) se comparan con la hora de la base con un minuto de margen, `vence_en` no pasa de 366 días desde ahora, el autor es quien firma la sesión y una concesión nace sin anular. Un reloj de la aplicación desfasado más de un minuto hace fallar la concesión con un error de permisos en vez de mover el vencimiento sin que nadie lo note. `tests/test_concesiones.py` intenta cada una de esas violaciones con el rol de la aplicación.
+
+Para otro carril que quiera abrir una tabla suya a la concesión: agrega `OR (anulado_en IS NULL AND traza.tiene_concesion(organizacion_id))` a su política de lectura (nunca a la de escritura), la emula en `politicas.py` con `_por_concesion` y declara la tabla en `LEIBLES_POR_CONCESION` de `tests/test_concesiones.py`. Puntaje, conciliación y entregas no la usan: por decisión de producto la concesión no incluye puntajes, coincidencias ni jornadas. Hoy solo `beneficiario` la usa. `tests/test_concesiones.py::test_solo_la_politica_de_beneficiario_consulta_la_concesion` falla si otra política o función la menciona sin decirlo.
+
+El resto de módulos no se entera. `listar_beneficiarios`, `obtener_beneficiario`, `buscar_beneficiario_por_documento` y el descifrado del teléfono al emitir un enlace descartan lo que la sesión lee solo por concesión (`nucleo.sesion.solo_por_concesion`). Sin eso, la conciliación de la receptora calcularía coincidencias contra las personas de la dueña y una persona del padrón ajeno contaría como ya registrada.
+
+La bitácora de una lectura concedida la ve el administrador de la organización de quien consultó, porque la auditoría se ve por la organización de quien actúa. La entidad dueña no ve en la suya quién leyó su padrón.
+
 ### Cruce entre entidades sin exponer la fila ajena
 
 El puntaje de una entidad suma evidencia de otra, y el cruce clasifica duplicados, pero ninguna entidad lee filas de otra. `nucleo/cruce.py` es la vía: lee las demás organizaciones por dentro y devuelve un número (`factor_de_otras_entidades`) o un conjunto de tipos de apoyo (`tipos_de_apoyo_en_otras_entidades`). Nunca devuelve una fila, un archivo, una fecha ni el nombre de la entidad. El puntaje muestra esa evidencia como una sola línea, "evidencia de otra entidad".
@@ -309,6 +339,8 @@ La prueba del guion corre ahora sobre las rutas HTTP que propone `guion-demo.md`
 | --- | --- | --- |
 | `POST /api/registro/registros` | comerciante | `registro.registrar_comerciante` |
 | `POST /api/identidad/tomas`, `POST /api/identidad/tomas/{id}/anulacion`, `GET /api/identidad/tomas` | entidad | `identidad.tomar_registro`, `anular_toma`, `listar_tomas` |
+| `POST /api/identidad/concesiones` (`organizacion_receptora_id`, `dias` opcional), `POST /api/identidad/concesiones/{id}/anulacion` (`motivo`), `GET /api/identidad/concesiones` | admin | `identidad.conceder_lectura`, `anular_concesion`, `listar_concesiones` |
+| `GET /api/identidad/receptoras-de-concesion` | admin | `identidad.listar_organizaciones_receptoras` |
 | `GET /api/conciliacion/senales-registro-ciudadano` | entidad | `conciliacion.senales_de_registro_ciudadano` |
 | `POST /api/identidad/beneficiarios/{id}/qr`, `GET .../qr`, `GET /api/identidad/qr/{codigo}`, `GET /api/identidad/usuarios/{id}/rol` | según el caso | `identidad` |
 | `GET /api/registro/negocios/de-beneficiario/{id}`, `GET /api/registro/conteos-por-zona` | entidad | `registro` |

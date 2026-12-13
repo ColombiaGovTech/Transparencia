@@ -9,11 +9,13 @@
       "usuario_id": "9779a7af-efa4-54cd-bfcc-594ab8a1234c",
       "seudonimo_documento": "BIG8TZLO/oZZY14mOcZbjIb/iaTnA1GyxcL+flfm9Yo=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABmJzCBLGAYruKs/YfPNbHhy6bfi14T4lvT8/dhMg6D4aK+8jPruztOiTqw8+VCBoQmX+Rv/c8szAWMt2qCPnwlu2JjOWwy9sqG1b1/iL5kUrllNRmI75PFTv6v8nuMXo=",
+      "contacto_cifrado": "AQABBmnrFVmlpCAzs1ShtJMvziJge15CAFSZDlr2wJPuehFD2A/WUjoqwphFmvw3pVP/EcKVH0zXb7NTaZd7mIEv+IppohsG+Ei8DBhLoWyphkysxMAN6fMlfnxFk/sgWoE=",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "w/jbif3vkj8u625KpGjwArlK59b+v3TF+CiASrEFYRg=",
+      "telefono_version_indice": 1
     },
     {
       "id": "b29441c1-a8ce-5cea-b3c1-89767c859447",
@@ -21,11 +23,13 @@
       "usuario_id": null,
       "seudonimo_documento": "8aSRATuIkQZghkMnOrhKohVoz13ZdotSH0mxuPGxpmo=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABLs4VjDm2qv1GX7V+FPuXfGlizO4YVyCPmNcMxud6y/i9mbA6vz7vmTZqJzi2laxbMZZ87Q/CaHSIo3XzE2VOyV9z6SBYYhc9rUd4KjPaGw8fIiqboHhuhDixAzwEnA==",
+      "contacto_cifrado": "AQABgFSblVhZLHuls4zZMdhq0EolPnmvORERWkY7D+jQE1qTT1OsQXt/WFL94O/F2l7tjlPrSHOffV7xYNVWlTbrxxBPxDXZot+vdwmcFuHNvW5fa52NI6VC9pxojTUkWA==",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "QMipe3QuRG0fjV4YIgLerxDhqXaE1DYrhC+46EmQVYE=",
+      "telefono_version_indice": 1
     },
     {
       "id": "42e4c5cb-5c89-52e4-88ad-edbb8bb6597c",
@@ -33,11 +37,13 @@
       "usuario_id": null,
       "seudonimo_documento": "XHRuggybCAbzlazVfAqwI6T89vIhVrq+yxJ10a2CHJM=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABD0P6Ho2yQx7jDzvszvhCC6WFimn5FrC6MMpXKWfMUFkjcMaIlA4M2IHdyEJTVJOhqD9nW2K4qoSSwdvzI2nBVyrTqPDQ20Vi3M28QO+HA10lM5p15CRi5SMH1BHx",
+      "contacto_cifrado": "AQAB0UwBvi/Y9UonmqDsXrN/Df6dK3te1IBZP9T+KWd4Sz3sWh7CLM8hEnFoQ0Dwpixh9xEwwegb5qxCDM0RKKPCxVcsCH/2CoRPK+Kydh9XqAVaajl+ha09gZ+d7dc4",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "AEfAbtzb/PKVrAiXINehVygaNGN4qY6JF0QhqRMmxnM=",
+      "telefono_version_indice": 1
     },
     {
       "id": "c0ab529f-a2ed-5737-b1aa-c902c3338058",
@@ -49,7 +55,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "6178e32c-70e2-5d9d-a8c6-af6a3110ec82",
@@ -61,7 +69,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "a1e27429-8b0d-5021-a8ea-3eea06c4256f",
@@ -73,7 +83,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "57d63e5c-c5c3-5cb0-9136-a548a217af5e",
@@ -85,7 +97,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "8623f7f3-28ae-5316-a074-3b80d7ceb02c",
@@ -97,7 +111,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "d928c861-ef76-55f0-8df3-86c9cd1e9c8e",
@@ -109,7 +125,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "76d2e717-2a2b-5725-8adb-2259b97d9df9",
@@ -121,7 +139,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "d4995713-b124-5a86-88ff-9ae2e731d1af",
@@ -133,7 +153,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "25f4baeb-62fb-53a1-999b-f1c40c6c7c96",
@@ -145,7 +167,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "48a55dfa-6ffd-5583-ae5e-aff89fbc2ef2",
@@ -157,7 +181,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "0e30fe8c-d2ec-5eeb-b86b-ae6aefff4abc",
@@ -169,7 +195,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "9810e5c4-0a6f-5717-a1d1-63e50a32a45e",
@@ -177,11 +205,13 @@
       "usuario_id": null,
       "seudonimo_documento": "ZHENCF1mma+ZuIfb3KpFl9n7lV4szZLiVVOTlUkGz7s=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABeV3PI8yBKgrmnvB4u3T7C5pfvLp1vyTczonAU/jVv9iXQo6HX2o2xZ7nrRT7eIVEoGxjH7gyjZ5vpyh+uHKrIDRzigqZDTjjOl7O743mAhZJXqVXZy2PA6A6csgLU6NKqSwWQ8rQ",
+      "contacto_cifrado": "AQABzGUyxj9vV97xyIqIKadkD59ROmYDJIupQrwR4Hm3fEvDwqcB/OeQX96HoiGYqOvzZw0BiCOz1t16nd+bT8SfqkIjJuUYAXKjRl+1s6IpYilh64EDlvzchoEfjgwhdUSIjZXor2pb",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "D6UTv49mKoqXjWagpUQM/lyQKrvkdmyafcOdbYiP9Cw=",
+      "telefono_version_indice": 1
     },
     {
       "id": "57ed6d15-c2a1-5a16-a256-e83a45ddd704",
@@ -193,7 +223,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "a00d5cbf-1770-5cb1-af1f-398f9580be17",
@@ -205,7 +237,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "f65e8164-d0da-5f8b-ba32-78c88692936b",
@@ -217,7 +251,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "d15d8046-ff83-57a1-a5c5-bf1b73908108",
@@ -229,7 +265,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "2cacaac9-8300-56a5-a60e-3e9b45fc069d",
@@ -241,7 +279,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "09730b9f-f820-5d2e-82b4-ec0ada4e1d61",
@@ -253,7 +293,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "0f7cb6f9-3cae-5f1b-b8c6-8de9edc288c7",
@@ -265,7 +307,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "48852bf7-8581-5ac1-92fa-a2e7555ed1c2",
@@ -277,7 +321,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "aecbf49b-b512-581c-a208-2430aea6f73e",
@@ -289,7 +335,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "9535a865-6d22-5d3f-95b4-744429990a53",
@@ -301,7 +349,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "fed95ad4-bda1-5d1d-af95-ae24de3d27a4",
@@ -313,7 +363,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "6b612f80-aaac-5f9b-ad9c-fe656964675a",
@@ -321,11 +373,13 @@
       "usuario_id": null,
       "seudonimo_documento": "oCKjoz9PR7Bxzk/u2UN9jqYqWmI7DULjWpriONSuUDY=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABckQlvv/efNXo4LdBV8CtHTI5yOUCFchoGTvOXDvWzC391e9VawV4m6vGENXa3AqF6aJuqNSdDfu5Wbf9ceXIwZNMBR+bHXxo77qzf/xd+zzV9FIFDW4OsnDsEPxI3S4yDGUh0JI=",
+      "contacto_cifrado": "AQABDUreRtpsFqrnmC4KJJYjO/gTrO2cX2pnvPtHIFUuDVXASxGP3giUfRjqTil0TCdOtK/GBk5VvTWH0/oSfCFzbjD51RwLuMn8VSBU31DXN5H4HMvSNj2sjg4+QqXC3xa1bvgY6uU=",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "jNFD2JLxS4EZzhgzYCpmMuRfcwTq9/lU17swJo91UnQ=",
+      "telefono_version_indice": 1
     },
     {
       "id": "4a9b93eb-8331-5a26-b7bf-7294097145a5",
@@ -333,11 +387,13 @@
       "usuario_id": null,
       "seudonimo_documento": "nZ88KxkYCJAg/4ULWXiyvTdBJ3bO3e6Gz+HaS8kbejI=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABigdptB1D+xYAJA4lpuPXWI2tfh6HAhpTXniFX0mb+1gB0ag5MZf1MlMSw6EriA33D0OCLF1V5I9tMpJxXT+y9Z2MYzAuI0txxwN+3dZunIneZ5nAbPFk8C+8oPKjfJ3dYWXtgmw=",
+      "contacto_cifrado": "AQABnTbWLjharOBvpwM4Rht4Vc6TbDYDiDUpzFCySI/QLjyVx/6P2JdjFj8H7F3KiZPh+Wd3JdfmXcdyQPCVkzgt9UQH3xLQbPiEufMtgJrc8e6Y+Lbx6JrhNLnusKvlUUKOPpF6lAs=",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "maPURpX8dXHADGgpa4uivDr8lnFygS3aIfmJHTZdH0c=",
+      "telefono_version_indice": 1
     },
     {
       "id": "818ea289-e7ae-58da-a13a-fd5757aed1d0",
@@ -345,11 +401,13 @@
       "usuario_id": null,
       "seudonimo_documento": "OyUt/uzEw7MgzSg85bhVR0fLkNO/wws2BaG8/NYAobM=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABY/xZdGHE5XtnMVY8QJcOgxs3j29h7MBOcxWmLZL08l9E6yc1rFBje/Xci+X+iXf+nHzttcLC8y14zrvwSg26GzE80BexJyRsTZNWkn2Qpvu13vMJxvqYeCQ/Zi0dKTEFn/iknZY=",
+      "contacto_cifrado": "AQABnk22M4LKCxIBDglTaYW37XyEb8PVTisI8B00qZE+NR+wKdrnVGRAuN3NptxswrdnilsedD5eJAepm3tY3DpN5wcX8SqfGuEvwT6ad5745G+CeK18ZmY3Wdof0I6LBrhhMn+l5ZQ=",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "Uy5HxNu3CC/1VfL8sYJzeWmCTr1mOBvxv63skfYvR5U=",
+      "telefono_version_indice": 1
     },
     {
       "id": "e800d246-fdae-5582-87cf-73fad53bd147",
@@ -357,11 +415,13 @@
       "usuario_id": null,
       "seudonimo_documento": "lZQe6W6uyGvDVdP/sDa6HJpZl8G6oOBHMf8nv52JkC8=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABi7LzD8FQHtf5sfD5fEHr6psxU9XZgbTedmeakgWQIln6p65q4+93ZPd7j4Ix1nXXplvMvah89lKsIB1E78pZaTljBy9WPWGsaTLVwDG1HBbM7np873fkmZoxJuDoFqCvJJkf5g==",
+      "contacto_cifrado": "AQABR9Rw2AlwHpgXlpVsN2sdulKbscWd/6/97pgZ27YlgDloTZCHb38ke2Wz8HLfXdVHujcHu5R4m84ZIIgF5kZxnOmWQ3QhuVbWVHMUNlh7Z66vLssPO/SylFjvUzwv8ryExUAYlQ==",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "Jn+NXYWLygdAGOT5z8LpWWC/DiETWC5ahn5Ie0jK9Qs=",
+      "telefono_version_indice": 1
     },
     {
       "id": "cdf9b30b-bce4-55ee-b9f2-55c0f7cc3242",
@@ -369,11 +429,13 @@
       "usuario_id": null,
       "seudonimo_documento": "k1AQSJhFKKojK8I0Ic0Gz5PPX5raImoG3L9uCR+jc8w=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABY4fJhKZCvesnNZSh2YeOBHeHGnMZJwfTeVeR1fGGcyaNfNRgXRssp2dlugLDcQe/9mbuCBhggxiXK327yzhad8bj2CA5x+Rs/uxCKa4s/XD7ZNl9qTdbRT5S0DU615FkulhDmA==",
+      "contacto_cifrado": "AQABaviXfnUE1EacIAkx/EoRrIKX1ASEj3sYILng4Nq3zX1OpLoBsKxy+8YQiRjC28x4wmEkE1nH8c3FcmeShnIGBaGcjGARTPSo66j5Ux/vgUFhNiyy07kXf6xN6EDjYbnWEp3CKQ==",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "NLGO8G9auvqT6akj8365MU8R470V1N8a5knY15WvM1Q=",
+      "telefono_version_indice": 1
     },
     {
       "id": "b413434a-5ae6-5f41-8bcd-776285b396af",
@@ -385,7 +447,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "e93da6f7-69f8-5617-ab06-aab07550ab5b",
@@ -397,7 +461,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "cdc42762-a8ed-5985-aac0-02c4c8a7e741",
@@ -409,7 +475,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "7ea0e222-bed5-5342-9e67-a665d4ff80f7",
@@ -421,7 +489,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "3c2c3ec5-bb8d-596e-8961-a15a810c0a4c",
@@ -433,7 +503,9 @@
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": null,
+      "telefono_version_indice": null
     },
     {
       "id": "f90e2267-afae-53ff-9b05-561119994454",
@@ -441,11 +513,13 @@
       "usuario_id": null,
       "seudonimo_documento": "DJ45yR5IMwfTjBmynX16cq9FjXMpIcOSLH20juBpA0Y=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABE3fXJu+AC50msBCf0ftZbmJX0OWMKq6mK48sPB3XKqw5GLVAAMFfZkCLuVhWPsrQeMoD1/noNCTJcVaG1Qn/VIKCAjccIx801GKnigb0td1Lb0nA6/LrZTUnlV49oGd0tDWpi+mq",
+      "contacto_cifrado": "AQAB9jWHleZMHJLmMvA9q8Ooj4+gtMLnS1KBEg29sL7VumnwkCHTeikAHPpzBa9Zl5RjOxBt3P5v7R8J7Yw7Ch6nCImk2CWExtevFIctmgbP7YDPZ8y+dQTogMJuEjfCW2BkH8QP59HI",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "G/4pO4S7YzNHaU4rZ3d8wZE+KuC0nlqxf0cMMLVUxwU=",
+      "telefono_version_indice": 1
     },
     {
       "id": "3d002ce6-6591-5d88-ba8d-ad0281a6b998",
@@ -453,11 +527,13 @@
       "usuario_id": null,
       "seudonimo_documento": "oCKjoz9PR7Bxzk/u2UN9jqYqWmI7DULjWpriONSuUDY=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABalCluqPewFQXp4f1J8JvkL5a4S/Dsmh1LyG5nkDy816SVbMlj9evEj5ppQIlMMvhBd9EA8d1wH11mdPznfLQHx4LhaRd1T+A9Rg8IRxmLSMnSvVIK9VvDlBPA2VwNxadrjXvA28=",
+      "contacto_cifrado": "AQABAQWbJdEc4pzIJfDRZ91pNWkQL+cHCMt1s0xKH3tGzj0U47vZLj48Z+jDHIx9KKjJGBV2U+Qon7youn00QcOqoTxKsE3QgT/uF/9C/V4B+v5hIUCHHD8qIbnhdnHS7LCWwPLQpuM=",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "jNFD2JLxS4EZzhgzYCpmMuRfcwTq9/lU17swJo91UnQ=",
+      "telefono_version_indice": 1
     },
     {
       "id": "0bfd3b3a-d0c4-52ca-9774-d10bf1aaf097",
@@ -465,11 +541,13 @@
       "usuario_id": "c81f9ee2-f082-5d92-935f-c21326848870",
       "seudonimo_documento": "ZHENCF1mma+ZuIfb3KpFl9n7lV4szZLiVVOTlUkGz7s=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABogWyQe/Gwve2C7bDpoqmJ8ModH/WdrexIzMXYj4bVqFQ9DFKIk5v5XrftFp2rZAXJvI7sR0wxDcxdIZsRvolg78wk/3YZVbqo6FPuOZ+2B68Z8Rjnd5EpxqYdpQ=",
+      "contacto_cifrado": "AQAB6lGXPSR8+a0C4PUzxz5DeqqXZe1rCYQ2RZpXAGUl4Z7FMRvvAyVMPU/JaEUYh2nXMU1AvYJKlWv4Mu7+zsS4JMwMC0mIgRNEctbpqbhK4PzvWJ+Q/GfXynpBc+A=",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "hI/X3/l7UP6NINCpP7NI5nG3yzlY5ptIIaVEdc7toKk=",
+      "telefono_version_indice": 1
     },
     {
       "id": "ab8107d1-4e12-5c11-8ac9-c2f8b99a35f1",
@@ -477,11 +555,13 @@
       "usuario_id": "909cbb9d-6898-5356-9df5-46f58e8c26fd",
       "seudonimo_documento": "JBiusrDylgYVk6Ws+qt7nPz74hMBqU6uCm5hZDR8Fro=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABFnZXkdFyEyEJlhFf1spyV0g6HTuvtQyomPGtpcoXmqnXICLu9iNy+DIbthfZr2eY1YNRbKn582ydILCelQ3OImJCf4d11ricCGNBhhV1tVt0A33VPCEqDob9NDI=",
+      "contacto_cifrado": "AQABErZRN+d9UAhiUCC2RRFv7tTWjKK+XeupDWPekf8kB6hGZIN/0VmZausvcWLPSkpUmGoeJdZFWhY0ZMSwg2OHp9gQJM/GT7yPLUN0xDV6TgF0rpeq+wp26L4TFQg=",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "aZwjC7KGnLnbohVoMIQQaRWuaswmezQmtuJdLbpHjNM=",
+      "telefono_version_indice": 1
     },
     {
       "id": "6bea8c8a-a7e3-574a-a10f-12c8259a9e8d",
@@ -489,11 +569,13 @@
       "usuario_id": "1e9aa3c5-58ae-5c28-bbd3-69c0e2df2ee7",
       "seudonimo_documento": "3neP6F5CQ7CEdBOyBNQy8uAoXXs8ODXYgvmJswhyt2o=",
       "version_llave": 1,
-      "contacto_cifrado": "AQABTezZ4fu/Ar2jx3Sqkw1821mVjCWkQYKuud3V1WKYf7iXJvkhS2RfNDdPxCBxtOQJuXgtqiwP8nmv4sK/qQGDYC7aAD/xTZaEQJ/4X4lD8e4NNBHJNyI8XBKHw+yx",
+      "contacto_cifrado": "AQABPvLaPv5FdIHC6zxhmQe2vQgSgZx2ZJDiaSec83PLvfPHEDqgmMhveP/8sOZJ2pQhDxWQ1c7ueUwEJvNFOojlzX7XzmowAnp6rsg7NY2qHtztd1YEReG5+CZFuS7z",
       "creado_en": "2026-12-12T12:00:00+00:00",
       "anulado_en": null,
       "anulado_por": null,
-      "anulado_motivo": null
+      "anulado_motivo": null,
+      "telefono_indice_ciego": "+4XrvSasw9iSA6SvayjvfGgFoDhkDPgMFxKXLU2U0Dg=",
+      "telefono_version_indice": 1
     }
   ]
 }

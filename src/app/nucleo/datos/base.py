@@ -63,6 +63,10 @@ class SesionBase(ABC):
         """Id de la organización de tipo 'ciudadania', o None si la semilla no la trae."""
 
     @abstractmethod
+    def organizaciones_receptoras(self) -> list[Fila]:
+        """`id`, `nombre` y `tipo` de las organizaciones a las que un administrador puede conceder lectura."""
+
+    @abstractmethod
     def resolver_qr(self, huellas: Sequence[bytes]) -> str | None:
         """Beneficiario de un QR vigente, con permisos propios (ver `protocolo.Sesion.resolver_qr`)."""
 

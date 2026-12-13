@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import base64
 import csv
+import hashlib
 import io
 import json
 import math
@@ -59,6 +60,17 @@ AVISO = (
     "teléfono, negocio ni organización de este archivo es real."
 )
 CREADO = "2026-12-12T12:00:00+00:00"
+# Texto ficticio del aviso de tratamiento de datos (Ley 1581 de 2012). Es el mismo que muestra el
+# formulario de registro; antes de un piloto con datos reales lo revisa un abogado.
+AVISO_VERSION = "v1-mvp-ficticio"
+AVISO_TEXTO = (
+    "Aviso de tratamiento de datos (versión de prueba con datos ficticios — Ley 1581 de 2012): "
+    "TRAZA usa la información que usted declara únicamente para coordinar y verificar entregas "
+    "de apoyo tras el sismo en Cali, Pereira y Manizales. Su negocio podrá aparecer como candidato "
+    "en las jornadas de las entidades que atienden su zona. Si declara su documento, se guarda solo "
+    "como seudónimo; su teléfono se guarda cifrado y nunca se publica. El observatorio público solo "
+    "muestra cifras agregadas por zona, sin datos personales."
+)
 ANULACION = {"anulado_en": None, "anulado_por": None, "anulado_motivo": None}
 
 
@@ -231,16 +243,31 @@ def main() -> None:
     por_clave = {p["clave"]: p for p in personas_ben}
     ben = {p["clave"]: uid(f"beneficiario/{p['clave']}") for p in personas_ben}
 
+    # ---- versión del aviso de tratamiento de datos
+    escribir("aviso_tratamiento", "avisos_tratamiento.json", [
+        {"version": AVISO_VERSION, "texto": AVISO_TEXTO,
+         "hash_contenido": b64(hashlib.sha256(AVISO_TEXTO.encode("utf-8")).digest()),
+         "vigente_desde": CREADO, "creado_en": CREADO, **ANULACION},
+    ])
+
     filas_ben = []
     for p in personas_ben:
         seud, version = doc("CC", p["doc"])
+        indice, version_indice = seudonimo.indice_ciego("telefono", p["tel"]) if p.get("tel") else (None, None)
         filas_ben.append({
             "id": ben[p["clave"]], "organizacion_id": p["org"], "usuario_id": p.get("usuario"),
             "seudonimo_documento": seud, "version_llave": version,
             "contacto_cifrado": contacto("beneficiario", ben[p["clave"]], p["nombre"], p["tel"]) if p.get("tel") else None,
             "creado_en": CREADO, **ANULACION,
+            "telefono_indice_ciego": None if indice is None else b64(indice), "telefono_version_indice": version_indice,
         })
     escribir("beneficiario", "beneficiarios.json", filas_ben)
+    # Todos los beneficiarios de la semilla aceptaron la versión vigente del aviso (CA-19).
+    escribir("aceptacion_aviso", "aceptaciones_aviso.json", [
+        {"id": uid(f"aceptacion_aviso/{p['clave']}"), "organizacion_id": p["org"], "beneficiario_id": ben[p["clave"]],
+         "aviso_version": AVISO_VERSION, "aceptado_en": CREADO, "creado_en": CREADO, **ANULACION}
+        for p in personas_ben
+    ])
 
     # Una entidad "toma" un registro ciudadano para verlo completo: queda quién, cuándo y por qué.
     escribir("toma_registro", "tomas_registro.json", [
@@ -249,6 +276,10 @@ def main() -> None:
          "motivo": "Figura en nuestro archivo de diciembre con un bono de arriendo (FICTICIO)",
          "creado_en": CREADO, **ANULACION},
     ])
+
+    # Ninguna entidad le concede nada a otra de entrada: por defecto una entidad no lee el padrón
+    # de otra. Las concesiones las crea el administrador de la dueña del padrón (CA-26).
+    escribir("concesion", "concesiones.json", [])
 
     filas_neg = []
     for indice, p in enumerate(personas_ben):

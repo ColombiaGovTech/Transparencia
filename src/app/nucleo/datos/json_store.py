@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ..claims import ROL_ENTREGADOR, Claims
+from ..claims import ROL_ADMIN, ROL_ENTREGADOR, Claims
 from . import esquema, politicas
 from .base import SesionBase, reloj_utc
 from .esquema import Tabla
@@ -207,6 +207,7 @@ class SesionJson(SesionBase):
             es_registro_ciudadano=self._es_registro_ciudadano,
             registros_tomados=self._registros_tomados,
             es_beneficiario_ciudadano=self._es_beneficiario_ciudadano,
+            concesion_vigente=self._concesion_vigente,
             organizacion_del_beneficiario_vigente=self._organizacion_del_beneficiario_vigente,
         )
 
@@ -277,6 +278,37 @@ class SesionJson(SesionBase):
         ciudadanas = [f for f in self._a._tablas["organizacion"].values() if f["tipo"] == "ciudadania" and f["anulado_en"] is None]
         return min(ciudadanas, key=lambda f: (f["creado_en"], f["id"]))["id"] if ciudadanas else None
 
+    def organizaciones_receptoras(self) -> list[Fila]:
+        """Equivale a traza.organizaciones_receptoras(): solo para un administrador, y solo id, nombre y tipo."""
+        c = self.claims
+        if c.rol != ROL_ADMIN or c.organizacion_id is None:
+            return []
+        otras = [
+            {"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"]}
+            for f in self._a._tablas["organizacion"].values()
+            if f["anulado_en"] is None and f["tipo"] != "ciudadania" and f["id"] != str(c.organizacion_id)
+        ]
+        return sorted(otras, key=lambda f: (f["nombre"], f["id"]))
+
+    def _concesion_vigente(self, receptora: str, duena: str) -> bool:
+        """Equivale a traza.tiene_concesion: concesión sin anular ni vencida, con ambas organizaciones vigentes.
+
+        Lee las tablas sin pasar por las políticas, como la función del dueño en PostgreSQL.
+        """
+        organizaciones = self._a._tablas["organizacion"]
+        for org in (receptora, duena):
+            if org not in organizaciones or organizaciones[org]["anulado_en"] is not None:
+                return False
+        ahora = self.reloj()
+        return any(
+            c["organizacion_id"] == duena
+            and c["organizacion_receptora_id"] == receptora
+            and c["alcance"] == "datos_personales_padron"
+            and c["anulado_en"] is None
+            and datetime.fromisoformat(c["vence_en"]) > ahora
+            for c in self._a._tablas["concesion"].values()
+        )
+
     # ----------------------------------------------------------------- lectura
     def _ve(self, t: Tabla, fila: Fila) -> bool:
         return politicas.puede_ver(t.nombre, self.claims, fila, self._ctx)
@@ -305,6 +337,17 @@ class SesionJson(SesionBase):
             if col.referencia is not None and valor is not None and valor not in self._a._tablas[col.referencia]:
                 raise Conflicto(f"{t.nombre}.{col.nombre}: {valor} no existe en {col.referencia}.")
 
+    def _comprobar_unico_vigente(self, t: Tabla, fila: Fila) -> None:
+        """El índice único parcial (WHERE anulado_en IS NULL) de PostgreSQL, sobre todas las filas, vistas o no."""
+        unico = esquema.UNICOS_VIGENTES.get(t.nombre)
+        if unico is None or fila["anulado_en"] is not None:
+            return
+        if any(
+            f[t.pk] != fila[t.pk] and f["anulado_en"] is None and all(f[c] == fila[c] for c in unico)
+            for f in self._a._tablas[t.nombre].values()
+        ):
+            raise Conflicto(f"{t.nombre}: ya hay una vigente con esos valores ({', '.join(unico)}).")
+
     def insertar_fila(self, t: Tabla, fila: Fila) -> Fila:
         # El mismo orden que PostgreSQL: primero la política de acceso, después la llave
         # primaria y las referencias. Quien no puede escribir no se entera de qué existe.
@@ -312,12 +355,7 @@ class SesionJson(SesionBase):
             raise Prohibido(f"La sesión no puede insertar en {t.nombre} (política de acceso por fila).")
         if fila[t.pk] in self._a._tablas[t.nombre]:
             raise Conflicto(f"{t.nombre}: ya existe {t.pk}={fila[t.pk]}.")
-        unico = esquema.UNICOS_VIGENTES.get(t.nombre)
-        if unico is not None and any(
-            f["anulado_en"] is None and all(f[c] == fila[c] for c in unico)
-            for f in self._a._tablas[t.nombre].values()
-        ):
-            raise Conflicto(f"{t.nombre}: ya hay una vigente con esos valores ({', '.join(unico)}).")
+        self._comprobar_unico_vigente(t, fila)
         self._comprobar_referencias(t, fila)
         self._antes_de_mutar(t.nombre)
         self._a._tablas[t.nombre][fila[t.pk]] = copy.deepcopy(fila)
@@ -328,6 +366,7 @@ class SesionJson(SesionBase):
         antigua = self._a._tablas[t.nombre][pk]
         if not (politicas.puede_actualizar(t.nombre, self.claims, antigua, nueva, self._ctx) and self._ve(t, nueva)):
             raise Prohibido(f"La sesión no puede modificar {t.nombre} {pk} (política de acceso por fila).")
+        self._comprobar_unico_vigente(t, nueva)
         self._comprobar_referencias(t, nueva)
         self._antes_de_mutar(t.nombre)
         self._a._tablas[t.nombre][pk] = nueva

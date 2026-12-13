@@ -14,20 +14,39 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 from collections.abc import Mapping
+from datetime import datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from ...nucleo import eventos, seudonimo, simulacion
+from ...nucleo import configuracion, simulacion
 from ...nucleo import sesion as sesion_nucleo
 from ...nucleo.claims import ROL_ADMIN, ROL_COMERCIANTE, ROL_ENTIDAD, ROL_ENTREGADOR
+from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Conflicto, Fila, NoEncontrado, Prohibido, RegistroAnulado, Sesion, ValorInvalido
 from ...nucleo.sesion import EnlaceEmitido, EnlaceNoEmitido
+from . import beneficiarios
+from .beneficiarios import AvisoNoAceptado, TelefonoAmbiguo
 
-__all__ = ["EnlaceEmitido", "EnlaceNoEmitido"]
+__all__ = [
+    "ALCANCE_DATOS_PERSONALES",
+    "AvisoNoAceptado",
+    "EnlaceEmitido",
+    "EnlaceNoEmitido",
+    "TelefonoAmbiguo",
+    "anular_concesion",
+    "conceder_lectura",
+    "listar_concesiones",
+    "listar_organizaciones_receptoras",
+    "listar_padron_concedido",
+    "obtener_beneficiario_concedido",
+]
 
 ISSUES = (12, 24)
+
+# Único alcance de una concesión: los datos personales del padrón de quien concede.
+# No incluye puntajes, coincidencias ni jornadas.
+ALCANCE_DATOS_PERSONALES = "datos_personales_padron"
 
 
 def obtener_organizacion(sesion: Sesion, organizacion_id: UUID | str) -> Fila | None:
@@ -53,7 +72,158 @@ def emitir_enlace_de_acceso(sesion: Sesion, *, usuario_id: UUID) -> EnlaceEmitid
     return sesion_nucleo.emitir_enlace(sesion, usuario_id)
 
 
-# SIMULADO: lo reemplaza el issue #12
+def aviso_vigente(sesion: Sesion) -> Fila:
+    """La versión del aviso de tratamiento de datos que se le muestra hoy a quien se registra.
+
+    Trae `version`, `texto` y `hash_contenido` (SHA-256 del texto, en base64). El registro muestra ese
+    texto y, al confirmar, pasa `version` a `crear_beneficiario`. Lanza `AvisoNoAceptado` si no hay
+    ninguna versión publicada.
+    """
+    return beneficiarios.aviso_vigente(sesion)
+
+
+
+
+def conceder_lectura(
+    sesion: Sesion, *, organizacion_receptora_id: UUID | str, dias: int | None = None
+) -> Fila:
+    """El administrador concede a otra entidad la lectura de los datos personales de su padrón (CA-26).
+
+    Solo con la sesión de un administrador: la organización que concede es la suya, la
+    dueña del padrón, y quedan registrados él como autor y la fecha de vencimiento, que es
+    obligatoria. `dias` es la vigencia; sin ella se usa `seguridad.acceso.vigencia_concesion_dias`
+    (30 por defecto, entre 1 y 365). La receptora lee los beneficiarios sin anular de ese
+    padrón mientras la concesión esté vigente y ambas organizaciones lo estén; no escribe,
+    ni ve puntajes, coincidencias o jornadas.
+
+    Hay una sola concesión sin anular por pareja. Si la anterior ya venció se anula aquí,
+    con su motivo, y se concede la nueva; si sigue vigente, lanza `Conflicto`: se anula
+    primero. Lanza `Prohibido` si quien llama no es administrador, `ValorInvalido` si la
+    receptora es la propia organización o `dias` está fuera de rango, y `Conflicto` si la
+    receptora no existe. Deja auditoría en la misma transacción.
+    """
+    claims = sesion.claims
+    if claims.rol != ROL_ADMIN or claims.organizacion_id is None or claims.usuario_id is None:
+        raise Prohibido("Solo el administrador de la organización dueña del padrón concede lecturas.")
+    receptora = esquema.normalizar_uuid(organizacion_receptora_id)
+    propia = str(claims.organizacion_id)
+    if receptora == propia:
+        raise ValorInvalido("Una organización no se concede a sí misma.")
+    minimo, maximo = configuracion.limites_de_acceso("vigencia_concesion_dias")
+    if dias is None:
+        dias = configuracion.vigencia_concesion_dias()
+    if isinstance(dias, bool) or not isinstance(dias, int) or not minimo <= dias <= maximo:
+        raise ValorInvalido(f"La vigencia de una concesión va de {minimo} a {maximo} días.")
+
+    repo = sesion.repo("identidad")
+    ahora = sesion.reloj()
+    previa = next((
+        c for c in repo.listar("concesion")
+        if c["organizacion_id"] == propia and c["organizacion_receptora_id"] == receptora
+    ), None)
+    if previa is not None:
+        if datetime.fromisoformat(previa["vence_en"]) > ahora:
+            raise Conflicto(
+                f"Ya hay una concesión vigente a esa organización (vence el {previa['vence_en']}). "
+                "Anúlela antes de conceder otra."
+            )
+        repo.anular("concesion", previa["id"], f"venció el {previa['vence_en']}; la reemplaza una concesión nueva")
+
+    concesion = repo.insertar("concesion", {
+        "organizacion_receptora_id": receptora,
+        "alcance": ALCANCE_DATOS_PERSONALES,
+        "creado_por": str(claims.usuario_id),
+        "vence_en": ahora + timedelta(days=dias),
+    })
+    repo.auditar("concesion.concedida", "concesion", concesion["id"], {
+        "organizacion_receptora_id": receptora, "alcance": ALCANCE_DATOS_PERSONALES, "vence_en": concesion["vence_en"],
+    })
+    return concesion
+
+
+def listar_organizaciones_receptoras(sesion: Sesion) -> list[Fila]:
+    """A quién puede el administrador concederle lectura: `id`, `nombre` y `tipo` de cada una, por nombre.
+
+    Son las demás organizaciones vigentes, sin la propia ni el registro ciudadano. Es lo único que
+    un administrador sabe de las organizaciones ajenas, y la lista no dice si ya tiene una
+    concesión con alguna (para eso, `listar_concesiones`). Cualquier otro rol recibe una lista vacía.
+    """
+    return sesion.organizaciones_receptoras()
+
+
+def listar_concesiones(sesion: Sesion, *, incluir_anuladas: bool = False) -> list[Fila]:
+    """Las concesiones de la organización de un administrador: las que dio y las que recibió.
+
+    Cada fila trae `organizacion_id` (quien concede) y `organizacion_receptora_id`, `vence_en`
+    y las marcas de anulación. Vigente es la que no está anulada ni vencida. Cualquier otro
+    rol recibe una lista vacía.
+    """
+    return sesion.repo("identidad").listar("concesion", incluir_anuladas=incluir_anuladas)
+
+
+def anular_concesion(sesion: Sesion, concesion_id: UUID | str, motivo: str) -> Fila:
+    """Anula una concesión con fecha, autor y motivo; la receptora deja de leer en la siguiente petición.
+
+    Solo la anula el administrador de la organización que la concedió: el de la receptora
+    la ve, pero lanza `Prohibido`. Un rol sin acceso a la tabla recibe `NoEncontrado`.
+    Anular exige motivo (`ValorInvalido` si falta). La fila no se borra. Deja auditoría en la
+    misma transacción, sin copiar el motivo: es texto libre, la bitácora no se corrige y el
+    motivo ya queda en la propia concesión, que es la que se consulta.
+    """
+    repo = sesion.repo("identidad")
+    anulada = repo.anular("concesion", concesion_id, motivo)
+    repo.auditar("concesion.anulada", "concesion", anulada["id"], {
+        "organizacion_receptora_id": anulada["organizacion_receptora_id"],
+    })
+    return anulada
+
+
+def listar_padron_concedido(sesion: Sesion, organizacion_duena_id: UUID | str) -> list[Fila]:
+    """Beneficiarios sin anular del padrón de otra entidad, mientras esta le haya concedido su lectura (CA-26).
+
+    Es la única vía por contrato a lo que una concesión abre: `listar_beneficiarios` y
+    `obtener_beneficiario` siguen entregando solo el padrón propio, para que conciliación,
+    puntaje, entregas y observatorio no mezclen a las personas de otra entidad en sus cálculos.
+    Sin concesión vigente, o con alguna de las dos organizaciones anulada (CL-11), devuelve la
+    lista vacía. Si devuelve filas deja en la bitácora, en la misma transacción, quién consultó,
+    de qué organización y qué beneficiarios (por identificador interno), sin copiar sus datos
+    (CA-14). Solo para quien lee lo de su organización (entidad, admin o consulta); la propia
+    organización no es una concesión (`ValorInvalido`).
+    """
+    duena = esquema.normalizar_uuid(organizacion_duena_id)
+    if not sesion.claims.es_de_entidad:
+        return []
+    if duena == str(sesion.claims.organizacion_id):
+        raise ValorInvalido("El padrón de la propia organización se lee con listar_beneficiarios.")
+    repo = sesion.repo("identidad")
+    filas = repo.listar("beneficiario", filtros={"organizacion_id": duena})
+    if filas:
+        repo.auditar("beneficiario.consultado_por_concesion", "organizacion", duena, {
+            "beneficiario_ids": [f["id"] for f in filas],
+        })
+    return filas
+
+
+def obtener_beneficiario_concedido(sesion: Sesion, beneficiario_id: UUID | str) -> Fila | None:
+    """Un beneficiario de otra entidad que le concedió su padrón a la de la sesión, o None.
+
+    None si no existe, si es del padrón propio (para esos, `obtener_beneficiario`) o si no hay
+    concesión vigente. Cuando lo devuelve deja la consulta en la bitácora (CA-14): quién, a qué
+    beneficiario y cuándo, sin copiar el dato.
+    """
+    repo = sesion.repo("identidad")
+    try:
+        fila = repo.obtener("beneficiario", beneficiario_id)
+    except ValorInvalido:
+        return None
+    if fila is None or not sesion_nucleo.solo_por_concesion(sesion, fila):
+        return None
+    repo.auditar("beneficiario.consultado_por_concesion", "beneficiario", fila["id"], {
+        "organizacion_duena_id": fila["organizacion_id"],
+    })
+    return fila
+
+
 def crear_beneficiario(
     sesion: Sesion,
     *,
@@ -61,82 +231,70 @@ def crear_beneficiario(
     numero_documento: str,
     contacto: Mapping[str, str],
     usuario_id: UUID | None = None,
+    aviso_version: str | None = None,
 ) -> Fila:
-    """Registra un beneficiario en la organización de la sesión.
+    """Registra un beneficiario en la organización de la sesión, con la aceptación del aviso (CA-19).
 
-    Guarda el seudónimo del documento (`nucleo.seudonimo`) y el contacto cifrado con
-    `campo="contacto_cifrado"`; el documento y el contacto nunca quedan en claro.
-    Publica `BeneficiarioRegistrado` en la misma transacción. Si la organización ya tiene
-    a esa persona, lanza `Conflicto`: un mismo documento es un solo beneficiario.
+    `aviso_version` es la versión del aviso de tratamiento de datos que la persona aceptó. Si no se
+    indica se toma `contacto["aviso_version"]` y, si tampoco está, la vigente: quien llama afirma que la
+    persona aceptó el texto que se le mostró, y la auditoría (`aviso.aceptado`) deja de dónde salió la
+    versión. Los canales con la persona presente (web, chat) pasan la versión que mostraron. Una versión
+    vacía o no publicada es `AvisoNoAceptado` y no se guarda nada.
 
-    Quien llama como comerciante se registra a sí mismo: el beneficiario queda con su
-    `usuario_id` y en la organización de registro ciudadano (`sesion.organizacion_ciudadana()`),
-    sin importar la organización de su sesión. Si pide a nombre de otro lanza `Prohibido`.
+    Guarda el seudónimo del documento (`nucleo.seudonimo`) con la versión de su llave, el contacto
+    cifrado con `campo="contacto_cifrado"` y, si trae `telefono`, su índice ciego; el documento y el
+    contacto nunca quedan en claro. Registra la aceptación (versión y fecha) y publica
+    `BeneficiarioRegistrado` en la misma transacción: quien llama no lo publica de nuevo. Si la
+    organización ya tiene a esa persona, lanza `Conflicto`: un mismo documento es un solo beneficiario.
+
+    Quien llama como comerciante se registra a sí mismo: el beneficiario queda con su `usuario_id` y en la
+    organización de registro ciudadano (`sesion.organizacion_ciudadana()`), con su membresía de
+    comerciante allí, sin importar la organización de su sesión. Si pide a nombre de otro lanza
+    `Prohibido`. Devuelve la fila con el seudónimo y el contacto cifrado: quien la reciba no la devuelve a
+    la API (`esquema.proyectar` los quita). Los errores de forma (documento, teléfono) son `ValorInvalido`.
     """
-    organizacion: str | None = None
-    if sesion.claims.rol == ROL_COMERCIANTE:
-        # Un comerciante se registra a sí mismo y queda en el registro ciudadano, no en el padrón
-        # de ninguna entidad; ninguna lo ve hasta que una lo toma (`tomar_registro`).
-        if sesion.claims.usuario_id is None or usuario_id not in (None, sesion.claims.usuario_id):
-            raise Prohibido("Un comerciante solo registra su propia cuenta.")
-        usuario_id = sesion.claims.usuario_id
-        organizacion = sesion.organizacion_ciudadana()
-        if organizacion is None:
-            raise NoEncontrado("No existe la organización de registro ciudadano.")
-    if buscar_beneficiario_por_documento(sesion, tipo_documento, numero_documento) is not None:
-        raise Conflicto("Esa persona ya está en el padrón de la organización.")
-    sello, version = seudonimo.seudonimo_documento(tipo_documento, numero_documento)
-    id_fila = str(uuid4())
-    cuerpo = json.dumps(dict(contacto), ensure_ascii=False, sort_keys=True)
-    valores: dict[str, Any] = {
-        "id": id_fila,
-        "usuario_id": None if usuario_id is None else str(usuario_id),
-        "seudonimo_documento": sello,
-        "version_llave": version,
-        "contacto_cifrado": seudonimo.cifrar_campo(
-            cuerpo, tabla="beneficiario", campo="contacto_cifrado", id_fila=id_fila
-        ),
-    }
-    if organizacion is not None:
-        valores["organizacion_id"] = organizacion
-    fila = sesion.repo("identidad").insertar("beneficiario", valores)
-    if organizacion is not None:
-        _dar_membresia_ciudadana(sesion, usuario_id, organizacion)
-    eventos.publicar(
-        eventos.BeneficiarioRegistrado(beneficiario_id=UUID(id_fila), organizacion_id=UUID(fila["organizacion_id"])),
-        sesion,
+    return beneficiarios.crear_beneficiario(
+        sesion, tipo_documento=tipo_documento, numero_documento=numero_documento,
+        contacto=contacto, usuario_id=usuario_id, aviso_version=aviso_version,
     )
-    return fila
 
 
-def _dar_membresia_ciudadana(sesion: Sesion, usuario_id: UUID, ciudadana: str) -> None:
-    """Membresía de comerciante en el registro ciudadano para quien se registra por su cuenta.
-
-    Sin ella no tendría organización con la que iniciar sesión, y la entidad que lo tome no podría
-    emitirle su enlace de acceso (`tomar_registro` la pasa a esa entidad). Quien ya tiene una
-    membresía vigente, en la organización que sea, conserva esa. El nombre es genérico a propósito:
-    el nombre de la persona va solo en su contacto cifrado.
-    """
-    repo = sesion.repo("identidad")
-    if repo.listar("usuario_organizacion", filtros={"usuario_id": str(usuario_id)}):
-        return
-    repo.insertar("usuario_organizacion", {
-        "usuario_id": str(usuario_id), "organizacion_id": ciudadana, "rol": "comerciante",
-        "nombre_visible": "Comerciante del registro ciudadano",
-    })
-
-
-# SIMULADO: lo reemplaza el issue #12
 def buscar_beneficiario_por_documento(
     sesion: Sesion, tipo_documento: str, numero_documento: str
 ) -> Fila | None:
-    """Busca por seudónimo con cada versión de llave configurada (`seudonimos_candidatos`)."""
-    repo = sesion.repo("identidad")
-    for sello, _ in seudonimo.seudonimos_candidatos(tipo_documento, numero_documento):
-        encontrados = repo.listar("beneficiario", filtros={"seudonimo_documento": sello})
-        if encontrados:
-            return encontrados[0]
-    return None
+    """Busca por seudónimo con cada versión de llave configurada (`seudonimos_candidatos`).
+
+    Cada seudónimo se compara con la llave de la versión que guarda (CL-6). Si el beneficiario guarda
+    una versión anterior a la activa y quien busca puede escribirlo (quien opera su organización o el
+    propio comerciante), el seudónimo se recalcula con la llave vigente. Solo ve lo que la sesión puede
+    ver; con dos filas visibles, primero la de su organización. Solo en el padrón propio: que otra
+    entidad le haya concedido su lectura no hace que una persona de ese padrón cuente como ya registrada aquí.
+    """
+    return beneficiarios.buscar_beneficiario_por_documento(sesion, tipo_documento, numero_documento)
+
+
+def buscar_beneficiario_por_telefono(sesion: Sesion, telefono: str) -> Fila | None:
+    """Busca por el índice ciego del teléfono, sin descifrar ningún contacto.
+
+    Si más de un beneficiario visible comparte el teléfono lanza `TelefonoAmbiguo`: quien llama pide otro
+    dato en vez de escoger uno.
+    """
+    return beneficiarios.buscar_beneficiario_por_telefono(sesion, telefono)
+
+
+def consultar_contacto(sesion: Sesion, beneficiario_id: UUID | str) -> dict[str, Any]:
+    """El contacto descifrado de un beneficiario, solo para quien la matriz de acceso lo permite.
+
+    Comerciante: el suyo. Operador, administrador y consulta: el de su organización y, mientras dure
+    una concesión de lectura (CA-26), el del padrón concedido, con motivo `concesion` en la bitácora.
+    Entregador y visitante: nada (`Prohibido`). Un beneficiario inexistente, ajeno o anulado da el mismo
+    `NoEncontrado`.
+    Cada consulta queda en la auditoría (quién, qué beneficiario por id interno, cuándo) sin copiar el
+    dato; si la entrada no se puede escribir, no se devuelve nada. Es la vía de las personas; el único
+    otro lugar que descifra el contacto es `emitir_enlace_de_acceso`, que lo hace por el mismo punto
+    (`nucleo.contacto`) y deja la misma entrada, con `motivo: enlace_de_acceso`.
+    """
+    return beneficiarios.consultar_contacto(sesion, beneficiario_id)
 
 
 # SIMULADO: lo reemplaza el issue #12
@@ -144,19 +302,24 @@ def listar_beneficiarios(sesion: Sesion) -> list[Fila]:
     """Padrón vigente de la organización de la sesión, el que su rol alcanza a ver.
 
     Para una entidad suma los registros ciudadanos que tiene tomados (`tomar_registro`) y
-    ningún otro. Lo piden conciliación, puntaje y observatorio. Las filas traen el seudónimo del
+    ningún otro, tampoco el de una entidad que le concedió su lectura (`listar_padron_concedido`).
+    Lo piden conciliación, puntaje y observatorio. Las filas traen el seudónimo del
     documento: quien las reciba no lo devuelve a la API (`esquema.proyectar` lo quita).
     """
-    return sesion.repo("identidad").listar("beneficiario")
+    return [f for f in sesion.repo("identidad").listar("beneficiario") if not sesion_nucleo.solo_por_concesion(sesion, f)]
 
 
 # SIMULADO: lo reemplaza el issue #12
 def obtener_beneficiario(sesion: Sesion, beneficiario_id: UUID | str) -> Fila | None:
-    """Un beneficiario, o None si no existe o la sesión no puede verlo."""
+    """Un beneficiario del padrón propio, o None si no existe o la sesión no puede verlo.
+
+    Una concesión de otra entidad no lo abre aquí: para esos, `obtener_beneficiario_concedido`.
+    """
     try:
-        return sesion.repo("identidad").obtener("beneficiario", beneficiario_id)
+        fila = sesion.repo("identidad").obtener("beneficiario", beneficiario_id)
     except ValorInvalido:
         return None
+    return None if fila is None or sesion_nucleo.solo_por_concesion(sesion, fila) else fila
 
 
 # SIMULADO: lo reemplaza el issue #12

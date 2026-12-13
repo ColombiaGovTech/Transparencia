@@ -14,11 +14,15 @@ from app.nucleo.datos.semilla import DIR_SEMILLA, ErrorDeSemilla, leer_semilla
 from .conftest import SRC
 
 
+# La semilla no concede nada a propósito: por defecto ninguna entidad lee el padrón de otra (CA-2).
+VACIAS_A_PROPOSITO = {"concesion"}
+
+
 def test_hay_un_archivo_por_tabla_con_exactamente_sus_columnas():
     for t in esquema.TABLAS.values():
         doc = json.loads((DIR_SEMILLA / t.archivo).read_text(encoding="utf-8"))
         assert doc["tabla"] == t.nombre
-        assert doc["filas"], f"{t.archivo} no trae filas"
+        assert doc["filas"] or t.nombre in VACIAS_A_PROPOSITO, f"{t.archivo} no trae filas"
         for fila in doc["filas"]:
             assert set(fila) == set(t.nombres), t.archivo
 

@@ -1,0 +1,17 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "aviso_tratamiento",
+  "filas": [
+    {
+      "version": "v1-mvp-ficticio",
+      "texto": "Aviso de tratamiento de datos (versión de prueba con datos ficticios — Ley 1581 de 2012): TRAZA usa la información que usted declara únicamente para coordinar y verificar entregas de apoyo tras el sismo en Cali, Pereira y Manizales. Su negocio podrá aparecer como candidato en las jornadas de las entidades que atienden su zona. Si declara su documento, se guarda solo como seudónimo; su teléfono se guarda cifrado y nunca se publica. El observatorio público solo muestra cifras agregadas por zona, sin datos personales.",
+      "hash_contenido": "ZWCD329mSAkFec5Q7iiKTJt+LV7+Vv/DeMDp2OpMOi4=",
+      "vigente_desde": "2026-12-12T12:00:00+00:00",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

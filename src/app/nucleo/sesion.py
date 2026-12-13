@@ -60,7 +60,6 @@ import base64
 import binascii
 import hashlib
 import hmac
-import json
 import logging
 import secrets
 import threading
@@ -76,9 +75,9 @@ from fastapi import HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from ..config import allowed_origins
-from . import configuracion, credenciales, datos, limite, seudonimo
+from . import configuracion, contacto, credenciales, datos, limite, seudonimo
 from .claims import ROL_COMERCIANTE, SIN_CLAIMS, Claims
-from .datos.protocolo import Sesion, SesionAcceso
+from .datos.protocolo import Fila, Sesion, SesionAcceso
 
 log = logging.getLogger("traza.sesion")
 
@@ -426,22 +425,36 @@ class EnlaceNoEmitido(Exception):
         )
 
 
+def solo_por_concesion(s: Sesion, fila: Fila) -> bool:
+    """La sesión lee este beneficiario únicamente porque su organización tiene una concesión vigente (CA-26).
+
+    Es de la sesión el que pertenece a su organización, el del registro ciudadano que tomó (la base
+    solo lo entrega con la toma) y el propio del comerciante. Cualquier otro que la base entregue es
+    del padrón de otra entidad que le concedió su lectura. Quien usa el padrón para otra cosa que no
+    sea esa lectura (buscar, emitir un enlace, cruzar) descarta estas filas.
+    """
+    claims = s.claims
+    propio = claims.usuario_id is not None and fila.get("usuario_id") == str(claims.usuario_id)
+    propias = {str(claims.organizacion_id), s.organizacion_ciudadana()}
+    return fila["organizacion_id"] not in propias and not propio
+
+
 def _telefono_registrado(s: Sesion, usuario_id: str) -> str | None:
     """El teléfono del registro del comerciante, descifrado de `beneficiario.contacto_cifrado`.
 
-    Se lee con los claims de quien emite: solo ve los beneficiarios de su organización.
-    Exactamente un beneficiario vigente de esa persona, con teléfono; si no, None.
+    Se lee con los claims de quien emite, sin el padrón de otra entidad que le haya concedido su
+    lectura: ese no se descifra por esta vía. Exactamente un beneficiario vigente de esa persona,
+    con teléfono; si no, None. El descifrado pasa por `contacto.leer_contacto`, así que cada lectura
+    del teléfono deja su entrada de auditoría de consulta de dato personal (CA-14), además de la del enlace.
     """
-    filas = s.repo("identidad").listar("beneficiario", filtros={"usuario_id": usuario_id})
+    filas = [
+        f for f in s.repo("identidad").listar("beneficiario", filtros={"usuario_id": usuario_id})
+        if not solo_por_concesion(s, f)
+    ]
     if len(filas) != 1 or not filas[0].get("contacto_cifrado"):
         return None
-    fila = filas[0]
     try:
-        claro = seudonimo.descifrar_campo(
-            base64.b64decode(fila["contacto_cifrado"]), tabla="beneficiario", campo="contacto_cifrado",
-            id_fila=fila["id"],
-        )
-        telefono = json.loads(claro).get("telefono")
+        telefono = contacto.leer_contacto(s, filas[0], motivo="enlace_de_acceso").get("telefono")
     except (ValueError, TypeError, AttributeError, binascii.Error):
         return None
     return telefono if isinstance(telefono, str) and telefono.strip() else None

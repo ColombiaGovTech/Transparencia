@@ -42,6 +42,7 @@ FUNCIONES_DEL_DUENO = {
     "resolver_qr", "anular_qr_del_beneficiario",
     "acceso_tomar_membresia",
     "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano",
+    "tiene_concesion", "organizaciones_receptoras",
     "organizaciones_para_simulacion",
 }
 
@@ -211,7 +212,7 @@ def test_las_funciones_con_privilegios_del_dueno_estan_endurecidas(base_pg):
 
 
 @pytest.mark.parametrize("mecanismo", ["aplicacion", "administrador"])
-def test_delete_y_truncate_fallan_en_toda_tabla(base_pg, personas, mecanismo):
+def test_delete_y_truncate_fallan_en_toda_tabla(base_pg, personas, ids, mecanismo):
     # Una fila de auditoría para que el DELETE por fila tenga algo que borrar.
     with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
         conn.execute("INSERT INTO traza.auditoria (accion, entidad) VALUES ('prueba', 'prueba')")
@@ -232,6 +233,12 @@ def test_delete_y_truncate_fallan_en_toda_tabla(base_pg, personas, mecanismo):
             " VALUES (%s, %s, %s, 1, %s, 1, %s, now() + interval '1 hour')",
             (str(personas["admin_a"].usuario_id), str(personas["admin_a"].organizacion_id), b"\x03" * 32,
              b"\x04" * 32, str(personas["admin_a"].usuario_id)),
+        )
+        # La semilla no concede nada: una concesión para la tabla de concesiones.
+        admin.execute(
+            "INSERT INTO traza.concesion (organizacion_id, organizacion_receptora_id, alcance, creado_por, vence_en)"
+            " VALUES (%s, %s, 'datos_personales_padron', %s, now() + interval '30 days')",
+            (ids.org_a, ids.org_b, str(personas["admin_a"].usuario_id)),
         )
         tablas = tablas_del_esquema(admin)
         antes = {t: admin.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(t))).fetchone()[0] for t in tablas}

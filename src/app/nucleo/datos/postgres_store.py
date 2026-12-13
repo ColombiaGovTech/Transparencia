@@ -350,6 +350,10 @@ class SesionPostgres(SesionBase):
         fila = self._ejecutar(sql.SQL("SELECT traza.organizacion_ciudadana() AS id")).fetchone()
         return None if fila is None or fila["id"] is None else str(fila["id"])
 
+    def organizaciones_receptoras(self) -> list[Fila]:
+        filas = self._ejecutar(sql.SQL("SELECT id, nombre, tipo FROM traza.organizaciones_receptoras()")).fetchall()
+        return [{"id": str(f["id"]), "nombre": f["nombre"], "tipo": f["tipo"]} for f in filas]
+
     def resolver_qr(self, huellas: Sequence[bytes]) -> str | None:
         if not huellas:
             return None

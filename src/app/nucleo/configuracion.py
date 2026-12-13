@@ -35,6 +35,7 @@ ACCESO_POR_DEFECTO = {
     "intentos_maximos": 5,
     "bloqueo_minutos": 15,
     "vigencia_enlace_horas": 24,
+    "vigencia_concesion_dias": 30,  # concesión de lectura entre entidades (CA-26)
     "scrypt_n": 2**17,  # OWASP: scrypt N=2^17, r=8, p=1 (128 MiB por verificación)
     "verificaciones_simultaneas": 2,  # tope de scrypt a la vez: 2 x 128 MiB
     "espera_verificacion_segundos": 3,
@@ -50,6 +51,7 @@ _ACCESO_LIMITES = {
     "intentos_maximos": (1, 100),
     "bloqueo_minutos": (1, 24 * 60),
     "vigencia_enlace_horas": (1, 24 * 7),
+    "vigencia_concesion_dias": (1, 365),
     "scrypt_n": (2**10, 2**20),
     "verificaciones_simultaneas": (1, 16),
     "espera_verificacion_segundos": (1, 10),
@@ -133,6 +135,31 @@ def _validar_llaves(
     return ejemplos
 
 
+def _llaves_repetidas(config: dict[str, Any]) -> list[str]:
+    """Rutas de las llaves cuyo valor se repite en otro bloque.
+
+    Cada bloque cumple una función: el índice ciego del teléfono con la llave del documento se
+    podría cruzar con el seudónimo (CA-17), y la de cifrado o la de sesión no deben servir de
+    HMAC para nada más. Solo se informan nombres de claves, nunca valores.
+    """
+    vistas: dict[bytes, str] = {}
+    repetidas: list[str] = []
+    for nombre, _, _ in BLOQUES_DE_LLAVES:
+        llaves = _obtener(config, f"seguridad.{nombre}.llaves")
+        if not isinstance(llaves, dict):
+            continue
+        for version, valor in llaves.items():
+            crudo = _decodificar_llave(valor)
+            if crudo is None:
+                continue
+            ruta = f"seguridad.{nombre}.llaves.{version}"
+            previa = vistas.get(crudo)
+            if previa is not None and previa.split(".")[1] != nombre:
+                repetidas.append(f"{ruta} (repite {previa})")
+            vistas.setdefault(crudo, ruta)
+    return repetidas
+
+
 def _redes_validas(valores: list[Any]) -> bool:
     try:
         for v in valores:
@@ -175,6 +202,8 @@ def validar(config: dict[str, Any] | None = None) -> None:
     ejemplos: list[str] = []
     for nombre, exacta, minima in BLOQUES_DE_LLAVES:
         ejemplos += _validar_llaves(config, nombre, exacta, minima, faltantes, invalidas)
+
+    invalidas += _llaves_repetidas(config)
 
     acceso = _obtener(config, "seguridad.acceso")
     if acceso is not None and not isinstance(acceso, dict):
@@ -248,6 +277,16 @@ def acceso() -> dict[str, int]:
     """Parámetros de inicio de sesión y bloqueo, con sus valores por defecto."""
     propios = _obtener(get_config(), "seguridad.acceso") or {}
     return {clave: int(propios.get(clave, defecto)) for clave, defecto in ACCESO_POR_DEFECTO.items()}
+
+
+def vigencia_concesion_dias() -> int:
+    """Días que dura por defecto una concesión de lectura entre entidades (30 si no se configura)."""
+    return acceso()["vigencia_concesion_dias"]
+
+
+def limites_de_acceso(clave: str) -> tuple[int, int]:
+    """Mínimo y máximo que admite un parámetro de `seguridad.acceso`."""
+    return _ACCESO_LIMITES[clave]
 
 
 def red() -> tuple[str | None, list[ipaddress.IPv4Network | ipaddress.IPv6Network]]:

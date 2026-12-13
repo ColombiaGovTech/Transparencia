@@ -6,10 +6,14 @@ Entidades del dominio, no un esquema de base de datos. Personas, negocios, ayuda
 erDiagram
   BENEFICIARIO ||--o{ NEGOCIO : tiene
   BENEFICIARIO ||--o{ IDENTIFICADOR_QR : "tiene, uno vigente"
+  BENEFICIARIO ||--o{ ACEPTACION_AVISO : acepta
+  AVISO_TRATAMIENTO ||--o{ ACEPTACION_AVISO : "versión aceptada"
   BENEFICIARIO ||--o{ PUNTAJE : "por tipo de apoyo y periodo"
   PUNTAJE ||--o{ MOTIVO_PUNTAJE : explica
   NEGOCIO }o--|| ZONA : "se ubica en"
   ORGANIZACION ||--o{ USUARIO_ORGANIZACION : tiene
+  ORGANIZACION ||--o{ CONCESION : "concede la lectura de su padrón"
+  ORGANIZACION ||--o{ CONCESION : "recibe la lectura de otro padrón"
   ORGANIZACION ||--o{ PROGRAMA : ofrece
   ORGANIZACION ||--o{ IMPORTACION : carga
   IMPORTACION ||--o{ REGISTRO_ORIGEN : contiene
@@ -29,12 +33,15 @@ erDiagram
 | Grupo | Entidad | Qué es | Módulo dueño |
 |---|---|---|---|
 | Quién recibe | Beneficiario | Persona registrada. Su documento se guarda como seudónimo y sus datos de contacto, cifrados | Identidad y acceso |
+| | Aviso de tratamiento de datos | Cada versión del texto que se le muestra a la persona, con su fecha de vigencia y el hash de su contenido. Una versión publicada no cambia | Identidad y acceso |
+| | Aceptación del aviso | Cuándo y qué versión del aviso aceptó cada beneficiario. El registro la exige antes de guardar | Identidad y acceso |
 | | Negocio | Establecimiento afectado; un beneficiario puede tener varios. Pertenece a una zona | Registro y canales |
 | | Identificador QR | Código opaco y revocable de cada beneficiario; solo uno vigente | Identidad y acceso |
 | | Puntaje de recepción previa | Probabilidad por tipo de apoyo y periodo. Cada recálculo agrega una fila con el valor, la fecha y la versión de los parámetros; nada se sobrescribe | Puntaje |
 | | Motivo del puntaje | Evidencia que cuenta o que no cuenta, con su peso, su certeza, su fuente y, si no cuenta, la razón. La entidad ve el detalle de las suyas; las de otras entidades solo como una línea agregada | Puntaje |
 | Quién ayuda | Organización | Alcaldía, fundación, empresa o veedor | Identidad y acceso |
 | | Usuario de organización | Persona con un rol dentro de una entidad | Identidad y acceso |
+| | Concesión | Permiso de una entidad (dueña del padrón) para que otra lea los datos personales de ese padrón. Vence siempre, se anula con fecha, autor y motivo, y no incluye puntajes, coincidencias ni jornadas | Identidad y acceso |
 | | Programa | Línea de apoyo de una organización; define el periodo del puntaje | Jornadas y entregas |
 | | Entregador | Persona con cuenta propia que distribuye | Identidad y acceso |
 | De dónde viene el dato | Importación | Archivo cargado, quién lo cargó y cuándo, y su avance por partes para poder retomarla | Ingesta |
@@ -57,6 +64,7 @@ Las relaciones del diagrama y el módulo dueño de cada entidad los fija este do
 - Campos mínimos de un registro de ayuda: beneficiario, documento, negocio, teléfono, ciudad, dirección, tipo y descripción del apoyo, monto, fecha y estado de entrega, archivo de origen. Solo la ciudad, el tipo de apoyo y el origen son obligatorios.
 - El documento de identidad no se guarda en claro: se guarda su seudónimo HMAC-SHA256, calculado con el tipo y el número del documento y una llave versionada, y la versión de la llave queda en cada fila. Los datos de contacto se guardan cifrados por campo. Ver [seguridad-y-privacidad.md](./seguridad-y-privacidad.md).
 - Nada se borra. Los registros se anulan con fecha, autor y motivo, y dejan de contar sin desaparecer. Un trigger bloquea DELETE y TRUNCATE, y la aplicación no tiene permiso DELETE.
+- Una concesión no se edita: sus términos (a quién, hasta cuándo, qué alcance, quién la dio) quedan como se concedieron y solo cambia su anulación. Hay una sola sin anular por pareja de entidades.
 - Los eventos de entrega y la auditoría solo se insertan. Un cambio de estado agrega un evento y nunca sobrescribe el anterior.
 - La zona de un negocio la asigna PostGIS al registrarlo o importarlo. La geometría de las zonas no lleva cifras.
 

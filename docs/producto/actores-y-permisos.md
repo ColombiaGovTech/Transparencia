@@ -26,7 +26,7 @@ Esta matriz es una inferencia del equipo a partir de la tabla anterior y de las 
 
 | Dato | Comerciante | Entidad | Entregador | Ciudadanía |
 |---|---|---|---|---|
-| Datos personales del beneficiario | Solo los suyos | Los de su padrón y los registros ciudadanos que tomó | Lo necesario para la entrega asignada (negocio, apoyo) | No |
+| Datos personales del beneficiario | Solo los suyos | Los de su padrón y los registros ciudadanos que tomó. Los del padrón de otra entidad, solo mientras esa entidad le tenga concedida su lectura | Lo necesario para la entrega asignada (negocio, apoyo) | No |
 | Registro que el comerciante hizo por su cuenta (registro ciudadano) | Los suyos | Ninguno por defecto. Si ya conoce a la persona, solo la señal "posible duplicado" o "posible complemento", sin teléfono, documento ni negocio. Completo únicamente mientras tenga una toma vigente | No | No |
 | QR | El suyo | No | Lo escanea; no lo almacena | No |
 | Puntaje de recepción previa | No | Sí. Los motivos de su propia entidad, con detalle; los de otra entidad, como una sola línea "evidencia de otra entidad" (ADR [0007](../adr/0007-calculo-del-puntaje-de-recepcion-previa.md)) | No | No |
@@ -47,3 +47,19 @@ Lo que un comerciante registra por su cuenta, por la web o por el chat, queda en
 - La política vive en la base, con una prueba que intenta romperla: una entidad que no tomó el registro no puede leer sus datos personales, y nadie toma un registro a nombre de otra persona ni de otra entidad.
 
 Las funciones, las tablas y las pruebas están en [contratos.md](../desarrollo/contratos.md).
+
+## Concesión de lectura entre entidades
+
+Una entidad puede concederle a otra la lectura de los datos personales de su propio padrón. Decisión de producto del 12 de diciembre de 2026, comentada en el issue #12.
+
+- La concede el administrador de la entidad dueña del padrón. Ningún otro rol la da ni la anula; el administrador de la entidad receptora la ve, sin poder cambiarla.
+- Cubre los datos personales de ese padrón, hoy los beneficiarios. No incluye sus negocios, los registros de ayuda que importó, los puntajes, las coincidencias, las jornadas ni las entregas, que siguen siendo de cada entidad. La receptora nunca escribe en el padrón ajeno.
+- Leen con ella los usuarios de la receptora con rol entidad, admin o consulta. El entregador y el comerciante de la receptora no.
+- Vence siempre: 30 días si no se indica otro plazo, con un tope de un año. El plazo por defecto se configura en `seguridad.acceso.vigencia_concesion_dias`.
+- Se anula con fecha, autor y motivo, y la receptora deja de leer en la siguiente petición. Vencida o anulada, la receptora obtiene cero filas, y lo mismo pasa si se anula cualquiera de las dos organizaciones. Nada se borra.
+- Hay una sola concesión sin anular por pareja de entidades. No se encadena: la receptora solo concede lo de su propio padrón, no lo que recibió.
+- Cada consulta del padrón concedido deja una entrada de bitácora con quién consultó, qué beneficiarios (por identificador interno) y cuándo, sin copiar el dato. La bitácora la ve el administrador de la organización de quien consultó.
+- Las funciones con las que el resto de módulos recorre el padrón (`listar_beneficiarios`, `obtener_beneficiario`) siguen entregando solo el padrón propio. La concesión no mete a las personas de otra entidad en las coincidencias, el puntaje ni las jornadas de la receptora.
+- Un administrador escoge la receptora de una lista que trae solo el identificador, el nombre y el tipo de las demás organizaciones vigentes.
+
+La política vive en la base, con una prueba que intenta romperla: una entidad sin concesión no lee el padrón de otra, una concesión vencida o anulada no abre nada, y la tabla de concesiones no se puede fechar ni anular a nombre de otra persona ni siquiera con SQL escrito a mano. Las funciones, las tablas y las rutas están en [contratos.md](../desarrollo/contratos.md).

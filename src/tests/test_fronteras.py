@@ -236,9 +236,13 @@ def test_el_contrato_tiene_tipos_docstring_y_el_issue_que_lo_implementa(modulo):
 # Funciones que ya son reales: leen tablas del núcleo, sin simulación.
 REALES = {
     "auditoria": None,  # todo el módulo
-    "asistente": None,  # Don Dato (ADR 0015): sin funciones simuladas
-    "conversacion": {"voz_disponible", "aviso_de_voz", "retirar_sensibles", "transcribir_nota"},  # para Don Dato
-    "identidad": {"obtener_organizacion", "emitir_enlace_de_acceso"},
+    "identidad": {  # reales desde el #12: los datos personales del beneficiario y las concesiones
+        "obtener_organizacion", "emitir_enlace_de_acceso", "aviso_vigente", "crear_beneficiario",
+        "buscar_beneficiario_por_documento", "buscar_beneficiario_por_telefono", "consultar_contacto",
+        # Concesiones de lectura entre entidades (#12, CA-26): reales, leen y escriben sus tablas.
+        "conceder_lectura", "listar_concesiones", "anular_concesion",
+        "listar_padron_concedido", "obtener_beneficiario_concedido", "listar_organizaciones_receptoras",
+    },
     "registro": {  # reales desde el #39; los de canal, para el #23; el QR, desde el #24
         "registrar_negocio", "listar_negocios", "conteos_por_zona",
         "campos_del_registro", "validar_registro", "confirmar_registro_de_canal",
