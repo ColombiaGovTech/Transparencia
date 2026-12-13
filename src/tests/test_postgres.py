@@ -1,0 +1,447 @@
+"""Pruebas de la base PostgreSQL: roles, RLS, barreras contra el borrado y migrador.
+
+Corren contra clones desechables de una base migrada y sembrada (conftest.py). Si
+no hay PostgreSQL disponible se saltan con el motivo; `make db-up` lo levanta.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timezone
+
+import psycopg
+import pytest
+from psycopg import errors, sql
+
+from app.nucleo import db, seudonimo
+from app.nucleo.claims import Claims
+from app.nucleo.datos import esquema
+from app.nucleo.datos.json_store import AlmacenJson
+from app.nucleo.datos.postgres_store import AlmacenPostgres, cargar_semilla
+from app.nucleo.migrar import MigracionInvalida, descubrir, estado, migrar
+
+from .conftest import CLAVE_CONEXION, SRC
+
+pytestmark = pytest.mark.postgres
+
+
+def tablas_del_esquema(conn) -> list[str]:
+    return [
+        r[0] for r in conn.execute(
+            "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+            " WHERE n.nspname = 'traza' AND c.relkind = 'r' ORDER BY 1"
+        ).fetchall()
+    ]
+
+
+def ident(tabla: str) -> sql.Identifier:
+    return sql.Identifier("traza", tabla)
+
+
+# ------------------------------------------------------------------ los roles
+
+def test_los_roles_no_tienen_atributos_peligrosos(base_pg):
+    with base_pg.admin() as conn:
+        filas = conn.execute(
+            "SELECT rolname, rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolcanlogin, rolinherit"
+            " FROM pg_roles WHERE rolname LIKE 'traza\\_%' ORDER BY 1"
+        ).fetchall()
+    roles = {f[0]: f[1:] for f in filas if f[0] in ("traza_conexion", "traza_aplicacion", "traza_publico")}
+    # (super, bypassrls, createrole, createdb, login, inherit)
+    assert roles["traza_conexion"] == (False, False, False, False, True, False)
+    assert roles["traza_aplicacion"][:5] == (False, False, False, False, False)
+    assert roles["traza_publico"][:5] == (False, False, False, False, False)
+
+
+def test_el_rol_de_conexion_sin_set_role_no_lee_nada(base_pg):
+    with base_pg.conexion() as conn:
+        with base_pg.admin() as admin:
+            tablas = tablas_del_esquema(admin)
+        assert len(tablas) >= len(esquema.TABLAS) + 2  # las del registro, auditoria y la de control
+        for tabla in tablas:
+            with pytest.raises(errors.InsufficientPrivilege):
+                conn.execute(sql.SQL("SELECT * FROM {}").format(ident(tabla)))
+        conn.execute("RESET ROLE")  # soltar el rol no le da acceso: nunca tuvo
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute("SELECT count(*) FROM traza.organizacion")
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute("INSERT INTO traza.organizacion (nombre, tipo) VALUES ('x', 'alcaldia')")
+
+
+def test_con_set_role_pero_sin_claims_no_se_ve_ninguna_fila(base_pg):
+    with base_pg.conexion() as conn, base_pg.admin() as admin:
+        conn.execute("SET ROLE traza_aplicacion")
+        for tabla in tablas_del_esquema(admin):
+            if tabla == "migracion_aplicada":
+                with pytest.raises(errors.InsufficientPrivilege):
+                    conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(tabla)))
+                continue
+            assert conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(tabla))).fetchone()[0] == 0, tabla
+
+
+def test_el_rol_publico_no_lee_ninguna_tabla_ni_con_claims(base_pg, ids):
+    with base_pg.conexion() as conn, base_pg.admin() as admin:
+        conn.execute("SET ROLE traza_publico")
+        conn.execute("SELECT set_config('traza.organizacion_id', %s, false), set_config('traza.rol', 'admin', false)", (ids.org_a,))
+        for tabla in tablas_del_esquema(admin):
+            with pytest.raises(errors.InsufficientPrivilege):
+                conn.execute(sql.SQL("SELECT * FROM {}").format(ident(tabla)))
+
+
+def test_los_claims_valen_solo_hasta_cerrar_la_transaccion(base_pg, personas):
+    with db.transaccion(personas["entidad_a"], pool=base_pg.pool) as conn:
+        assert conn.execute("SELECT current_user AS u, traza.claim_rol() AS r").fetchone() == {"u": "traza_aplicacion", "r": "entidad"}
+    with base_pg.pool.connection() as conn:
+        despues = conn.execute("SELECT current_user AS u, current_setting('traza.rol', true) AS r").fetchone()
+    assert despues["u"] == "traza_conexion" and despues["r"] in (None, ""), "ni el rol ni los claims sobreviven a la transacción"
+
+
+# ----------------------------------------------- invariantes de toda tabla (también las futuras)
+
+def test_toda_tabla_tiene_rls_forzado_triggers_anti_borrado_y_permisos_minimos(base_pg):
+    with base_pg.admin() as conn:
+        filas = conn.execute(
+            """
+            SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+                   has_table_privilege('traza_aplicacion', c.oid, 'DELETE'),
+                   has_table_privilege('traza_aplicacion', c.oid, 'TRUNCATE'),
+                   has_table_privilege('traza_aplicacion', c.oid, 'REFERENCES'),
+                   has_table_privilege('traza_aplicacion', c.oid, 'TRIGGER'),
+                   has_table_privilege('traza_publico', c.oid, 'SELECT'),
+                   has_table_privilege('traza_publico', c.oid, 'INSERT'),
+                   has_table_privilege('traza_publico', c.oid, 'UPDATE'),
+                   has_table_privilege('traza_conexion', c.oid, 'SELECT'),
+                   (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'trg_no_delete' AND t.tgenabled = 'O'),
+                   (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'trg_no_truncate' AND t.tgenabled = 'O'),
+                   (SELECT count(*) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'anulado_en' AND NOT a.attisdropped),
+                   (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'trg_anulados_inmutables' AND t.tgenabled = 'O')
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'traza' AND c.relkind = 'r' ORDER BY 1
+            """
+        ).fetchall()
+    assert len(filas) >= len(esquema.TABLAS) + 2
+    for (nombre, rls, forzado, borra, trunca, refs, trig, p_sel, p_ins, p_upd, c_sel, t_del, t_trunc, con_anulacion, t_anul) in filas:
+        assert (rls, forzado) == (True, True), f"{nombre}: RLS debe estar habilitado y forzado"
+        assert (t_del, t_trunc) == (1, 1), f"{nombre}: faltan los triggers anti-borrado"
+        assert not (borra or trunca or refs or trig), f"{nombre}: la aplicación no debe poder borrar ni truncar"
+        assert not (p_sel or p_ins or p_upd), f"{nombre}: el rol público no tiene permisos sobre las tablas del núcleo"
+        assert not c_sel, f"{nombre}: el rol de conexión no tiene permisos por sí mismo"
+        assert t_anul == (1 if con_anulacion else 0) or nombre == "auditoria", f"{nombre}: anulados sin congelar"
+
+
+def test_las_funciones_con_privilegios_del_dueno_estan_endurecidas(base_pg):
+    with base_pg.admin() as conn:
+        definer = conn.execute(
+            "SELECT p.proname, p.proconfig, has_function_privilege('traza_publico', p.oid, 'EXECUTE'),"
+            " has_function_privilege('traza_conexion', p.oid, 'EXECUTE')"
+            " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
+            " WHERE n.nspname = 'traza' AND p.prosecdef"
+        ).fetchall()
+        proteger = conn.execute(
+            "SELECT has_function_privilege('traza_aplicacion', 'traza.proteger_tabla(regclass, text)', 'EXECUTE'),"
+            " has_function_privilege('traza_publico', 'traza.proteger_tabla(regclass, text)', 'EXECUTE')"
+        ).fetchone()
+    assert {f[0] for f in definer} == {"encadenar_auditoria", "verificar_cadena_auditoria"}
+    for nombre, config, publico, conexion in definer:
+        busqueda = next(c for c in config if c.startswith("search_path="))
+        assert busqueda.endswith("pg_temp"), f"{nombre}: pg_temp debe ir al final del search_path"
+        assert publico is False, f"{nombre}: PUBLIC no ejecuta funciones del dueño"
+    assert proteger == (False, False)
+
+
+@pytest.mark.parametrize("mecanismo", ["aplicacion", "administrador"])
+def test_delete_y_truncate_fallan_en_toda_tabla(base_pg, personas, mecanismo):
+    # Una fila de auditoría para que el DELETE por fila tenga algo que borrar.
+    with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
+        conn.execute("INSERT INTO traza.auditoria (accion, entidad) VALUES ('prueba', 'prueba')")
+    with base_pg.admin() as admin:
+        tablas = tablas_del_esquema(admin)
+        antes = {t: admin.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(t))).fetchone()[0] for t in tablas}
+        assert all(n > 0 for n in antes.values()), antes
+
+        if mecanismo == "administrador":
+            esperado, ejecutar = errors.RestrictViolation, admin
+        else:
+            conn = base_pg.conexion()
+            conn.execute("SET ROLE traza_aplicacion")
+            esperado, ejecutar = errors.InsufficientPrivilege, conn
+        for tabla in tablas:
+            with pytest.raises(esperado):
+                ejecutar.execute(sql.SQL("DELETE FROM {}").format(ident(tabla)))
+            # CASCADE para que PostgreSQL llegue al trigger también en las tablas referenciadas.
+            with pytest.raises(esperado):
+                ejecutar.execute(sql.SQL("TRUNCATE {} CASCADE").format(ident(tabla)))
+        despues = {t: admin.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(t))).fetchone()[0] for t in tablas}
+    assert despues == antes, "ninguna fila se perdió"
+
+
+# -------------------------------------------------------------------- auditoría
+
+def test_la_auditoria_solo_admite_inserciones(base_pg, personas):
+    with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
+        conn.execute("INSERT INTO traza.auditoria (accion, entidad) VALUES ('prueba', 'prueba')")
+    with base_pg.admin() as admin:
+        with pytest.raises(errors.RestrictViolation):
+            admin.execute("UPDATE traza.auditoria SET accion = 'otra'")
+        with pytest.raises(errors.RestrictViolation):
+            admin.execute("DELETE FROM traza.auditoria")
+    with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute("UPDATE traza.auditoria SET accion = 'otra'")
+
+
+def _hash_en_python(anterior: bytes | None, fila: dict) -> bytes:
+    """Calcula el hash de la cadena con la biblioteca estándar, sin reutilizar el SQL."""
+    ocurrido = fila["ocurrido_en"].astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    cuerpo = "|".join([
+        "traza/auditoria/v1", str(fila["id"]), ocurrido,
+        str(fila["usuario_id"] or ""), str(fila["organizacion_id"] or ""), fila["rol"] or "",
+        fila["accion"], fila["entidad"], fila["entidad_id"] or "", "{}",
+    ])
+    return hashlib.sha256((anterior or b"") + cuerpo.encode()).digest()
+
+
+def test_el_hash_de_la_cadena_lo_calcula_la_base_y_el_cliente_no_lo_puede_falsear(base_pg, personas):
+    admin = personas["admin_a"]
+    with db.transaccion(admin, pool=base_pg.pool) as conn:
+        # El cliente intenta fijar número, hora, autor y hash: la base los descarta.
+        for i in range(3):
+            conn.execute(
+                "INSERT INTO traza.auditoria (id, ocurrido_en, usuario_id, organizacion_id, rol, accion, entidad,"
+                " hash_anterior, hash) VALUES (999, '2000-01-01', %s, %s, 'admin', %s, 'tabla', '\\x00', '\\x01')",
+                (uuid.uuid4(), uuid.uuid4(), f"accion{i}"),
+            )
+    with db.transaccion(admin, pool=base_pg.pool) as conn:
+        filas = conn.execute("SELECT * FROM traza.auditoria ORDER BY id").fetchall()
+    assert [f["id"] for f in filas] == [1, 2, 3]
+    anterior = None
+    for f in filas:
+        assert f["ocurrido_en"].year >= 2026
+        assert (f["usuario_id"], f["organizacion_id"], f["rol"]) == (admin.usuario_id, admin.organizacion_id, "admin")
+        assert f["hash_anterior"] == anterior
+        assert bytes(f["hash"]) == _hash_en_python(anterior, f), "el hash coincide con el cálculo independiente"
+        anterior = bytes(f["hash"])
+    with base_pg.admin() as conn:
+        assert conn.execute("SELECT traza.verificar_cadena_auditoria()").fetchone()[0] is None
+
+
+def test_la_cadena_resiste_inserciones_concurrentes(base_pg, personas):
+    def insertar(n: int) -> None:
+        for i in range(5):
+            with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
+                conn.execute("INSERT INTO traza.auditoria (accion, entidad) VALUES (%s, 'concurrencia')", (f"h{n}-{i}",))
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for futuro in [pool.submit(insertar, n) for n in range(6)]:
+            futuro.result()
+    with base_pg.admin() as conn:
+        assert conn.execute("SELECT count(*), min(id), max(id) FROM traza.auditoria").fetchone() == (30, 1, 30)
+        assert conn.execute("SELECT traza.verificar_cadena_auditoria()").fetchone()[0] is None
+
+
+# ------------------------------------------------- el esquema Python = el SQL
+
+_TIPOS_SQL = {
+    "uuid": "uuid", "text": "text", "smallint": "smallint", "integer": "integer", "bigint": "bigint",
+    "double": "double precision", "date": "date", "timestamptz": "timestamp with time zone",
+    "bytea": "bytea", "punto": "USER-DEFINED", "poligono": "USER-DEFINED",
+}
+
+
+def test_el_registro_de_esquema_coincide_con_las_columnas_de_la_base(base_pg):
+    with base_pg.admin() as conn:
+        assert set(tablas_del_esquema(conn)) == set(esquema.TABLAS) | {"auditoria", "migracion_aplicada"}
+        for t in esquema.TABLAS.values():
+            reales = conn.execute(
+                "SELECT column_name, data_type, is_nullable FROM information_schema.columns"
+                " WHERE table_schema = 'traza' AND table_name = %s ORDER BY ordinal_position", (t.nombre,),
+            ).fetchall()
+            assert [r[0] for r in reales] == list(t.nombres), f"{t.nombre}: las columnas (y su orden) deben ser las del JSON"
+            for (nombre, tipo, nulable), col in zip(reales, t.columnas):
+                assert tipo == _TIPOS_SQL[col.tipo], f"{t.nombre}.{nombre}"
+                assert (nulable == "NO") == col.obligatoria, f"{t.nombre}.{nombre}: obligatoriedad"
+            geometrias = dict(conn.execute(
+                "SELECT f_geometry_column, type || ':' || srid FROM geometry_columns WHERE f_table_schema = 'traza' AND f_table_name = %s",
+                (t.nombre,),
+            ).fetchall())
+            for col in t.columnas:
+                if col.tipo in ("punto", "poligono"):
+                    assert geometrias[col.nombre] == ("POINT:4326" if col.tipo == "punto" else "POLYGON:4326")
+            for pk in conn.execute(
+                "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)"
+                " WHERE i.indrelid = %s::regclass AND i.indisprimary", (f"traza.{t.nombre}",),
+            ).fetchall():
+                assert pk[0] == t.pk
+            for col in t.columnas:
+                if col.referencia:
+                    destino = conn.execute(
+                        "SELECT confrelid::regclass::text FROM pg_constraint WHERE conrelid = %s::regclass AND contype = 'f'"
+                        " AND conkey = ARRAY[(SELECT attnum FROM pg_attribute WHERE attrelid = %s::regclass AND attname = %s)]",
+                        (f"traza.{t.nombre}", f"traza.{t.nombre}", col.nombre),
+                    ).fetchone()
+                    assert destino and destino[0] == f"traza.{col.referencia}", f"{t.nombre}.{col.nombre}"
+
+
+def test_las_enumeraciones_del_registro_son_las_de_los_check_de_la_base(base_pg):
+    with base_pg.admin() as conn:
+        for t in esquema.TABLAS.values():
+            for col in t.columnas:
+                if not col.valores:
+                    continue
+                definiciones = [
+                    r[0] for r in conn.execute(
+                        "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = %s::regclass AND contype = 'c'",
+                        (f"traza.{t.nombre}",),
+                    ).fetchall()
+                ]
+                relevantes = [d for d in definiciones if col.nombre in d and "ARRAY" in d]
+                assert relevantes, f"{t.nombre}.{col.nombre}: sin CHECK de enumeración"
+                assert set(re.findall(r"'([^']+)'::text", relevantes[0])) == set(col.valores), f"{t.nombre}.{col.nombre}"
+
+
+def test_cada_tabla_tiene_su_politica_de_lectura_para_la_aplicacion_y_ninguna_para_el_publico(base_pg):
+    with base_pg.admin() as conn:
+        filas = conn.execute(
+            "SELECT tablename, cmd, roles::text FROM pg_policies WHERE schemaname = 'traza'"
+        ).fetchall()
+    por_tabla: dict[str, set[str]] = {}
+    for tabla, cmd, roles in filas:
+        assert "traza_publico" not in roles and "public" not in roles.lower().replace("traza_", "")
+        por_tabla.setdefault(tabla, set()).add(cmd)
+    for nombre in esquema.TABLAS:
+        assert "SELECT" in por_tabla[nombre], nombre
+
+
+# -------------------------------------------------------------- la semilla en la base
+
+def test_la_semilla_se_carga_igual_que_los_json_y_la_carga_es_idempotente(base_pg, semilla):
+    with base_pg.admin() as conn:
+        for nombre, filas in semilla.items():
+            assert conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(nombre))).fetchone()[0] == len(filas), nombre
+        assert set(cargar_semilla(conn, semilla).values()) == {0}, "segunda carga: nada nuevo"
+        assert conn.execute("SELECT count(*) FROM traza.beneficiario").fetchone()[0] == 3
+
+
+def test_los_dos_backends_devuelven_exactamente_lo_mismo(base_pg, personas):
+    json_ = AlmacenJson()
+    pg = AlmacenPostgres(base_pg.pool)
+    for persona, claims in list(personas.items()) + [("sin_claims", Claims())]:
+        for tabla in esquema.TABLAS:
+            modulo = esquema.PROPIETARIO[tabla]
+            with json_.sesion(claims) as a, pg.sesion(claims) as b:
+                for anuladas in (False, True):
+                    filas_a = a.repo(modulo).listar(tabla, incluir_anuladas=anuladas)
+                    filas_b = b.repo(modulo).listar(tabla, incluir_anuladas=anuladas)
+                    assert filas_a == filas_b, f"{persona}/{tabla}"
+                for fila in filas_a:
+                    pk = fila[esquema.TABLAS[tabla].pk]
+                    assert a.repo(modulo).obtener(tabla, pk) == b.repo(modulo).obtener(tabla, pk)
+
+
+def test_el_cifrado_no_se_puede_mover_de_una_fila_a_otra_en_la_base(base_pg, monkeypatch):
+    monkeypatch.setenv("APPSETTINGS_PATH", str(SRC / "appsettings.example.json"))  # con ellas se cifró la semilla
+    with base_pg.admin() as conn:
+        filas = conn.execute("SELECT id, contacto_cifrado FROM traza.beneficiario ORDER BY id").fetchall()
+        assert len(filas) == 3
+        for (id_fila, blob) in filas:
+            assert json.loads(seudonimo.descifrar_campo(blob, tabla="beneficiario", campo="contacto_cifrado", id_fila=id_fila))["telefono"]
+        (id_a, blob_a), (id_b, blob_b) = filas[0], filas[1]
+        # Un atacante con acceso a la base copia el contacto de una fila a otra.
+        conn.execute("UPDATE traza.beneficiario SET contacto_cifrado = %s WHERE id = %s", (blob_a, id_b))
+        copiado = conn.execute("SELECT contacto_cifrado FROM traza.beneficiario WHERE id = %s", (id_b,)).fetchone()[0]
+    assert bytes(copiado) == bytes(blob_a)
+    with pytest.raises(seudonimo.CifradoInvalido):
+        seudonimo.descifrar_campo(copiado, tabla="beneficiario", campo="contacto_cifrado", id_fila=id_b)
+
+
+# ------------------------------------------------------------------ el migrador
+
+def test_el_migrador_aplica_todo_una_sola_vez_y_fija_la_clave_del_rol(base_vacia_pg):
+    todas = [m.clave for m in descubrir()]
+    with base_vacia_pg.admin() as conn:
+        assert migrar(conn, clave_conexion=CLAVE_CONEXION) == todas
+        assert migrar(conn) == [], "la segunda vez no aplica nada"
+        assert all(situacion == "aplicada" for _, situacion in estado(conn))
+        registradas = conn.execute("SELECT origen || '/' || nombre FROM traza.migracion_aplicada ORDER BY aplicada_en, nombre").fetchall()
+        assert {r[0] for r in registradas} == set(todas)
+    with base_vacia_pg.conexion() as conn:
+        assert conn.execute("SELECT current_user").fetchone()[0] == "traza_conexion"
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(base_vacia_pg.conninfo_conexion.replace(CLAVE_CONEXION, "clave_equivocada"))
+
+
+def _escribir(directorio, nombre: str, texto: str):
+    directorio.mkdir(parents=True, exist_ok=True)
+    (directorio / nombre).write_text(texto, encoding="utf-8")
+
+
+def _migrar_en(conn, tmp_path, modulos=("identidad", "registro")):
+    return migrar(conn, dir_base=tmp_path / "base", dir_modulos=tmp_path / "modulos", modulos=modulos)
+
+
+def test_las_migraciones_se_aplican_en_orden_nucleo_y_luego_cada_modulo(base_vacia_pg, tmp_path):
+    _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int PRIMARY KEY);")
+    _escribir(tmp_path / "modulos" / "identidad" / "migraciones", "0001_b.sql", "CREATE TABLE traza.b (a int REFERENCES traza.a (id));")
+    _escribir(tmp_path / "modulos" / "registro" / "migraciones", "0001_c.sql", "CREATE TABLE traza.c (b int);")
+    with base_vacia_pg.admin() as conn:
+        assert _migrar_en(conn, tmp_path) == ["nucleo/0001_a.sql", "identidad/0001_b.sql", "registro/0001_c.sql"]
+
+
+def test_una_migracion_ya_aplicada_no_se_puede_modificar(base_vacia_pg, tmp_path):
+    _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
+    with base_vacia_pg.admin() as conn:
+        _migrar_en(conn, tmp_path)
+        _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int, extra text);")
+        with pytest.raises(MigracionInvalida, match="cambió"):
+            _migrar_en(conn, tmp_path)
+
+
+def test_solo_avanza_una_migracion_con_numero_anterior_a_una_aplicada_se_rechaza(base_vacia_pg, tmp_path):
+    _escribir(tmp_path / "base", "0002_b.sql", "CREATE TABLE traza.b (id int);")
+    with base_vacia_pg.admin() as conn:
+        _migrar_en(conn, tmp_path)
+        _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
+        with pytest.raises(MigracionInvalida, match="Numérela después"):
+            _migrar_en(conn, tmp_path)
+
+
+def test_un_archivo_aplicado_que_desaparece_se_detecta(base_vacia_pg, tmp_path):
+    _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
+    with base_vacia_pg.admin() as conn:
+        _migrar_en(conn, tmp_path)
+        (tmp_path / "base" / "0001_a.sql").rename(tmp_path / "base" / "0001_a.sql.bak")
+        with pytest.raises(MigracionInvalida, match="no existe"):
+            _migrar_en(conn, tmp_path)
+
+
+def test_una_migracion_que_falla_no_queda_aplicada_ni_registrada(base_vacia_pg, tmp_path):
+    _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
+    _escribir(tmp_path / "base", "0002_mala.sql", "CREATE TABLE traza.b (id int); SELECT 1 / 0;")
+    with base_vacia_pg.admin() as conn:
+        with pytest.raises(errors.DivisionByZero):
+            _migrar_en(conn, tmp_path)
+        assert conn.execute("SELECT nombre FROM traza.migracion_aplicada").fetchall() == [("0001_a.sql",)]
+        assert conn.execute("SELECT to_regclass('traza.b')").fetchone()[0] is None, "la transacción se revirtió completa"
+        _escribir(tmp_path / "base", "0002_mala.sql", "CREATE TABLE traza.b (id int);")
+        assert _migrar_en(conn, tmp_path) == ["nucleo/0002_mala.sql"]
+
+
+def test_una_migracion_que_borra_no_se_aplica(base_vacia_pg, tmp_path):
+    _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
+    _escribir(tmp_path / "base", "0002_borra.sql", "DELETE FROM traza.a;")
+    with base_vacia_pg.admin() as conn:
+        with pytest.raises(MigracionInvalida, match="nada se borra"):
+            _migrar_en(conn, tmp_path)
+        assert conn.execute("SELECT to_regclass('traza.a')").fetchone()[0] is None, "ni siquiera la anterior: se valida todo antes"
+
+
+def test_el_migrador_exige_autocommit(base_vacia_pg):
+    with psycopg.connect(base_vacia_pg.conninfo_admin) as conn:
+        with pytest.raises(MigracionInvalida, match="autocommit"):
+            migrar(conn)

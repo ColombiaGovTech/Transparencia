@@ -19,6 +19,7 @@ def listar_zonas(sesion: Sesion) -> list[Fila]:
 
 
 def obtener_zona(sesion: Sesion, codigo: str) -> Fila | None:
+    """Una zona por su código estable, o None si no existe o la sesión no puede verla."""
     return sesion.repo("observatorio").obtener("zona", codigo)
 
 
