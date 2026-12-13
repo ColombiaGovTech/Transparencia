@@ -132,9 +132,6 @@ CREATE OR REPLACE FUNCTION traza.oferta_solo_cambia_estado() RETURNS trigger
     LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
-    IF OLD.anulado_en IS NOT NULL THEN
-        RAISE EXCEPTION 'Una oferta anulada no cambia.' USING ERRCODE = 'insufficient_privilege';
-    END IF;
     IF (to_jsonb(NEW) - 'estado' - 'anulado_en' - 'anulado_por' - 'anulado_motivo')
        IS DISTINCT FROM (to_jsonb(OLD) - 'estado' - 'anulado_en' - 'anulado_por' - 'anulado_motivo') THEN
         RAISE EXCEPTION 'De una oferta solo cambian el estado y las marcas de anulación.'

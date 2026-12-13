@@ -608,6 +608,7 @@ def test_la_migracion_completa_el_contacto_de_las_ofertas_ya_cargadas(base_pg):
 
 @pytest.mark.postgres
 def test_en_la_base_una_oferta_anulada_no_cambia(personas, base_pg):
+    """Lo hace cumplir traza.congelar_anulados(), común a toda tabla protegida."""
     from psycopg import errors
 
     from app.nucleo import db
@@ -618,6 +619,6 @@ def test_en_la_base_una_oferta_anulada_no_cambia(personas, base_pg):
         contrato.anular_oferta(s, creada["codigo"], "Se corrige el monto")
     for sentencia in ("UPDATE traza.oferta SET estado = 'cerrada' WHERE codigo = %s",
                       "UPDATE traza.oferta SET anulado_en = NULL, anulado_por = NULL, anulado_motivo = NULL WHERE codigo = %s"):
-        with pytest.raises(errors.InsufficientPrivilege):
+        with pytest.raises(errors.RestrictViolation):
             with db.transaccion(personas["entidad_a"], pool=base_pg.pool) as conn:
                 conn.execute(sentencia, (creada["codigo"],))
