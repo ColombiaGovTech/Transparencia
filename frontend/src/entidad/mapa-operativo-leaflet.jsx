@@ -7,11 +7,24 @@ import { useEffect, useRef, useState } from "react";
 import { Boton } from "../comun/ui/boton.jsx";
 import { cn } from "../comun/ui/cn.js";
 
+// Fondos del selector de capas: las mismas teselas de OpenStreetMap (ADR 0009), en gris para que
+// los datos en cielo se lean primero, o a color. Sin satélite: el ADR no lo admite.
+const ATRIBUCION = '&copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a>';
+function fondos(maxZoom) {
+  const url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  return {
+    "Calles en gris": L.tileLayer(url, { maxZoom, attribution: ATRIBUCION, className: "capa-gris" }),
+    "Calles a color": L.tileLayer(url, { maxZoom, attribution: ATRIBUCION }),
+  };
+}
+
+const NOMBRES = { pendientes: "Pendientes", reportadas: "Reportadas", confirmadas: "Confirmadas", fallidas: "Fallidas (observadas o canceladas)" };
+
 // Forma y relleno distintos por grupo: el color nunca es el único canal (el estado va escrito).
 const ESTILOS = {
   pendientes: { color: "#171919", fillColor: "#ffffff", radius: 7, dashArray: "3 3" },
-  reportadas: { color: "#171919", fillColor: "#a3a7a7", radius: 7 },
-  confirmadas: { color: "#171919", fillColor: "#171919", radius: 7 },
+  reportadas: { color: "#0b6a9a", fillColor: "#eaf6fd", radius: 7 },
+  confirmadas: { color: "#0b6a9a", fillColor: "#3d9bd1", radius: 7 },
   fallidas: { color: "#a52a36", fillColor: "#fff3f4", radius: 9, weight: 3 },
 };
 
@@ -19,15 +32,21 @@ export default function MapaOperativo({ items, seleccion, alSeleccionar }) {
   const nodo = useRef(null);
   const mapa = useRef(null);
   const capa = useRef(null);
+  const grupos = useRef({});
   const encuadrado = useRef(false);
   const [ampliado, setAmpliado] = useState(false);
 
   useEffect(() => {
     const m = L.map(nodo.current, { scrollWheelZoom: false });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a>',
-    }).addTo(m);
+    const base = fondos(19);
+    base["Calles en gris"].addTo(m);
+    // Una capa por grupo de entregas, todas encendidas al llegar; se apagan desde el selector.
+    for (const [clave, nombre] of Object.entries(NOMBRES)) {
+      grupos.current[clave] = L.featureGroup().addTo(m);
+      grupos.current[clave].nombre = nombre;
+    }
+    const capas = Object.fromEntries(Object.values(grupos.current).map((g) => [g.nombre, g]));
+    L.control.layers(base, capas, { collapsed: true, position: "topright" }).addTo(m);
     L.control.scale({ imperial: false }).addTo(m);
     m.setView([3.4516, -76.532], 13);
     mapa.current = m;
@@ -37,21 +56,21 @@ export default function MapaOperativo({ items, seleccion, alSeleccionar }) {
   useEffect(() => {
     const m = mapa.current;
     if (!m) return;
-    capa.current?.remove();
-    const grupo = L.featureGroup();
+    for (const g of Object.values(grupos.current)) g.clearLayers();
+    const todas = L.featureGroup();
     for (const x of items) {
       if (!x.punto) continue;
       const marca = L.circleMarker([x.punto.lat, x.punto.lon], { weight: 2, fillOpacity: 0.9, ...ESTILOS[x.grupo] });
       marca.bindTooltip(`${x.etiqueta} · ${x.negocio ?? "negocio"} · ${x.jornada}`, { sticky: true });
       marca.on("click", () => alSeleccionar(x.id));
       marca.traza = x.id;
-      grupo.addLayer(marca);
+      grupos.current[x.grupo]?.addLayer(marca);
+      todas.addLayer(marca);
     }
-    grupo.addTo(m);
-    capa.current = grupo;
+    capa.current = todas;
     // Se encuadra una vez: una actualización por sondeo no le mueve el mapa a quien lo recorre.
-    if (!encuadrado.current && grupo.getLayers().length) {
-      m.fitBounds(grupo.getBounds(), { padding: [24, 24], maxZoom: 16 });
+    if (!encuadrado.current && todas.getLayers().length) {
+      m.fitBounds(todas.getBounds(), { padding: [24, 24], maxZoom: 16 });
       encuadrado.current = true;
     }
   }, [items, alSeleccionar]);
@@ -84,8 +103,8 @@ export default function MapaOperativo({ items, seleccion, alSeleccionar }) {
       />
       <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs" aria-label="Leyenda del mapa">
         <li className="flex items-center gap-2"><span aria-hidden="true" className="inline-block size-3.5 rounded-pildora border-2 border-dashed border-tinta bg-panel" />Pendiente</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="inline-block size-3.5 rounded-pildora border-2 border-tinta" style={{ background: "#a3a7a7" }} />Reportada</li>
-        <li className="flex items-center gap-2"><span aria-hidden="true" className="inline-block size-3.5 rounded-pildora border-2 border-tinta bg-tinta" />Confirmada</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="inline-block size-3.5 rounded-pildora border-2 border-cielo-tinta bg-cielo-fondo" />Reportada</li>
+        <li className="flex items-center gap-2"><span aria-hidden="true" className="inline-block size-3.5 rounded-pildora border-2 border-cielo-tinta bg-cielo-medio" />Confirmada</li>
         <li className="flex items-center gap-2"><span aria-hidden="true" className="inline-block size-4 rounded-pildora border-[3px] border-alarma bg-alarma-fondo" />Fallida (observada o cancelada)</li>
       </ul>
     </figure>

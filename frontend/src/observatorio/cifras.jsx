@@ -63,7 +63,7 @@ function Cifra({ valor }) {
 function Tira({ total, ciudad }) {
   if (!total) return null;
   return (
-    <dl className="m-0 grid border-y border-regla sm:grid-cols-3 lg:grid-cols-6" aria-label={`Totales de ${ciudad}`}>
+    <dl className="m-0 grid border-t-2 border-b border-t-cielo border-b-regla sm:grid-cols-3 lg:grid-cols-6" aria-label={`Totales de ${ciudad}`}>
       {METRICAS.map((m) => (
         <div key={m.clave} className="border-b border-regla px-3 py-3 sm:border-r last:border-r-0">
           <dt className="text-xs text-secundario">{m.titulo}</dt>
@@ -89,7 +89,7 @@ function TablaDeZonas({ zonas, ciudad, seleccion, alSeleccionar }) {
         </thead>
         <tbody>
           {zonas.map((z) => (
-            <tr key={z.zona_codigo} aria-current={seleccion === z.zona_codigo || undefined} className={cn("border-b border-regla", seleccion === z.zona_codigo && "bg-hundido font-semibold")}>
+            <tr key={z.zona_codigo} aria-current={seleccion === z.zona_codigo || undefined} className={cn("border-b border-regla", seleccion === z.zona_codigo && "bg-cielo-fondo font-semibold")}>
               <th scope="row" className="whitespace-nowrap px-2 py-1 text-left font-normal">
                 <button type="button" className="min-h-11 cursor-pointer underline underline-offset-4" onClick={() => alSeleccionar(z.zona_codigo)}>
                   {z.zona_codigo}

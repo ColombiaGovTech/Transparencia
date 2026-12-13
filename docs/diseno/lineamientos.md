@@ -54,6 +54,10 @@ El observatorio puede abrir con una composición asimétrica de texto e imagen d
 | marca-activa | #193B38 | Acción principal presionada |
 | alarma | #A52A36 | Error, entrega observada o actualización fallida |
 | alarma-fondo | #FFF3F4 | Superficie de error |
+| cielo | #8FCDEF | Acento de superficie: punto de la marca, regla superior de tiras de cifras y de detalle, relleno de mapa. Nunca texto |
+| cielo-fondo | #EAF6FD | Fila o elemento seleccionado y fondo de Confirmada por beneficiario |
+| cielo-medio | #3D9BD1 | Marca gráfica: barras, puntos confirmados y clase alta del mapa |
+| cielo-tinta | #0B6A9A | Texto de acento (antetítulo, enlace de la tira de cifras, Confirmada) y bordes de marcas gráficas |
 | pie-secundario | #C5C9C9 | Texto auxiliar del pie |
 | pie-marca | #858989 | Palabra TRAZA de fondo en el pie |
 
@@ -91,6 +95,14 @@ Cada par de texto y fondo permitido figura en la tabla siguiente. Los tokens de 
 | Límite de control | control #747878 | hundido #E8E8E8 | 3,65 a 1 | 3 a 1 | Cumple |
 | Foco oscuro | tinta #171919 | hundido #E8E8E8 | 14,41 a 1 | 3 a 1 | Cumple |
 | Foco del pie | inverso #FFFFFF | tinta #171919 | 17,65 a 1 | 3 a 1 | Cumple |
+| Texto de acento | cielo-tinta #0B6A9A | panel #FFFFFF | 5,93 a 1 | 4,5 a 1 | Cumple |
+| Texto de acento | cielo-tinta #0B6A9A | fondo #F2F2F2 | 5,30 a 1 | 4,5 a 1 | Cumple |
+| Texto de acento | cielo-tinta #0B6A9A | cielo-fondo #EAF6FD | 5,39 a 1 | 4,5 a 1 | Cumple |
+| Texto sobre selección | tinta #171919 | cielo-fondo #EAF6FD | 16,06 a 1 | 4,5 a 1 | Cumple |
+| Texto sobre selección | secundario #555959 | cielo-fondo #EAF6FD | 6,45 a 1 | 4,5 a 1 | Cumple |
+| Texto sobre relleno cielo | tinta #171919 | cielo #8FCDEF | 10,21 a 1 | 4,5 a 1 | Cumple |
+| Marca gráfica | cielo-medio #3D9BD1 | panel #FFFFFF | 3,08 a 1 | 3 a 1 | Cumple |
+| Borde de marca gráfica | cielo-tinta #0B6A9A | panel #FFFFFF | 5,93 a 1 | 3 a 1 | Cumple |
 
 Cálculo del 2026-12-12 con sRGB linealizado y fórmula WCAG, ejecutable con `python3 docs/diseno/verificar_contraste.py`. Se comparan valores sin redondear; la tabla muestra dos decimales. Blanco invertido se usa solo sobre tinta, marca y sus estados. El rojo se limita a fondos claros autorizados. El foco claro se usa sobre el pie oscuro; el foco oscuro sobre superficies claras. Ningún otro cruce queda autorizado por esta tabla.
 
@@ -135,7 +147,7 @@ Las imágenes proceden de datos propios: fragmentos de malla, códigos QR opacos
 | Tabla | Título o caption, encabezados semánticos, reglas finas entre filas, texto a izquierda y cifras a derecha | Selección por fondo hundido, seminegrita y control de selección explícito. Nunca depender del clic en toda la fila. Orden mediante botón y `aria-sort`; paginación con total, sin carga infinita obligatoria |
 | Tira de cifras | Lista de definición horizontal con reglas; cada cifra conserva etiqueta, unidad y período | Se apila en móvil. Procedencia común solo si todas las cifras comparten fuente y corte. Sin recuadros aislados; sin ceros como sustituto de carga o falta de información |
 | Filtro | Etiqueta, selección nativa y botón Aplicar filtros; total y Limpiar filtros | Sin resultados conserva opciones y ofrece limpiar. Mientras consulta mantiene el corte anterior sin atenuarlo. En móvil los campos se apilan; no usar solo iconos |
-| Etiqueta de estado | Texto completo, alto de contenido flexible; no es un botón | Programada, Asignada, En camino, Reportada como entregada y Confirmada por beneficiario son neutras. Observada usa alarma y explicación de revisión humana. El estado siempre se escribe |
+| Etiqueta de estado | Texto completo, alto de contenido flexible; no es un botón | Programada, Asignada, En camino y Reportada como entregada son neutras. Confirmada por beneficiario, la única que cuenta como verificada, usa cielo-tinta sobre cielo-fondo. Observada usa alarma y explicación de revisión humana. El estado siempre se escribe |
 | Línea de procedencia | Fuente, corte, ámbito, unidad y base cuando aplica; 0,875 rem en secundario | Ejemplo sintético de formato: Fuente TRAZA · datos ficticios · corte 12/12/2026 10:00 Bogotá · Cali · entregas. En privado respetar permisos sobre autor y origen |
 | Estado vacío | Explica qué no hay y ofrece la acción disponible | Distinguir primera visita, filtro sin coincidencias, sin dato y cero. Portal nuevo usa Todavía no hay registros en esta área. No ofrecer acciones fuera del rol |
 | Cargando | Texto específico, por ejemplo Cargando jornadas, y círculo CSS en movimiento | `aria-busy` en región afectada; anuncio de estado separado. Sin esqueletos que parpadeen, datos falsos o porcentaje inventado. Con reducción de movimiento queda círculo fijo y texto; sin JavaScript la navegación HTML sigue nativa |
@@ -163,7 +175,7 @@ Aplican [ADR 0009](../adr/0009-mapas-y-graficas.md), [ADR 0008](../adr/0008-umbr
 
 El fondo de demostración es OpenStreetMap, con atribución visible, escala y norte. Capas en un selector desplegable dentro del mapa; filtros de datos arriba de la zona que afectan. Ampliar conserva filtros y devuelve el foco al control de origen al cerrar. Zoom, capas y ampliación se pueden operar con teclado. El mapa no atrapa el desplazamiento de página; la tabla permite consultar todos los valores sin arrastrar ni usar cursor. Selección sincronizada mapa y fila, con borde y texto; en táctil, toque para resumen y acción para detalle.
 
-La magnitud usa grises planos en clases discretas con cortes numéricos escritos, sin degradado continuo. Todos los rellenos tienen borde control legible; los valores se consultan en texto y tabla. Cero, sin dato y supresión tienen nombres distintos. Para 1 a 4 personas distintas se escribe menos de 5. La representación del corte debe distinguir la supresión secundaria para presentarla como Dato protegido, con explicación de que se evita deducir una cifra protegida; nunca se rotula menos de 5 una celda secundaria que puede contener más personas. Se conserva la representación que entregue el contrato de agregados. La base realiza ambas supresiones antes de publicar, también en totales, complementos, gráficos, detalles y descargas. El navegador nunca calcula ni recibe cifras individuales para ocultarlas.
+La magnitud usa clases planas de cielo (cero en fondo gris, luego #D4ECFA, cielo y cielo-medio) con cortes numéricos escritos, sin degradado continuo. Todos los rellenos tienen borde cielo-tinta legible; los valores se consultan en texto y tabla. Cero, sin dato y supresión tienen nombres distintos. Para 1 a 4 personas distintas se escribe menos de 5. La representación del corte debe distinguir la supresión secundaria para presentarla como Dato protegido, con explicación de que se evita deducir una cifra protegida; nunca se rotula menos de 5 una celda secundaria que puede contener más personas. Se conserva la representación que entregue el contrato de agregados. La base realiza ambas supresiones antes de publicar, también en totales, complementos, gráficos, detalles y descargas. El navegador nunca calcula ni recibe cifras individuales para ocultarlas.
 
 Las capas públicas no llevan ubicaciones exactas, puntajes, nombres ni rutas. Las capas operativas viven solo en privado y muestran estado escrito por entrega, jornada y hora del último dato. Un negocio sin ubicación permanece en la lista como Sin ubicación. Compartir posición exige permiso del entregador, control Detener y jornada activa; tres intervalos sin posición muestran Sin señal desde y hora. El sondeo de respaldo es de 15 segundos. Conexión perdida o actualización fallida conserva el último dato y lo fecha; una posición vieja no aparece como actual.
 
@@ -207,6 +219,7 @@ El dueño del producto autorizó estas decisiones el 2026-12-12. Su alcance es T
 | Mapa de calles y hexágonos | ADR 0009 fija Leaflet, OpenStreetMap y malla PostGIS; no se añade satélite ni otra librería por criterio visual |
 | Numeración 01. y etiquetas con píldora | Solo secuencias reales o etiquetas que orienten. El gris mantiene contraste de texto; no se reproduce el tono pálido del referente |
 | Gráficos Chartist | ADR 0009 fija barras y líneas SVG; su presentación se controla con estos tokens |
+| Acento azul cielo (2026-12-13) | Cuatro tokens cielo con contraste calculado, usados en detalles: punto de la marca, antetítulo, selección, regla superior de tiras de cifras, Confirmada por beneficiario, barras y clases del mapa. El rojo sigue reservado a la alarma y la marca verde a la acción principal. El fondo del mapa arranca en calles en gris, con selector de capas (fondo gris o a color y capas de datos); sin satélite, por ADR 0009 |
 
 ## Compuerta antes de fusionar un PR de interfaz
 
