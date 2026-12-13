@@ -251,8 +251,8 @@ def test_el_aviso_de_tratamiento_explica_en_palabras_simples_y_cierra_con_una_pr
 def test_el_aviso_previo_ofrece_la_salida_sin_asistentes_en_lenguaje_cercano(doble, sesion):
     con_ia(capacidades.ExtractorDePrueba(), capacidades.TranscriptorDePrueba())
     texto = contrato.aviso_previo(sesion)["texto"]
-    assert "Para ayudarle con su registro" in texto
-    assert "¿Quiere que le ayudemos así?" in texto
+    assert "Le ayudo a registrarse" in texto
+    assert "¿Seguimos?" in texto
     assert "campo por campo" in texto
 
 
