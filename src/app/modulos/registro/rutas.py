@@ -31,7 +31,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from ...nucleo import configuracion, datos, limite
+from ...nucleo import datos, limite
 from ...nucleo.claims import Claims
 from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Sesion
@@ -43,6 +43,7 @@ from .borradores import BorradoresDelServidor, es_identificador
 router = router_de_lectura("registro", {"negocios": "negocio"})
 
 MAX_CUERPO_BYTES = 64 * 1024
+ESPERA_CUPO_SEGUNDOS = 3.0  # lo que espera un resumen por el cupo de verificación antes de responder 503
 MENSAJE_BORRADOR_VENCIDO = (
     "Su resumen venció o ya no está disponible. Por seguridad, escriba de nuevo sus datos y su clave."
 )
@@ -271,7 +272,7 @@ async def _validar_con_cupo(borrador: motor.BorradorRegistro) -> motor.Resultado
     """Valida en el pool de hilos con el cupo de `nucleo.limite` (el scrypt es caro). None si no hubo cupo."""
     semaforo = limite.semaforo_asincrono()
     try:
-        await asyncio.wait_for(semaforo.acquire(), timeout=configuracion.acceso()["espera_verificacion_segundos"])
+        await asyncio.wait_for(semaforo.acquire(), timeout=ESPERA_CUPO_SEGUNDOS)
     except TimeoutError:
         return None
     try:

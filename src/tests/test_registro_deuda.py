@@ -598,13 +598,16 @@ def test_el_aviso_de_tratamiento_aparece_antes_del_primer_campo(escribir_config)
 
 # ------------------------------------------------------------------ cupo de verificación
 
-def test_sin_cupo_de_verificacion_el_resumen_responde_503_y_conserva_lo_escrito(escribir_config, contexto_limpio):
+def test_sin_cupo_de_verificacion_el_resumen_responde_503_y_conserva_lo_escrito(
+    escribir_config, contexto_limpio, monkeypatch
+):
     """El scrypt corre en el pool con el cupo de `nucleo.limite`: sin cupo, 503, nada se guarda y se puede reintentar."""
     import asyncio
 
     from app.nucleo import limite
 
-    escribir_config(seguridad__acceso={"scrypt_n": 1024, "verificaciones_simultaneas": 1, "espera_verificacion_segundos": 1})
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "verificaciones_simultaneas": 1})
+    monkeypatch.setattr(rutas, "ESPERA_CUPO_SEGUNDOS", 0.3)
     with TestClient(crear_app(), base_url="https://testserver") as api:
         # Ocupa el único cupo desde el bucle de eventos de la API, como una verificación en curso.
         ocupado, soltar = threading.Event(), threading.Event()
