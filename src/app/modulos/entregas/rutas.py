@@ -1,9 +1,9 @@
 from datetime import date
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import Depends, Header, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ...nucleo import datos
 from ...nucleo.claims import Claims
@@ -11,6 +11,9 @@ from ...nucleo.datos import esquema
 from ...nucleo.lectura import errores_http, router_de_lectura
 from ...nucleo.sesion import claims_actuales
 from . import contrato
+
+Nombre = Annotated[str, Field(min_length=1, max_length=200)]
+Motivo = Annotated[str, Field(min_length=1, max_length=500)]
 
 router = router_de_lectura(
     "entregas", {"programas": "programa", "jornadas": "jornada", "entregas": "entrega"}
@@ -22,8 +25,8 @@ def _entrega(fila: dict[str, Any]) -> dict[str, Any]:
 
 
 class ProgramaEntrada(BaseModel):
-    nombre: str
-    tipo_apoyo: str
+    nombre: Nombre
+    tipo_apoyo: Nombre
     periodo_inicio: date
     periodo_fin: date
 
@@ -41,8 +44,8 @@ def crear_programa(entrada: ProgramaEntrada, claims: Claims = Depends(claims_act
 
 class JornadaEntrada(BaseModel):
     programa_id: UUID
-    zona_codigo: str
-    nombre: str
+    zona_codigo: str = Field(min_length=1, max_length=40)
+    nombre: Nombre
     fecha: date
 
 
@@ -58,7 +61,7 @@ def crear_jornada(entrada: JornadaEntrada, claims: Claims = Depends(claims_actua
 
 @router.get("/jornadas/{id}/candidatos")
 def candidatos(
-    id: UUID, tipo_apoyo: str | None = Query(default=None), claims: Claims = Depends(claims_actuales)
+    id: UUID, tipo_apoyo: str | None = Query(default=None, max_length=200), claims: Claims = Depends(claims_actuales)
 ) -> dict[str, Any]:
     """Candidatos de la zona, de menor a mayor probabilidad del tipo de apoyo pedido. Nadie queda excluido.
 
@@ -86,7 +89,7 @@ def incluir(id: UUID, entrada: InclusionEntrada, claims: Claims = Depends(claims
 
 
 class CancelacionEntrada(BaseModel):
-    motivo: str
+    motivo: Motivo
 
 
 @router.post("/jornadas/{id}/cancelacion")
@@ -122,7 +125,7 @@ def asignar_varias(entrada: AsignacionEntrada, claims: Claims = Depends(claims_a
 
 
 class RetiroEntrada(BaseModel):
-    motivo: str | None = None
+    motivo: str | None = Field(default=None, max_length=500)
 
 
 @router.post("/entregas/{id}/retiro")

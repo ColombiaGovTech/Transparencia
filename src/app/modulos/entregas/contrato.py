@@ -303,6 +303,9 @@ def cancelar_jornada(sesion: Sesion, jornada_id: UUID, motivo: str) -> dict[str,
         raise ValorInvalido("Cancelar una jornada exige un motivo.")
     jornada = _jornada_abierta(sesion, jornada_id)
     repo = sesion.repo("entregas")
+    # Primero la jornada y después sus entregas: con el candado de la migración 0003, una
+    # inclusión concurrente o espera y ve la jornada cancelada, o entra antes y se anula aquí.
+    cancelada = repo.anular("jornada", jornada["id"], f"cancelada: {texto}")
     anuladas: list[str] = []
     siguen: list[str] = []
     for entrega in listar_entregas(sesion, jornada_id=jornada["id"]):
@@ -312,7 +315,6 @@ def cancelar_jornada(sesion: Sesion, jornada_id: UUID, motivo: str) -> dict[str,
             anuladas.append(entrega["id"])
         else:
             siguen.append(entrega["id"])
-    cancelada = repo.anular("jornada", jornada["id"], f"cancelada: {texto}")
     repo.auditar("jornada.cancelar", "jornada", jornada["id"], {"anuladas": len(anuladas), "siguen": len(siguen)})
     return {"jornada": cancelada, "anuladas": anuladas, "siguen": siguen}
 
@@ -438,9 +440,12 @@ def candidatos_de_jornada(sesion: Sesion, jornada_id: UUID, *, tipo_apoyo: str |
     """Quién puede entrar a la jornada: las personas con negocio en su zona que aún no están en ella (CA-2, CA-18).
 
     Salen de menor a mayor probabilidad de recepción previa del tipo de apoyo pedido (por
-    omisión, el del programa; CA-3), con la probabilidad, los motivos del puntaje y los datos
-    de necesidad al lado. Quien no tiene puntaje vale 0 y conserva su lugar (CL-3); quien no
-    declaró necesidad muestra "sin dato", no cero (CL-9). `advertencia` avisa, sin bloquear,
+    omisión, el del programa; CA-3), que debe ser el de algún programa de la entidad, con la
+    probabilidad, los motivos del puntaje y lo declarado del negocio al lado. Cada consulta
+    queda en la auditoría con el tipo pedido. Quien no tiene puntaje vale 0 y conserva su lugar
+    (CL-3). `declarado` es lo que el registro guardó en la actividad del negocio: afectaciones y
+    necesidades en el registro web, el rubro en los registros de otras fuentes; si no hay nada,
+    "sin dato", no cero (CL-9). `advertencia` avisa, sin bloquear,
     si la persona ya tiene una entrega del mismo apoyo en otra jornada abierta de la entidad
     (CA-14). El orden es orientativo: nadie queda excluido por su puntaje (reglas 7 y 8).
     Incluye a quienes se registraron por su cuenta y la entidad tomó. Solo la entidad; el
@@ -455,7 +460,15 @@ def candidatos_de_jornada(sesion: Sesion, jornada_id: UUID, *, tipo_apoyo: str |
     programa = _obtener("programa", jornada["programa_id"], sesion)
     if programa is None:
         raise NoEncontrado("El programa de la jornada no existe o la sesión no puede verlo.")
-    tipo = (tipo_apoyo or "").strip() or programa["tipo_apoyo"]
+    tipo = programa["tipo_apoyo"]
+    if tipo_apoyo is not None and _tipo_normalizado(tipo_apoyo) != _tipo_normalizado(tipo):
+        # Solo los apoyos que la entidad ofrece: un tipo libre dejaría sondear, por la línea
+        # "evidencia de otra entidad" del puntaje, qué recibió una persona en otra entidad.
+        ofrecidos = {_tipo_normalizado(x["tipo_apoyo"]): x["tipo_apoyo"] for x in listar_programas(sesion)}
+        if _tipo_normalizado(tipo_apoyo) not in ofrecidos:
+            raise ValorInvalido("El tipo de apoyo no es de ningún programa de la entidad.")
+        tipo = ofrecidos[_tipo_normalizado(tipo_apoyo)]
+    sesion.repo("entregas").auditar("jornada.candidatos", "jornada", jornada["id"], {"tipo_apoyo": tipo})
     ya = {e["beneficiario_id"] for e in listar_entregas(sesion, jornada_id=jornada["id"])}
     negocios: dict[str, list[Fila]] = {}
     for n in registro.negocios_de_zona(sesion, jornada["zona_codigo"]):
@@ -465,7 +478,7 @@ def candidatos_de_jornada(sesion: Sesion, jornada_id: UUID, *, tipo_apoyo: str |
     filas: list[Fila] = []
     for b, propios in negocios.items():
         p = puntaje.puntaje_de(sesion, UUID(b), tipo, UUID(programa["id"]))
-        necesidades = [n["actividad"] for n in propios if n.get("actividad")]
+        declarado = [n["actividad"] for n in propios if n.get("actividad")]
         filas.append({
             "beneficiario_id": b, "jornada_id": jornada["id"], "zona_codigo": jornada["zona_codigo"],
             "tipo_apoyo": tipo, "negocio_ids": [n["id"] for n in propios],
@@ -473,7 +486,7 @@ def candidatos_de_jornada(sesion: Sesion, jornada_id: UUID, *, tipo_apoyo: str |
             "probabilidad": 0.0 if p is None else p["probabilidad"],
             "porcentaje": 0.0 if p is None else p["porcentaje"],
             "motivos": [] if p is None else p["motivos"],
-            "necesidad": "; ".join(necesidades) if necesidades else SIN_DATO,
+            "declarado": "; ".join(declarado) if declarado else SIN_DATO,
             "advertencia": _texto_advertencia(advertencias.get(b, [])),
         })
     return sorted(filas, key=lambda f: (f["probabilidad"], f["beneficiario_id"]))
@@ -530,6 +543,7 @@ def mis_entregas(sesion: Sesion) -> list[Fila]:
     trae puntaje, documento, teléfono, dirección ni ubicación. Sale primero la que sigue (la
     que va en camino o, si ninguna, la primera asignada), luego las pendientes y al final las
     entregadas. Las entregas son las que la base le deja ver: las ajenas no existen para él.
+    Para cualquier otro rol la lista sale vacía, como toda ruta de lectura.
 
     El entregador no puede leer jornadas, programas ni negocios. La simulación de función con
     permisos propios (`simulacion.como_entidad`) los lee para las entregas que su sesión ya
@@ -537,7 +551,7 @@ def mis_entregas(sesion: Sesion) -> list[Fila]:
     con permisos propios (deuda en #43).
     """
     if sesion.claims.rol != ROL_ENTREGADOR:
-        raise Prohibido("Esta vista es solo del entregador.")
+        return []  # como toda lectura: a quien no le corresponde, la lista vacía
     propias = [e for e in listar_entregas(sesion) if e["estado"] in (*_ANTES_DE_SALIR, "en_camino", *_ENTREGADAS)]
     if not propias:
         return []
@@ -554,7 +568,7 @@ def mis_entregas(sesion: Sesion) -> list[Fila]:
         jornada = jornadas.get(e["jornada_id"]) or {}
         programa = programas.get(jornada.get("programa_id", "")) or {}
         candidatos = negocios.get(e["beneficiario_id"], [])
-        en_zona = [n for n in candidatos if n.get("zona_codigo") == jornada.get("zona_codigo")] or candidatos
+        en_zona = [n for n in candidatos if n.get("zona_codigo") == jornada.get("zona_codigo")]
         filas.append({
             "id": e["id"], "jornada_id": e["jornada_id"], "estado": e["estado"],
             "jornada": jornada.get("nombre") or SIN_DATO, "fecha": jornada.get("fecha"),
@@ -584,7 +598,8 @@ def conteos_confirmadas_por_zona(sesion: Sesion) -> dict[str, dict[str, int]]:
     observatorio publica por personas y suprime con menos de 5. Solo cuentan las
     confirmadas con QR; una reportada nunca suma. Sin las zonas que no tienen ninguna.
     """
-    zona_de = {j["id"]: j["zona_codigo"] for j in sesion.repo("entregas").listar("jornada")}
+    # Con las jornadas canceladas: lo que siguió su curso y se confirmó después también cuenta.
+    zona_de = {j["id"]: j["zona_codigo"] for j in sesion.repo("entregas").listar("jornada", incluir_anuladas=True)}
     entregas_por_zona: dict[str, list[str]] = {}
     for e in listar_entregas(sesion):
         if e["estado"] == "confirmada" and e["jornada_id"] in zona_de:

@@ -80,7 +80,7 @@ def test_los_candidatos_salen_de_menor_a_mayor_con_motivos_y_necesidad(personas,
     for c in candidatos:
         assert c["tipo_apoyo"] == KIT_ALIMENTOS and c["zona_codigo"] == "CALI-003"
         assert isinstance(c["motivos"], list)
-        assert c["necesidad"] and c["necesidad"] != "0"  # un texto declarado o "sin dato", nunca cero (CL-9)
+        assert c["declarado"] and c["declarado"] != "0"  # un texto declarado o "sin dato", nunca cero (CL-9)
     # Quien tiene una entrega confirmada del mismo apoyo trae el motivo que la explica.
     alto = next(c for c in candidatos if c["beneficiario_id"] == ids.b("z3-01"))
     assert alto["probabilidad"] > 0 and any(m.get("cuenta") for m in alto["motivos"])
@@ -97,6 +97,24 @@ def test_cambiar_el_tipo_de_apoyo_reordena_con_los_puntajes_del_nuevo_tipo(perso
     assert set(por_bono) == set(por_kit), "cambiar el apoyo no saca a nadie de la lista"
     # Las entregas confirmadas de kit de alimentos no cuentan para un bono de arriendo.
     assert por_bono[ids.b("z3-01")] < por_kit[ids.b("z3-01")]
+
+
+def test_solo_se_piden_candidatos_con_un_apoyo_de_la_entidad_y_queda_auditado(personas, ids):
+    with datos.sesion(personas["entidad_a"]) as s:
+        j = jornada_nueva(s, ids)
+        with pytest.raises(ValorInvalido, match="programa de la entidad"):
+            entregas.candidatos_de_jornada(s, UUID(j["id"]), tipo_apoyo="subsidio que nadie ofrece")
+        entregas.candidatos_de_jornada(s, UUID(j["id"]), tipo_apoyo="  Bono de ARRIENDO ")
+    with datos.sesion(personas["admin_a"]) as s:
+        asientos = [f for f in auditoria.consultar(s) if f["accion"] == "jornada.candidatos" and f["entidad_id"] == j["id"]]
+    assert [a["detalle"]["tipo_apoyo"] for a in asientos] == [BONO_ARRIENDO]
+
+
+def test_lo_confirmado_de_una_jornada_cancelada_sigue_contando_por_zona(personas, ids):
+    with datos.sesion(personas["entidad_a"]) as s:
+        antes = entregas.conteos_confirmadas_por_zona(s)
+        entregas.cancelar_jornada(s, UUID(ids.j("a2")), "prueba de conteo (FICTICIO)")
+        assert entregas.conteos_confirmadas_por_zona(s) == antes
 
 
 def test_la_advertencia_de_otra_jornada_abierta_avisa_sin_bloquear(personas, ids):
@@ -237,9 +255,10 @@ def test_el_entregador_ve_solo_lo_suyo_con_negocio_y_apoyo_sin_puntajes(personas
     assert not ajenas & {f["id"] for f in filas}
 
 
-def test_la_vista_del_entregador_es_solo_suya(personas):
-    with datos.sesion(personas["entidad_a"]) as s, pytest.raises(Prohibido):
-        entregas.mis_entregas(s)
+@pytest.mark.parametrize("quien", ["entidad_a", "admin_a", "comerciante_a"])
+def test_la_vista_del_entregador_sale_vacia_para_otros_roles(personas, quien):
+    with datos.sesion(personas[quien]) as s:
+        assert entregas.mis_entregas(s) == []
 
 
 def test_un_entregador_sin_entregas_ve_la_lista_vacia(ids):
@@ -275,8 +294,30 @@ def test_las_rutas_del_18_con_sus_codigos(api, personas, ids):
     assert retiro.status_code == 200 and retiro.json()["anulado_en"]
     mias = api.get("/api/entregas/mis-entregas", headers=entregador)
     assert mias.status_code == 200 and incluidas[1]["id"] in {f["id"] for f in mias.json()["datos"]}
-    assert api.get("/api/entregas/mis-entregas", headers=alcaldia).status_code == 403
+    assert api.get("/api/entregas/mis-entregas", headers=alcaldia).json()["datos"] == []
     cancelada = api.post(f"/api/entregas/jornadas/{j['id']}/cancelacion", headers=alcaldia, json={"motivo": "prueba (FICTICIO)"})
     assert cancelada.status_code == 200 and cancelada.json()["anuladas"] == [incluidas[1]["id"]]
     assert api.post(f"/api/entregas/jornadas/{j['id']}/cancelacion", headers=alcaldia,
                     json={"motivo": "otra (FICTICIO)"}).status_code == 409
+
+
+# --------------------------------------------- reglas que la base sostiene con concurrencia
+
+@pytest.mark.postgres
+def test_en_postgres_una_entrega_en_ruta_no_vuelve_a_asignada(base_pg, personas, ids):
+    from app.nucleo.datos.postgres_store import AlmacenPostgres
+
+    almacen = AlmacenPostgres(base_pg.pool)
+    with almacen.sesion(personas["entidad_a"]) as s, pytest.raises(ValorInvalido, match="salió a ruta"):
+        s.repo("entregas").actualizar("entrega", ids.entrega("a2", "z1-07"), {"estado": "asignada"})  # en camino
+
+
+@pytest.mark.postgres
+def test_en_postgres_no_entra_una_entrega_a_una_jornada_cancelada(base_pg, personas, ids):
+    from app.nucleo.datos.postgres_store import AlmacenPostgres
+
+    almacen = AlmacenPostgres(base_pg.pool)
+    with almacen.sesion(personas["entidad_a"]) as s:
+        s.repo("entregas").anular("jornada", ids.j("a7"), "cancelada: prueba (FICTICIO)")
+    with almacen.sesion(personas["entidad_a"]) as s, pytest.raises(ValorInvalido, match="cancelada"):
+        s.repo("entregas").insertar("entrega", {"jornada_id": ids.j("a7"), "beneficiario_id": ids.b("z3-01"), "estado": "programada"})
