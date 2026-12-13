@@ -31,15 +31,16 @@ MAX_DIRECCION = 150
 MAX_DETALLE_LIBRE = 500
 
 MENSAJE_DOCUMENTO_EXISTENTE = (
-    "Este documento ya tiene un registro en TRAZA. Ingrese con su teléfono y clave de acceso."
+    "Ya existe un registro con ese documento. Si es suyo, puede entrar con su teléfono y su clave, "
+    "o consultar su apoyo con su número de solicitud."
 )
 MENSAJE_ERROR_PERSISTENCIA = (
-    "No pudimos guardar su registro. Sus respuestas siguen en el formulario, menos la clave. "
+    "No pudimos guardar su registro en este momento. Sus respuestas siguen aquí, menos la clave. "
     "Intente de nuevo en unos minutos."
 )
 
 MENSAJE_DOCUMENTO_REQUERIDO = (
-    "Para guardar su registro necesitamos su documento de identidad. Complételo y vuelva a revisar el resumen."
+    "Nos falta su documento de identidad para guardar el registro. Escríbalo y vuelva a confirmar."
 )
 
 
@@ -125,6 +126,11 @@ class AdaptadoresRegistro:
 
     buscar_por_documento: Callable[[Sesion, str, str], Fila | None] = (
         identidad_contrato.buscar_beneficiario_por_documento
+    )
+    # Comprueba el registro ciudadano sin depender de lo que la sesión puede ver: una
+    # conversación nueva de Telegram no ve el registro anterior, pero el documento es el mismo.
+    existe_en_registro_ciudadano: Callable[[Sesion, str, str], bool] = (
+        identidad_contrato.existe_beneficiario_ciudadano_por_documento
     )
     crear_beneficiario: Callable[..., Fila] = identidad_contrato.crear_beneficiario
     # El QR real (#24): lo emite el comerciante que se registra; si registra otra persona, None.
@@ -458,6 +464,15 @@ def _confirmar(
     try:
         # CA-15: documento duplicado -> respuesta fija sin revelar datos del registro existente.
         if datos_ok.tipo_documento and datos_ok.numero_documento:
+            # Primero el registro ciudadano, sin depender de la visibilidad de la sesión: dos
+            # conversaciones de Telegram tienen usuarios distintos y la segunda no ve la primera.
+            if deps.existe_en_registro_ciudadano(
+                sesion, datos_ok.tipo_documento, datos_ok.numero_documento
+            ):
+                return ResultadoConfirmacion(
+                    estado="documento_existente",
+                    mensaje=MENSAJE_DOCUMENTO_EXISTENTE,
+                ), {}
             existente = deps.buscar_por_documento(sesion, datos_ok.tipo_documento, datos_ok.numero_documento)
             if existente is not None:
                 resultado_dup = ResultadoConfirmacion(

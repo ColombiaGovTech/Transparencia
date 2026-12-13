@@ -98,7 +98,7 @@ function Resumen({ estado, ocupado, alCorregir, alDocumento, alConfirmar }) {
           <p className="text-sm">{aviso.texto}</p>
           <label className="flex min-h-11 items-center gap-3">
             <input type="checkbox" className="size-5" checked={acepta} onChange={(e) => setAcepta(e.target.checked)} />
-            <span>Acepto el aviso de tratamiento de datos</span>
+            <span>Sí, autorizo el uso de mis datos para gestionar mi apoyo.</span>
           </label>
         </div>
       )}
@@ -275,9 +275,9 @@ export default function Chat() {
 
           {estado.fase === "aviso" && (
             <div className="mt-4 flex flex-wrap gap-3">
-              <Boton disabled={ocupado} onClick={() => hacer(() => api.responderAviso(id, true))}>Sí, acepto</Boton>
+              <Boton disabled={ocupado} onClick={() => hacer(() => api.responderAviso(id, true))}>Sí, ayúdenme</Boton>
               <Boton variante="secundario" disabled={ocupado} onClick={() => hacer(() => api.responderAviso(id, false))}>
-                No, prefiero escribir campo por campo
+                No, prefiero escribir paso a paso
               </Boton>
             </div>
           )}

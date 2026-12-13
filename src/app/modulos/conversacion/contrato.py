@@ -131,7 +131,7 @@ def _aplicar_resultado(estado: dict[str, Any], resultado: dict[str, Any], ctx: m
         }
         estado["campos"].pop("clave", None)
         estado["campos"].pop("clave_confirmacion", None)
-        motor.agregar(estado, "traza", "Su registro quedó guardado.")
+        motor.agregar(estado, "traza", "Su registro ya está guardado. Gracias por confiar en TRAZA.")
         if resultado.get("numero_solicitud"):
             from ..identidad import contrato as identidad
 
@@ -148,12 +148,12 @@ def _aplicar_resultado(estado: dict[str, Any], resultado: dict[str, Any], ctx: m
             )
     elif situacion == "documento_existente":
         estado["fase"] = motor.FASE_RESUMEN
-        motor.agregar(estado, "traza", str(resultado.get("mensaje") or "Ese documento ya tiene un registro en TRAZA."))
+        motor.agregar(estado, "traza", str(resultado.get("mensaje") or "Ya existe un registro con ese documento."))
     else:
         estado["fase"] = motor.FASE_RESUMEN
         errores = resultado.get("errores") or {}
         detalle = " ".join(str(v) for v in errores.values())
-        motor.agregar(estado, "traza", f"No pudimos guardar: {detalle or 'faltan datos.'} Corrija y confirme de nuevo.")
+        motor.agregar(estado, "traza", f"No pudimos guardar su registro: {detalle or 'faltan datos.'} Revise el dato y confirme otra vez.")
 
 
 # SIMULADO: lo reemplaza el issue #23

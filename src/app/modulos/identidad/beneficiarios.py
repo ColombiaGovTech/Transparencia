@@ -286,6 +286,17 @@ def _dar_membresia_ciudadana(sesion: Sesion, usuario_id: UUID | None, ciudadana:
     })
 
 
+def existe_en_registro_ciudadano(sesion: Sesion, tipo_documento: str, numero_documento: str) -> bool:
+    """True si el documento ya está en el registro ciudadano, sin importar quién pregunta.
+
+    La comprobación la hace la capa de datos sin depender de los claims: un comerciante que
+    empieza una conversación nueva no puede ver el registro de otra persona, pero el documento
+    sigue siendo el mismo. Responde solo sí o no y no revela la fila existente.
+    """
+    candidatos = _candidatos_del_documento(tipo_documento, numero_documento)
+    return sesion.existe_beneficiario_ciudadano([valor for valor, _ in candidatos])
+
+
 def buscar_beneficiario_por_documento(
     sesion: Sesion, tipo_documento: str, numero_documento: str
 ) -> Fila | None:

@@ -362,6 +362,15 @@ class SesionPostgres(SesionBase):
         fila = self._ejecutar(sql.SQL("SELECT traza.organizacion_ciudadana() AS id")).fetchone()
         return None if fila is None or fila["id"] is None else str(fila["id"])
 
+    def existe_beneficiario_ciudadano(self, seudonimos: Sequence[bytes]) -> bool:
+        if not seudonimos:
+            return False
+        fila = self._ejecutar(
+            sql.SQL("SELECT traza.beneficiario_ciudadano_por_documento(%s::bytea[]) AS existe"),
+            (list(seudonimos),),
+        ).fetchone()
+        return bool(fila and fila["existe"])
+
     def solicitud_por_numero_y_telefono(
         self, numero: str, indices: Sequence[bytes]
     ) -> tuple[str, str] | None:

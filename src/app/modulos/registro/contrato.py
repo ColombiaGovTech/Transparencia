@@ -322,7 +322,12 @@ def confirmar_registro_de_canal(
     if not clave:
         raise ValorInvalido("La confirmación por canal exige una clave de idempotencia.")
     borrador = _borrador_de(campos, acepta_tratamiento=True, clave_idempotencia=f"{canal}:{clave}")
-    resultado, errores = motor.confirmar_registro(sesion, borrador, exigir_clave=False)
+    try:
+        resultado, errores = motor.confirmar_registro(sesion, borrador, exigir_clave=False)
+    except motor.DocumentoYaRegistrado as exc:
+        # Carrera entre dos conversaciones: la base rechazó el duplicado. Se responde igual
+        # que en la comprobación previa, sin revelar datos del registro existente (CA-15).
+        return {"estado": "documento_existente", "mensaje": str(exc)}
     if resultado is None:
         return {"estado": "invalido", "mensaje": "Faltan datos o hay datos inválidos.", "errores": errores}
     sesion.repo("registro").auditar(

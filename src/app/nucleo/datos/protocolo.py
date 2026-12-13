@@ -194,6 +194,14 @@ class Sesion(Protocol):
         """Id de la organización de registro ciudadano, dueña de lo que un comerciante registra por su cuenta."""
         ...
 
+    def existe_beneficiario_ciudadano(self, seudonimos: Sequence[bytes]) -> bool:
+        """True si ya hay un beneficiario vigente en el registro ciudadano con alguno de esos seudónimos.
+
+        No requiere claims ni revela la fila: la usa el registro para rechazar un duplicado de la
+        misma persona aunque quien se registra todavía no pueda ver el registro ciudadano.
+        """
+        ...
+
     def solicitud_por_numero_y_telefono(
         self, numero: str, indices: Sequence[bytes]
     ) -> tuple[str, str] | None:

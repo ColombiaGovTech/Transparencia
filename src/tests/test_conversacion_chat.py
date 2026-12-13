@@ -184,6 +184,8 @@ def test_un_mensaje_completo_solo_deja_por_preguntar_lo_que_falta(doble, sesion)
     fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=TEXTO_COMPLETO)
     assert fila["pregunta"]["campo"] == "telefono"
     fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="3105550101")
+    assert fila["pregunta"]["campo"] == "tipo_documento"
+    fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="CC 123456789")
     assert fila["fase"] == motor.FASE_RESUMEN and fila["pregunta"] is None
     assert "Este es su resumen" in preguntas(fila)[-1]
 
@@ -206,6 +208,7 @@ def test_corregir_escribiendo_actualiza_el_resumen_y_vuelve_a_pedir_confirmacion
     cid = abrir_con_ia(sesion, ext)
     contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=TEXTO_COMPLETO)
     contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="3105550101")
+    contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="CC 123456789")
     fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="Me equivoqué, el negocio está en el Centro de Pereira")
     assert valores(fila)["ciudad"] == "Pereira" and valores(fila)["barrio"] == "Centro"
     assert fila["fase"] == motor.FASE_RESUMEN and motor.MENSAJE_RESUMEN_FINAL in preguntas(fila)[-1]
@@ -216,6 +219,7 @@ def test_no_hay_registro_hasta_aceptar_el_aviso_y_confirmar(doble, sesion):
     cid = abrir_con_ia(sesion, capacidades.ExtractorDePrueba(por_defecto=SUGERENCIAS_COMPLETAS))
     contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=TEXTO_COMPLETO)
     contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="3105550101")
+    contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="CC 123456789")
     fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="confirmar")
     assert fila["fase"] == motor.FASE_TRATAMIENTO and AVISO_TRATAMIENTO in preguntas(fila)[-1]
     assert fila["aviso_tratamiento"]["texto"] == AVISO_TRATAMIENTO
@@ -229,10 +233,33 @@ def test_no_hay_registro_hasta_aceptar_el_aviso_y_confirmar(doble, sesion):
     assert doble.confirmados[0]["campos"]["telefono"] == "3105550101"
 
 
+def test_el_aviso_de_tratamiento_explica_en_palabras_simples_y_cierra_con_una_pregunta_clara(doble, sesion):
+    """Estilo EASD100: primero lo que entendemos, luego el aviso completo y una pregunta simple."""
+    cid = abrir_con_ia(sesion, capacidades.ExtractorDePrueba(por_defecto=SUGERENCIAS_COMPLETAS))
+    contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=TEXTO_COMPLETO)
+    contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="3105550101")
+    contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="CC 123456789")
+    fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="confirmar")
+    mensaje = preguntas(fila)[-1]
+    assert "Antes de guardar" in mensaje and "Usted decide" in mensaje
+    assert "aviso completo" in mensaje and AVISO_TRATAMIENTO in mensaje
+    assert "¿Está de acuerdo con que guardemos sus datos" in mensaje
+    assert motor.MENSAJE_PEDIR_TRATAMIENTO in mensaje
+
+
+def test_el_aviso_previo_ofrece_la_salida_sin_asistentes_en_lenguaje_cercano(doble, sesion):
+    con_ia(capacidades.ExtractorDePrueba(), capacidades.TranscriptorDePrueba())
+    texto = contrato.aviso_previo(sesion)["texto"]
+    assert "Para ayudarle a llenar su registro" in texto
+    assert "¿Quiere que le ayudemos así?" in texto
+    assert "campo por campo" in texto
+
+
 def test_confirmar_por_la_funcion_exige_aceptar_el_tratamiento(doble, sesion):
     cid = abrir_con_ia(sesion, capacidades.ExtractorDePrueba(por_defecto=SUGERENCIAS_COMPLETAS))
     contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=TEXTO_COMPLETO)
     contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="3105550101")
+    contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="CC 123456789")
     with pytest.raises(contrato.ValorInvalido):
         contrato.confirmar(sesion, conversacion_id=cid, acepta_tratamiento=False, clave_idempotencia="c-1")
     fila = contrato.confirmar(sesion, conversacion_id=cid, acepta_tratamiento=True, clave_idempotencia="c-1")
@@ -253,6 +280,8 @@ def test_documento_telefono_y_clave_no_llegan_al_modelo(doble, sesion):
     for prohibido in ("1.000.000.123", "1000000123", "310 555 0101", "3105550101", "482913"):
         assert prohibido not in enviado
     assert motor.MENSAJE_SENSIBLE_RETIRADO in preguntas(fila)
+    assert fila["pregunta"]["campo"] == "tipo_documento"
+    fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="CC 1000000123")
     assert fila["fase"] == motor.FASE_RESUMEN  # el celular hallado completó lo obligatorio
     assert all("1000000123" not in m["texto"].replace(".", "") for m in fila["mensajes"])
 
@@ -281,7 +310,7 @@ def test_si_el_modelo_cae_sigue_campo_por_campo(doble, sesion):
 def test_campo_por_campo_completa_el_mismo_resumen(doble, sesion):
     con_ia()
     cid = contrato.iniciar_conversacion(sesion)["conversacion_id"]
-    for respuesta in ("Ana Ficticia", "Tienda Ficticia", "en cali", "San Antonio", "Calle 5 # 4-20", "se me dañaron los equipos", "3105550101"):
+    for respuesta in ("Ana Ficticia", "Tienda Ficticia", "en cali", "San Antonio", "Calle 5 # 4-20", "se me dañaron los equipos", "3105550101", "CC 123456789"):
         fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=respuesta)
     assert fila["fase"] == motor.FASE_RESUMEN
     assert valores(fila)["barrio"] == "San Antonio" and valores(fila)["afectaciones"] == "Equipos o herramientas dañados"
@@ -290,7 +319,7 @@ def test_campo_por_campo_completa_el_mismo_resumen(doble, sesion):
 def test_sin_ia_se_corrige_escribiendo_campo_y_valor(doble, sesion):
     con_ia()
     cid = contrato.iniciar_conversacion(sesion)["conversacion_id"]
-    for respuesta in ("Ana Ficticia", "Tienda Ficticia", "Cali", "Granada", "Calle 5", "perdí el inventario", "3105550101"):
+    for respuesta in ("Ana Ficticia", "Tienda Ficticia", "Cali", "Granada", "Calle 5", "perdí el inventario", "3105550101", "CC 123456789"):
         contrato.procesar_mensaje(sesion, conversacion_id=cid, texto=respuesta)
     fila = contrato.procesar_mensaje(sesion, conversacion_id=cid, texto="dirección: Carrera 8 # 10-20")
     assert valores(fila)["direccion"] == "Carrera 8 # 10-20"
@@ -433,6 +462,7 @@ def test_rutas_de_punta_a_punta(api, doble):
     api.post("/api/conversacion/aviso", json={"acepta": True}, headers={"X-Traza-Conversacion": cid})
     api.post("/api/conversacion/mensajes", json={"texto": TEXTO_COMPLETO}, headers={"X-Traza-Conversacion": cid})
     fila = api.post("/api/conversacion/mensajes", json={"texto": "3105550101"}, headers={"X-Traza-Conversacion": cid}).json()
+    fila = api.post("/api/conversacion/mensajes", json={"texto": "CC 123456789"}, headers={"X-Traza-Conversacion": cid}).json()
     assert fila["fase"] == "resumen"
     sin_clave = api.post("/api/conversacion/confirmacion", json={"acepta_tratamiento": True}, headers={"X-Traza-Conversacion": cid})
     assert sin_clave.status_code == 422
@@ -490,10 +520,11 @@ def test_de_punta_a_punta_con_el_motor_real_de_registro(api):
     cid = api.post("/api/conversacion/conversaciones", json={}).json()["conversacion_id"]
     for respuesta in ("Ana Ficticia Chat", "Tienda Chat Ficticia", ciudad, barrio["nombre"], "Calle 1 # 2-3", afectacion["etiqueta"], "3105559999"):
         fila = api.post("/api/conversacion/mensajes", json={"texto": respuesta}, headers={"X-Traza-Conversacion": cid}).json()
-    assert fila["fase"] == "resumen", fila["mensajes"][-1]
-    # Mientras el #12 no libere el documento, la creación lo exige: se declara en su campo propio.
+    assert fila["pregunta"]["campo"] == "tipo_documento", fila["mensajes"][-1]
+    # La creación exige el documento: se declara en su campo propio y luego aparece el resumen.
     api.post("/api/conversacion/campos", json={"campo": "tipo_documento", "valor": "CC"}, headers={"X-Traza-Conversacion": cid})
-    api.post("/api/conversacion/campos", json={"campo": "numero_documento", "valor": "1000099999"}, headers={"X-Traza-Conversacion": cid})
+    fila = api.post("/api/conversacion/campos", json={"campo": "numero_documento", "valor": "1000099999"}, headers={"X-Traza-Conversacion": cid}).json()
+    assert fila["fase"] == "resumen", fila["mensajes"][-1]
     fila = api.post(
         "/api/conversacion/confirmacion", json={"acepta_tratamiento": True},
         headers={"Idempotency-Key": "real-0001", "X-Traza-Conversacion": cid},

@@ -273,6 +273,17 @@ def buscar_beneficiario_por_documento(
     return beneficiarios.buscar_beneficiario_por_documento(sesion, tipo_documento, numero_documento)
 
 
+def existe_beneficiario_ciudadano_por_documento(
+    sesion: Sesion, tipo_documento: str, numero_documento: str
+) -> bool:
+    """True si el documento ya está en el registro ciudadano, aunque la sesión no pueda verlo.
+
+    Responde solo sí o no: no devuelve nombre, teléfono ni la fila existente. La usa el registro
+    para responder "documento ya registrado" antes de intentar crear un duplicado.
+    """
+    return beneficiarios.existe_en_registro_ciudadano(sesion, tipo_documento, numero_documento)
+
+
 def buscar_beneficiario_por_telefono(sesion: Sesion, telefono: str) -> Fila | None:
     """Busca por el índice ciego del teléfono, sin descifrar ningún contacto.
 
