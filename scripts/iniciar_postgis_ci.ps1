@@ -44,4 +44,24 @@ if ($LASTEXITCODE -ne 0) {
     throw "No se pudo iniciar el contenedor PostGIS."
 }
 
+# La imagen inicia un servidor temporal para inicializar, lo apaga y arranca el
+# definitivo. Hay que esperar a que termine esa inicialización; si se conecta al
+# servidor temporal, la conexión se corta con AdminShutdown.
+$listo = $false
+for ($i = 0; $i -lt 60; $i++) {
+    $logs = (docker logs traza-postgis-ci 2>&1 | Out-String)
+    if ($logs -match 'PostgreSQL init process complete' -and $logs -match 'database system is ready to accept connections') {
+        $listo = $true
+        break
+    }
+    Start-Sleep -Seconds 1
+}
+if (-not $listo) {
+    throw "PostGIS no terminó su inicialización en 60 s."
+}
+docker exec traza-postgis-ci pg_isready -U postgres -d postgres *> $null
+if ($LASTEXITCODE -ne 0) {
+    throw "PostGIS no acepta conexiones después de inicializarse."
+}
+
 Write-Host "PostGIS iniciado en 127.0.0.1:55432"

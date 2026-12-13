@@ -52,7 +52,7 @@ def rol(conn: psycopg.Connection, nombre: str, atributos: str) -> None:
         )
 
 
-def main() -> int:
+def _preparar() -> None:
     with conectar(URL) as conn:
         rol(conn, "traza_aplicacion", "NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
         rol(conn, "traza_publico", "NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS")
@@ -121,8 +121,18 @@ def main() -> int:
             sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(sql.Identifier(OWNER))
         )
 
-    print(f"CI PostgreSQL listo: {DB}, dueño {OWNER}, conexión traza_conexion")
-    return 0
+def main() -> int:
+    for intento in range(1, 11):
+        try:
+            _preparar()
+            print(f"CI PostgreSQL listo: {DB}, dueño {OWNER}, conexión traza_conexion")
+            return 0
+        except (psycopg.OperationalError, psycopg.errors.AdminShutdown):
+            if intento == 10:
+                raise
+            print(f"PostgreSQL se reinició durante la preparación (intento {intento}/10); reintento en 2 s")
+            time.sleep(2)
+    return 1
 
 
 if __name__ == "__main__":
