@@ -216,6 +216,7 @@ def usa_postgres(item: pytest.Item) -> bool:
     return callspec is not None and "postgres" in callspec.params.values()
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Toda prueba que toca PostgreSQL lleva la marca `postgres`: `-m "not postgres"` no toca ninguna base."""
     for item in items:

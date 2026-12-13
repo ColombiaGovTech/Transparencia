@@ -112,6 +112,6 @@ jobs:
           python -m app.nucleo.migrar
           python -m app.nucleo.migrar --estado
 
-      - name: Pruebas (contrato, esquema, RLS y migrador)
+      - name: Pruebas de PostgreSQL (contrato, RLS y migrador)
         working-directory: ./src
-        run: python -m pytest -q
+        run: python -m pytest -q -n 2 --dist loadscope --durations=20 -m postgres

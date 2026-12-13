@@ -221,7 +221,7 @@ Requisitos para que la UI vea los datos:
 
 ### Cómo se despliega
 
-La API es Python/FastAPI (CI en **Python 3.14** con PostgreSQL/PostGIS, `pytest`, `ruff`, `mypy`, `pip-audit` y `gitleaks`) y corre con un **venv por ambiente**. Staging se despliega automáticamente cuando `ci-api.yml` termina en verde sobre `main`; production se despliega a mano con aprobación del Environment.
+La API es Python/FastAPI (CI en **Python 3.14** con pruebas de API y de PostgreSQL/PostGIS separadas, `pytest-xdist`, `ruff`, `mypy`, `pip-audit` y `gitleaks`) y corre con un **venv por ambiente**. Staging se despliega automáticamente cuando `ci-api.yml` termina en verde sobre `main`; production se despliega a mano con aprobación del Environment.
 
 | Entorno      | Directorio                          | Servicios systemd                                                    | Puerto local | Host Nginx por defecto    |
 | ------------ | ----------------------------------- | -------------------------------------------------------------------- | ------------ | ------------------------- |
