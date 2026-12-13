@@ -6,7 +6,7 @@
 
 - **PR-A fusionado** en `main` (#44, `a52e06c`): lectura CSV/XLSX con límites y anti zip-bomb, mapeo por reglas, normalización, máscara de datos personales, validación y solicitud segura al modelo. Vive en `src/app/modulos/ingesta/` y `src/tests/test_ingesta_*.py`.
 - El issue #15 **sigue abierto** (Board: In Progress). Los PR siguientes usan `Refs #15`; solo el último usa `Closes #15`.
-- Desbloqueado para **PR-B** (trabajador en partes, límite de costo, reanudación): #22 (CI/CD de la API) y #10 (PostgreSQL) están cerrados. El modelo va detrás de la interfaz `ModeloDeExtraccion` con un doble de prueba.
+- Desbloqueado para **PR-B** (trabajador en partes, límite de costo, reanudación): #22 (CI/CD de la API) está cerrado. #10 (PostgreSQL) está cerrado, pero en el tablero figura en Ready to Test y falta confirmar que PostgreSQL está instalado en staging; PR-B no lo necesita, porque corre contra el backend JSON. El modelo va detrás de la interfaz `ModeloDeExtraccion` con un doble de prueba.
 - Sigue bloqueado: llamada real al modelo (#11), pantalla de carga (#14), asignación de zona (#20) y **PR-C** (persistencia).
 - Antes de PR-C: confirmar B1 (ver sección 1 del plan) y pedir al carril 1, por el issue 03, las tablas `importacion`, `fila_origen`, `parte_importacion` y el permiso `importar`.
 - Por verificar: el catálogo de tipos de apoyo en `mapeo.py` es una suposición; contrastarlo con `docs/` y el issue 03.
@@ -24,7 +24,7 @@ El plan siguiente es el simplificado del PR-A (ya implementado); su sección de 
 
 # Plan simplificado del issue #15 · importación CSV/XLSX con mapeo asistido
 
-Base: `plan-issue-15.md`, issue #15, AGENTS.md y `main` (a8f24ef). Solo plan; no se escribió código ni se tocó el board.
+Base: issue #15, AGENTS.md y `main` (a8f24ef). Solo plan; no se escribió código ni se tocó el board.
 Alcance de esta versión: **PR-A completo y verificable**; PR-B y PR-C quedan como una sola interfaz mínima y una lista corta, sin tareas detalladas.
 
 ## 0. Reglas de cero conflicto
@@ -59,7 +59,7 @@ src/tests/test_ingesta_normalizacion_validacion.py
 src/tests/test_ingesta_frontera_ia.py
 ```
 
-(`analisis.py` hace nueve de código; sigue siendo menos de la mitad del plan anterior.) Sin `__init__.py` nuevos de subpaquetes: todo queda plano en el paquete existente. Sin interfaces en PR-A: hay una sola implementación de cada pieza, y la regla es abstraer a partir de 2 usos.
+(`analisis.py` hace nueve de código; sigue siendo menos de la mitad del plan anterior.) El PR #44 añadió además `tabla.py` (resultado común de los dos lectores). En `main` ya estaban, desde el esqueleto del núcleo (#27), `rutas.py` (lectura de `registro_ayuda`), `contrato.py` y `migraciones/0001_registro_ayuda.sql`. Sin `__init__.py` nuevos de subpaquetes: todo queda plano en el paquete existente. Sin interfaces en PR-A: hay una sola implementación de cada pieza, y la regla es abstraer a partir de 2 usos.
 
 Estilo en todos los archivos: comentarios en inglés, una línea, numerados por función, comentario de cabecera de una línea sobre cada función/clase, divisores `# --- CONSTANTS ---`, `# --- MODELS ---`, `# --- HELPERS ---`, luego lo principal. Sin secciones en archivos pequeños de una sola cosa.
 
