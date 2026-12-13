@@ -8,6 +8,7 @@ import { cn } from "../comun/ui/cn.js";
 import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
 import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
 import { formatearFecha } from "../comun/formato.js";
+import { nombreDeEstado } from "../comun/estados-entrega.js";
 
 function claveIdem() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -31,6 +32,7 @@ export default function MisEntregas() {
   const [motivoAlt, setMotivoAlt] = useState("sin_qr");
   const [notaAlt, setNotaAlt] = useState("");
   const videoRef = useRef(null);
+  const panelConfirmar = useRef(null);
   const streamRef = useRef(null);
 
   const detenerCamara = useCallback(() => {
@@ -68,7 +70,7 @@ export default function MisEntregas() {
         cuerpo: { estado },
         cabeceras: { "Idempotency-Key": claveIdem() },
       });
-      setAviso(`Entrega actualizada a "${estado}".`);
+      setAviso(`Entrega actualizada: ${nombreDeEstado(estado)}.`);
       await cargar();
     } catch (e) {
       setError(e.message);
@@ -202,6 +204,11 @@ export default function MisEntregas() {
     );
   }
 
+  // Al abrir la confirmación, el foco va al panel: queda arriba de una lista que puede ser larga.
+  useEffect(() => {
+    if (activa) panelConfirmar.current?.focus();
+  }, [activa?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const PASO = {
     asignada: "Inicie la ruta cuando salga hacia el negocio.",
     en_camino: "Al llegar, escanee el QR del beneficiario.",
@@ -270,7 +277,7 @@ export default function MisEntregas() {
       {error && <Aviso titulo="No se pudo completar la acción" tono="alarma" rol="alert">{error}</Aviso>}
 
       {activa && (
-        <section aria-labelledby="titulo-confirmar" className="mb-8 border-y-2 border-tinta py-4">
+        <section ref={panelConfirmar} tabIndex={-1} aria-labelledby="titulo-confirmar" className="mb-8 border-y-2 border-tinta py-4 outline-none">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="m-0 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">Confirmar entrega</p>
@@ -304,9 +311,9 @@ export default function MisEntregas() {
                 className="flex flex-wrap items-end gap-3"
               >
                 <Campo etiqueta="Código del QR" ayuda="Los 26 caracteres bajo el QR, si la cámara no lo lee." className="w-full max-w-[24rem]">
-                  {(c) => <Entrada {...c} value={codigoQr} onChange={(e) => setCodigoQr(e.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="characters" />}
+                  {(c) => <Entrada {...c} required value={codigoQr} onChange={(e) => setCodigoQr(e.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="characters" />}
                 </Campo>
-                <Boton type="submit" variante="secundario" enviando={enviando} disabled={!codigoQr.trim()}>
+                <Boton type="submit" variante="secundario" enviando={enviando}>
                   Validar código
                 </Boton>
               </form>

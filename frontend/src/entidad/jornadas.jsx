@@ -20,6 +20,7 @@ export default function Jornadas() {
   const [jornadas, setJornadas] = useState([]);
   const [zonas, setZonas] = useState([]);
   const [entregadores, setEntregadores] = useState([]);
+  const [todasEntregas, setTodasEntregas] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
@@ -53,12 +54,14 @@ export default function Jornadas() {
     setCargando(true);
     setError(null);
     try {
-      const [p, j, z, ent] = await Promise.all([
+      const [p, j, z, ent, todas] = await Promise.all([
         obtener("/api/entregas/programas"),
         obtener("/api/entregas/jornadas"),
         obtener("/api/observatorio/zonas").catch(() => ({ datos: [] })),
         obtener("/api/identidad/entregadores").catch(() => ({ datos: [] })),
+        obtener("/api/entregas/entregas").catch(() => null),
       ]);
+      setTodasEntregas(todas?.datos ?? null);
       const lp = p?.datos ?? [];
       const lz = z?.datos ?? [];
       const le = ent?.datos ?? [];
@@ -189,6 +192,12 @@ export default function Jornadas() {
   }
 
   const ordenadas = [...jornadas].sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.nombre).localeCompare(String(b.nombre)));
+  // Avance: confirmadas por el beneficiario sobre el total de entregas vigentes de la jornada.
+  const avance = (id) => {
+    if (!todasEntregas) return SIN_DATO;
+    const propias = todasEntregas.filter((e) => e.jornada_id === id && !e.anulado_en);
+    return propias.length === 0 ? "sin entregas" : `${propias.filter((e) => e.estado === "confirmada").length} de ${propias.length}`;
+  };
   const nombrePrograma = (id) => programas.find((p) => p.id === id)?.nombre ?? SIN_DATO;
 
   return (
@@ -278,7 +287,7 @@ export default function Jornadas() {
           <h2 id="titulo-lista" className="mt-0 text-lg">
             Jornadas por fecha <span className="cifras font-normal text-secundario">({ordenadas.length})</span>
           </h2>
-          <div className="overflow-x-auto" role="region" aria-labelledby="titulo-lista" tabIndex={0}>
+          <div className="relative overflow-x-auto" role="region" aria-label="Tabla de jornadas" tabIndex={0}>
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-tinta text-left text-xs uppercase tracking-[0.1em]">
@@ -286,6 +295,7 @@ export default function Jornadas() {
                   <th scope="col" className="py-2 pr-4 font-semibold">Jornada</th>
                   <th scope="col" className="py-2 pr-4 font-semibold">Zona</th>
                   <th scope="col" className="py-2 pr-4 font-semibold max-md:hidden">Programa</th>
+                  <th scope="col" className="py-2 pr-4 text-right font-semibold">Confirmadas</th>
                   <th scope="col" className="py-2 font-semibold"><span className="sr-only">Acción</span></th>
                 </tr>
               </thead>
@@ -300,9 +310,10 @@ export default function Jornadas() {
                       <td className="py-2 pr-4">{j.nombre}</td>
                       <td className="py-2 pr-4 whitespace-nowrap">{j.zona_codigo}</td>
                       <td className="py-2 pr-4 max-md:hidden">{nombrePrograma(j.programa_id)}</td>
+                      <td className="cifras py-2 pr-4 text-right whitespace-nowrap">{avance(j.id)}</td>
                       <td className="py-2 text-right">
-                        <Boton variante="secundario" aria-pressed={activa} onClick={() => cargarDetalle(j)}>
-                          Ver<span className="sr-only"> {j.nombre}</span>
+                        <Boton variante="secundario" aria-label={`Ver ${j.nombre}`} aria-pressed={activa} onClick={() => cargarDetalle(j)}>
+                          Ver
                         </Boton>
                       </td>
                     </tr>

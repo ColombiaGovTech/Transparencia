@@ -89,7 +89,7 @@ function Atencion({ rol }) {
   const filas = [
     { titulo: "Entregas observadas o canceladas", valor: cifra(observadas, entregas), destino: "entregas", accion: "Revisar entregas" },
     { titulo: "Reportadas sin confirmar", valor: cifra(reportadas, entregas), destino: "mapa-operativo", accion: "Ver mapa operativo" },
-    { titulo: "Señales de registros por revisar", valor: cifra(porRevisar, senales), destino: "coincidencias", accion: "Revisar coincidencias" },
+    { titulo: "Señales de registros ciudadanos", valor: cifra(porRevisar, senales), destino: "coincidencias", accion: "Revisar coincidencias" },
     { titulo: "Jornadas desde hoy", valor: cifra(proximas?.length ?? null, jornadas), destino: "jornadas", accion: "Ver jornadas" },
   ];
 
@@ -125,7 +125,7 @@ function Atencion({ rol }) {
       )}
       {rol === "consulta" && <p className="mt-3 text-sm text-secundario">Este rol consulta estas cifras; las acciones las hacen el analista o el administrador.</p>}
       <Procedencia>
-        Fuente: API de TRAZA, GET {RUTAS_ATENCION.entregas}, {RUTAS_ATENCION.jornadas} y {RUTAS_ATENCION.senales}. Datos ficticios. Consultado el {formatearFechaHora(entregas.consultadoEn)} (hora de Bogotá).
+        Fuente: API de TRAZA, GET {RUTAS_ATENCION.entregas}, {RUTAS_ATENCION.jornadas} y {RUTAS_ATENCION.senales}. Datos ficticios. Entregas consultadas el {formatearFechaHora(entregas.consultadoEn)}, jornadas el {formatearFechaHora(jornadas.consultadoEn)} y señales el {formatearFechaHora(senales.consultadoEn)} (hora de Bogotá). Cancelada es una entrega anulada con motivo.
       </Procedencia>
     </section>
   );

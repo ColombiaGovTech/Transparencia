@@ -16,12 +16,6 @@ function claveIdem() {
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-const ETIQUETA_ESTADO = {
-  en_camino: "En camino (escaneo pendiente)",
-  reportada: "Reportada por el entregador",
-  confirmada: "Confirmada por beneficiario",
-  observada: "En revisión (observada)",
-};
 
 export default function MiRegistro() {
   const [qr, setQr] = useState(null);
@@ -133,7 +127,7 @@ export default function MiRegistro() {
       </Encabezado>
 
       {aviso && <Aviso titulo={aviso} />}
-      {error && <Aviso titulo="No se pudo completar la acción" tono="alarma" rol="alert">{error}</Aviso>}
+      {error && !revocando && <Aviso titulo="No se pudo completar la acción" tono="alarma" rol="alert">{error}</Aviso>}
 
       {cargando ? (
         <Cargando mensaje="Cargando su QR y sus apoyos" />
@@ -191,6 +185,7 @@ export default function MiRegistro() {
           <Dialogo open={revocando} onOpenChange={setRevocando}>
             <ContenidoDeDialogo origen={botonRevocar} titulo="Revocar su QR" descripcion="El QR actual deja de servir y recibe uno nuevo de inmediato.">
               <form onSubmit={revocarQr} className="grid gap-4">
+                {error && <Aviso titulo="No se pudo revocar" tono="alarma" rol="alert">{error}</Aviso>}
                 <Campo etiqueta="Motivo" ayuda="Por ejemplo: perdí el celular.">
                   {(c) => <Entrada {...c} required maxLength={300} value={motivoRevocar} onChange={(e) => setMotivoRevocar(e.target.value)} />}
                 </Campo>
@@ -219,7 +214,7 @@ export default function MiRegistro() {
                           <p className="m-0 text-sm text-secundario">
                             {a.entidad} · {a.fecha ? formatearFecha(a.fecha) : "Sin fecha"}
                           </p>
-                          <EtiquetaEstado className="mt-1" estado={a.estado} texto={ETIQUETA_ESTADO[a.estado] ?? a.estado} />
+                          <EtiquetaEstado className="mt-1" estado={a.estado} />
                         </div>
                         {a.puede_reportar && (
                           <Boton variante="secundario" aria-expanded={abierto} onClick={() => setReporteAbierto(abierto ? null : a.id)}>

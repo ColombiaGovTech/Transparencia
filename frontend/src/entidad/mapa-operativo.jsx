@@ -134,7 +134,14 @@ export default function MapaOperativoPagina() {
             </Suspense>
           </div>
 
-          <h2>Entregas ({formatearNumero(visibles.length)})</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <h2>Entregas ({formatearNumero(visibles.length)} de {formatearNumero(items.length)})</h2>
+            {(jornadaId || grupo) && (
+              <Boton variante="texto" onClick={() => { setJornadaId(""); setGrupo(""); }}>
+                Limpiar filtros
+              </Boton>
+            )}
+          </div>
           <div className="overflow-x-auto" role="region" aria-label="Lista de entregas" tabIndex={0}>
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Entregas del filtro, con su estado</caption>
@@ -156,8 +163,8 @@ export default function MapaOperativoPagina() {
                     <td className="px-2 py-2">{x.jornada}</td>
                     <td className="px-2 py-1 text-right">
                       {x.punto ? (
-                        <Boton variante="texto" aria-pressed={seleccion === x.id} onClick={() => setSeleccion(x.id)}>
-                          Ver en el mapa<span className="sr-only">: {x.negocio ?? "entrega"}</span>
+                        <Boton variante="texto" aria-label={`Ver en el mapa: ${x.negocio ?? "entrega"}`} aria-pressed={seleccion === x.id} onClick={() => setSeleccion(x.id)}>
+                          Ver en el mapa
                         </Boton>
                       ) : (
                         <span className="text-secundario">{SIN_UBICACION}</span>

@@ -148,8 +148,8 @@ export default function Coincidencias() {
                 <Seleccion {...c} value={eleccion} onChange={(e) => { setEleccion(e.target.value); setImportacionId(e.target.value === OTRA ? "" : e.target.value); }}>
                   {recientes.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.archivo ?? "Archivo sin nombre"} · {formatearFechaHora(r.en)}
-                      {r.filas != null ? ` · ${formatearNumero(r.filas)} filas` : ""}
+                      Importación del {formatearFechaHora(r.en)}
+                      {r.filas != null ? ` · ${formatearNumero(r.filas)} filas` : ""} · {abreviarCodigo(r.id)}
                     </option>
                   ))}
                   <option value={OTRA}>Otra importación (escribir su código)</option>
@@ -159,10 +159,10 @@ export default function Coincidencias() {
           )}
           {escribiendo && (
             <Campo etiqueta="Código de la importación" ayuda="Aparece al terminar de guardar un archivo en Importaciones." className="w-full max-w-[28rem]">
-              {(c) => <Entrada {...c} value={importacionId} onChange={(e) => setImportacionId(e.target.value)} autoComplete="off" spellCheck={false} />}
+              {(c) => <Entrada {...c} required value={importacionId} onChange={(e) => setImportacionId(e.target.value)} autoComplete="off" spellCheck={false} />}
             </Campo>
           )}
-          <Boton type="submit" variante="secundario" enviando={enviando} disabled={!importacionId.trim()}>
+          <Boton type="submit" variante="secundario" enviando={enviando}>
             Buscar coincidencias
           </Boton>
         </form>
