@@ -246,3 +246,5 @@
   .dd-avatar[data-estado="escuchando"] .dd-ondas { opacity: 1; }
   .dd-avatar[data-estado="hablando"] .dd-boca-abierta { transform: scaleY(0.8); }
 }
+
+.dd-enlace { color: var(--tr-cielo-tinta, #0b6a9a); font-weight: 600; text-underline-offset: 2px; }

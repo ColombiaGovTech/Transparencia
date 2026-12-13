@@ -59,6 +59,12 @@ function Respuesta({ r, alIr }) {
                 {o.entidad} · {o.lugar} · {o.foco}
               </span>
               {o.motivos?.length > 0 && <span className="dd-motivos">{o.motivos.join(" ")}</span>}
+              {o.por_confirmar?.length > 0 && <span>Por confirmar: {o.por_confirmar.join(" ")}</span>}
+              {/^https:\/\//.test(o.fuente ?? "") && (
+                <a className="dd-enlace" href={o.fuente} target="_blank" rel="noopener noreferrer">
+                  Ver la fuente{o.fecha ? `, consultada el ${o.fecha}` : ""}
+                </a>
+              )}
             </li>
           ))}
         </ul>

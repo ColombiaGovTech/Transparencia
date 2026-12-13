@@ -79,34 +79,37 @@ def _negocios_propios(sesion: Sesion) -> list[str]:
     return negocios
 
 
-def _catalogo() -> dict[str, dict[str, Any]]:
-    return {o["codigo"]: o for o in (ofertas.publica(x) for x in ofertas.activa().listar_ofertas({})) if o["codigo"]}
+def _catalogo(sesion: Sesion) -> dict[str, dict[str, Any]]:
+    return {o["codigo"]: o for o in (ofertas.publica(x) for x in ofertas.activa().listar_ofertas(sesion, {})) if o["codigo"]}
 
 
-def _ofertas_catalogo() -> tuple[list[dict[str, Any]], str]:
-    lista = list(_catalogo().values())[:MAXIMO_OFERTAS]
-    fuentes = sorted({o["fuente"] for o in lista if o["fuente"]})
-    return lista, "Catálogo de ofertas de TRAZA" + (f" ({'; '.join(fuentes)})" if fuentes else "")
+def _ofertas_catalogo(sesion: Sesion) -> tuple[list[dict[str, Any]], str]:
+    lista = list(_catalogo(sesion).values())[:MAXIMO_OFERTAS]
+    fechas = sorted({o["fecha"] for o in lista if o["fecha"]})
+    return lista, "Catálogo de ofertas de TRAZA" + (f", consultado el {fechas[-1]}" if fechas else "")
 
 
 def _ofertas_posibles(sesion: Sesion) -> tuple[list[dict[str, Any]], list[str], str]:
     """(ofertas posibles con motivos, párrafos extra, fuente). Sin negocio: catálogo general (CL-5)."""
     negocios = _negocios_propios(sesion)
     if not negocios:
-        lista, fuente = _ofertas_catalogo()
+        lista, fuente = _ofertas_catalogo(sesion)
         return lista, ["Todavía no encuentro un negocio registrado a su nombre, así que no puedo cruzar las ofertas con su caso. Estas son las vigentes para todos."], fuente
-    catalogo = _catalogo()
+    catalogo = _catalogo(sesion)
     vistas: dict[str, dict[str, Any]] = {}
     for negocio in negocios:
-        for cruce in ofertas.activa().ofertas_posibles_para(negocio):
+        for cruce in ofertas.activa().ofertas_posibles_para(sesion, negocio):
             codigo = str(cruce.get("oferta_codigo") or "")
             base = catalogo.get(codigo)
             if base is None or codigo in vistas:
                 continue
-            vistas[codigo] = {**base, "posible": True, "motivos": [str(m) for m in cruce.get("motivos") or []]}
+            vistas[codigo] = {
+                **base, "posible": True, "motivos": [str(m) for m in cruce.get("motivos") or []],
+                "por_confirmar": [str(m) for m in cruce.get("por_confirmar") or []],
+            }
     lista = list(vistas.values())[:MAXIMO_OFERTAS]
     if not lista:
-        cat, fuente = _ofertas_catalogo()
+        cat, fuente = _ofertas_catalogo(sesion)
         return cat, ["Ninguna oferta vigente cruza hoy con los datos de su negocio. Estas son las vigentes para todos."], fuente
     return lista, [], "Cruce por reglas del catálogo de ofertas con su negocio"
 
@@ -152,7 +155,7 @@ def responder(sesion: Sesion, *, pantalla: str | None, texto: str, publico: bool
     if tema.ir_a:
         respuesta["ir_a"] = {"etiqueta": tema.ir_a[0], "ruta": tema.ir_a[1]}
     if tema.id == ayudas.OFERTAS_CATALOGO:
-        lista, fuente = _ofertas_catalogo()
+        lista, fuente = _ofertas_catalogo(sesion)
         respuesta.update(ofertas=lista, fuente=fuente)
     elif tema.id == ayudas.ESTADO_ENTREGA and rol == ROL_COMERCIANTE:
         extra, filas = _mi_entrega(sesion)
