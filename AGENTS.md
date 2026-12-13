@@ -1,1 +1,57 @@
+# TRAZA · instrucciones para agentes y personas
 
+TRAZA coordina, ejecuta y verifica entregas de apoyo a comerciantes afectados por el sismo en Cali, Pereira y Manizales. Antes de escribir código, lee [docs/README.md](./docs/README.md), las [ocho reglas](./docs/producto/reglas.md) y los ADR que toca tu issue.
+
+## Arquitectura en una línea
+
+Monolito modular en FastAPI con PostgreSQL y PostGIS en la VPS; observatorio público estático en Cloudflare Pages ([ADR 0001](./docs/adr/0001-topologia-y-lenguaje-de-la-api.md), [ADR 0002](./docs/adr/0002-postgresql-con-permisos-en-la-base.md)).
+
+| Carpeta | Contenido | Quién escribe |
+|---|---|---|
+| `src/app/nucleo/` | Conexión, transacción con claims, eventos internos, seudónimo, cifrado, configuración | Carril 1 |
+| `src/app/modulos/<modulo>/` | `contrato.py` (funciones públicas), `rutas.py`, `migraciones/` | El carril dueño del módulo |
+| `db/migraciones/` | SQL base: roles, extensiones, trigger anti-borrado | Carril 1 |
+| `frontend/` | Observatorio público (Vite, Cloudflare Pages) | Carril 4 |
+| `frontend-privado/` | Interfaz de comerciante, entidad y entregador | Carriles 3 y 4 |
+| `.github/workflows/`, `deploy/` | CI, CD y aprovisionamiento | Carril 2 |
+
+## Datos: JSON simulado ahora, PostgreSQL después
+
+Mientras la base de PostgreSQL se monta en la VPS, la aplicación funciona con datos ficticios en `src/app/datos_simulados/*.json`. La fuente se elige con `datos.backend` en `appsettings.json` (`json` o `postgres`). Los módulos nunca leen archivos ni abren conexiones: usan el repositorio que entrega `nucleo/datos/`, que aplica las mismas reglas en los dos casos (filtro por organización, nada se borra, auditoría encadenada). El esquema de los JSON es el mismo de las tablas, así que pasar a PostgreSQL es cargar esos archivos. Toda prueba de contrato corre contra los dos backends; las de PostgreSQL se saltan si no hay base disponible.
+
+## Carriles
+
+| Carril | Módulos | Issues |
+|---|---|---|
+| 1 · Núcleo e integración | nucleo, identidad, auditoria | 03 y esqueleto |
+| 2 · Infraestructura | workflows, deploy | 01, 02, 04 |
+| 3 · Comerciante y entrega | registro, entregas | 05, 06, 07, 12, 13, 15 |
+| 4 · Entidad, datos y observatorio | ingesta, conciliacion, puntaje, observatorio | 08, 09, 10, 11, 14, 16 |
+
+## Reglas que no se negocian
+
+1. Un módulo no importa los internos de otro: usa su `contrato.py` o `nucleo`. Un cambio de contrato lo pide el carril interesado en el issue 03 y lo hace el carril 1. Una prueba de CI lo verifica.
+2. Nada se borra. Los registros se anulan con `anulado_en`, `anulado_por` y `anulado_motivo`. Ninguna migración contiene DELETE, TRUNCATE ni DROP sobre tablas o columnas con datos; las migraciones solo avanzan.
+3. Los permisos viven en la base: RLS forzado en toda tabla nueva, con su política y su prueba que intenta romperla. La aplicación nunca se conecta con un rol que salte las políticas.
+4. Nada público es personal. El observatorio solo lee cortes agregados con k mayor o igual a 5.
+5. La IA propone y una persona confirma. Ningún modelo recibe documento, nombre ni teléfono.
+6. Solo datos ficticios, rotulados como tales. Ningún secreto en el repositorio, en registros ni en mensajes de commit; toda llave va como secret del Environment ([ADR 0003](./docs/adr/0003-configuracion-y-secretos.md)).
+7. Este repositorio es público.
+
+## Cómo se trabaja
+
+- Flujo SDD: spec como GitHub Issue (`spec-generator`), ADR si cambia una decisión (`adr-generator`), plan y tareas en el issue (`issue-planner`), luego código. Ver [CONTRIBUTING.md](./CONTRIBUTING.md).
+- Una rama por issue, desde `main` actualizado, con el formato de `CONTRIBUTING.md`. PR pequeños con `Closes #N`; rebase sobre `main` antes de abrirlos.
+- Nadie hace push directo a `main`. Un PR se fusiona con CI en verde, revisión de un agente de revisión y sin tocar carpetas de otro carril.
+- Cada merge a `main` despliega a staging. Production se despliega a mano y con aprobación explícita.
+- Con Claude Code: un workflow por carril, un agente por issue en su propio worktree; un modelo escribe y otro revisa.
+
+## Comandos
+
+Desarrollo local (base de datos en Docker, migraciones, datos ficticios y pruebas): ver la sección "Desarrollo local" del [README](./README.md).
+
+## Antes de abrir un PR
+
+- Pruebas en verde, incluidas las de políticas RLS y la de fronteras entre módulos.
+- `gitleaks` sin hallazgos.
+- Si el cambio afecta stack, infraestructura, modelo de datos o un contrato, el ADR o el documento de `docs/` correspondiente va en el mismo PR.
