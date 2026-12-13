@@ -14,7 +14,8 @@ on:
 jobs:
   build-and-package:
     name: Package Frontend
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     env:
       ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
       GIT_DEFAULT_HASH: sha256
