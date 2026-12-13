@@ -1,0 +1,88 @@
+# Entorno completo de desarrollo local de TRAZA con Docker Compose:
+#   - db        : PostgreSQL 17 + PostGIS 3.6 (reutiliza docker-compose.yml)
+#   - db-init   : inicialización idempotente (roles.sql, migraciones y semillas ficticias)
+#   - api       : FastAPI (Python 3.14) en http://localhost:5001
+#   - frontend  : Vite + React (Node 24) en http://localhost:5173
+#
+# Exclusivo para desarrollo local con datos ficticios.
+# Uso:
+#   docker compose -f docker-compose.local.yml up --build
+#   TRAZA_DATOS_BACKEND=json docker compose -f docker-compose.local.yml up
+#   docker compose -f docker-compose.local.yml down
+name: traza
+
+include:
+  - docker-compose.yml
+
+services:
+  db-init:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.api
+    container_name: traza-db-init
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-postgres}
+      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin:${TRAZA_ADMIN_PASSWORD:-traza_admin_local}@db:5432/traza
+      TRAZA_DATABASE_URL: postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
+      TRAZA_CONEXION_CLAVE: ${TRAZA_CONEXION_CLAVE:-traza_conexion_local}
+    volumes:
+      - ./src:/workspace/src:ro
+      - ./deploy/postgres:/workspace/deploy/postgres:ro
+    command: ["python", "-u", "/opt/docker/inicializar-db.py"]
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.api
+    container_name: traza-api
+    depends_on:
+      db:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    environment:
+      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-postgres}
+      TRAZA_DATABASE_URL: postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
+      TRAZA_CORS_ORIGINS: http://localhost:${TRAZA_FRONTEND_PORT:-5173},http://127.0.0.1:${TRAZA_FRONTEND_PORT:-5173}
+    ports:
+      - "127.0.0.1:${TRAZA_API_PORT:-5001}:5001"
+    volumes:
+      - ./src:/workspace/src
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/api/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.frontend
+    container_name: traza-frontend
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:5001}
+    ports:
+      - "127.0.0.1:${TRAZA_FRONTEND_PORT:-5173}:5173"
+    volumes:
+      - ./frontend:/workspace/frontend
+      - ./docs/diseno:/workspace/docs/diseno:ro
+      - traza_frontend_node_modules:/workspace/frontend/node_modules
+    restart: unless-stopped
+
+volumes:
+  traza_frontend_node_modules:
+    name: traza_frontend_node_modules

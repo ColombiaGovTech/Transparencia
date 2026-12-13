@@ -24,7 +24,10 @@ const RUTA = "/api/observatorio/cifras";
 function usarGeometria(ciudad, versionDelCorte) {
   const [estado, setEstado] = useState({ geojson: null, error: null });
   useEffect(() => {
-    if (!ciudad) return undefined;
+    if (!ciudad) {
+      setEstado({ geojson: null, error: "Todavía no hay zonas publicadas en este corte." });
+      return undefined;
+    }
     // Cifras y zonas se unen solo con la misma versión de malla; sin versión declarada, no (CL-7).
     const motivo = motivoSinMapa(versionDelCorte, versionGeometria.version);
     if (motivo) {
@@ -180,7 +183,7 @@ export default function Cifras() {
             )}
           </div>
 
-          <h2>Cifras por zona en {ciudadActiva}</h2>
+          <h2>{ciudadActiva ? `Cifras por zona en ${ciudadActiva}` : "Cifras por zona"}</h2>
           <TablaDeZonas zonas={zonas} ciudad={ciudadActiva} seleccion={seleccion} alSeleccionar={setSeleccion} />
           {hayCifrasOcultas([...zonas, total]) && (
             <p className="mt-2 text-sm text-secundario">

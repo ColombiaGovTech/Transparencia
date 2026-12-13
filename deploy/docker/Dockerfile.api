@@ -1,0 +1,19 @@
+# Imagen de desarrollo local para la API FastAPI de TRAZA (Python 3.14).
+# Solo para desarrollo local con datos ficticios; no se usa en producción.
+FROM python:3.14-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /workspace/src
+
+COPY src/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm -f /tmp/requirements.txt
+
+COPY deploy/docker/config_local.py deploy/docker/inicializar-db.py deploy/docker/arrancar-api.py /opt/docker/
+
+EXPOSE 5001
+
+CMD ["python", "-u", "/opt/docker/arrancar-api.py"]

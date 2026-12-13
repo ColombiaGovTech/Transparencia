@@ -1,0 +1,16 @@
+.git
+.github
+.pytest_cache
+**/__pycache__
+**/*.py[cod]
+.venv
+venv
+frontend/node_modules
+frontend/dist
+src/appsettings.json
+.env
+.env.local
+.env.*.local
+*.tar.gz
+*.log
+informe-revision-prototipo.md
