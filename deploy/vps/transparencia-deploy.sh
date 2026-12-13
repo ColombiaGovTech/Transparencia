@@ -189,7 +189,7 @@ install -d -m 755 "$NGINX_AVAILABLE" "$NGINX_ENABLED" "$NGINX_CONF_D"
 # la UI decide si la petición va a production (3001) o a staging (5001). El
 # sitio por defecto cierra la conexión de cualquier otro host.
 cat > "${NGINX_CONF_D}/transparencia-origin.conf" <<'EOF'
-map $http_origin $transparencia_api_upstream {
+map $http_origin $transparencia_api_tls_upstream {
     default                                       http://127.0.0.1:3001;
     "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
     "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
@@ -216,7 +216,7 @@ server {
     gzip_types text/plain text/css application/json application/javascript text/javascript application/xml;
 
     location / {
-        proxy_pass \$transparencia_api_upstream;
+        proxy_pass \$transparencia_api_tls_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
