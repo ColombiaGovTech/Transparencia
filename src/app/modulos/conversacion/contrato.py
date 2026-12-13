@@ -289,9 +289,10 @@ def aviso_de_voz() -> str:
     """Aviso previo a la primera nota de voz fuera del registro: adónde viaja el audio y que no se guarda."""
     voz = configuracion.voz()
     return (
-        f"Si usted habla, su voz se envía a {voz.proveedor}, que la convierte en texto en {voz.pais} "
-        "y no la conserva después de transcribirla (ADR 0005). TRAZA tampoco guarda el audio. "
-        "No diga su documento, su celular ni su clave en la nota. Hablar es opcional: puede escribir."
+        f"Si quiere hablar, toque el micrófono y hable con calma. Su voz se envía a {voz.proveedor}, "
+        f"que la convierte en texto en {voz.pais} y no la conserva después de transcribirla (ADR 0005). "
+        "TRAZA tampoco guarda el audio. No diga su documento, su celular ni su clave. "
+        "Hablar es opcional: si prefiere, escriba su pregunta."
     )
 
 
@@ -319,6 +320,30 @@ def retirar_sensibles(texto: str) -> str:
     from . import filtro
 
     return filtro.retirar_sensibles(texto).texto
+
+
+def respuesta_libre_disponible() -> bool:
+    """True si Don Dato puede responder preguntas libres con el proveedor de lenguaje configurado."""
+    extractor = capacidades.extractor()
+    return callable(getattr(extractor, "responder", None))
+
+
+def responder_don_dato(texto: str, *, contexto: str) -> str | None:
+    """Respuesta libre de Don Dato con el mismo proveedor y la misma llave del chat.
+
+    Recibe solo texto ya filtrado por quien llama. Devuelve None si no hay proveedor o si el
+    proveedor falla: Don Dato sigue con sus ayudas curadas y no inventa una respuesta.
+    """
+    extractor = capacidades.extractor()
+    responder = getattr(extractor, "responder", None)
+    if not callable(responder):
+        return None
+    try:
+        respuesta = responder(texto, contexto)
+    except capacidades.FalloDelProveedor:
+        return None
+    limpio = (respuesta or "").strip()
+    return limpio or None
 
 
 def transcribir_nota(sesion: Sesion, audio: bytes, tipo_mime: str | None, *, origen: str) -> str:

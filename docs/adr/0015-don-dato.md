@@ -1,4 +1,4 @@
-# ADR-0015: Don Dato responde con ayudas curadas por pantalla, sin modelo de lenguaje y sin actuar por la persona
+# ADR-0015: Don Dato responde con ayudas curadas y un modelo de lenguaje como respaldo, sin actuar por la persona
 
 - **Estado:** Propuesto
 - **Fecha:** 2026-12-13
@@ -13,7 +13,7 @@ Las reglas del proyecto pesan sobre esa ayuda: ningún modelo recibe documento, 
 ## Decisión
 
 1. Don Dato es el módulo `asistente`. Recibe un mensaje normalizado (texto y pantalla) y devuelve una respuesta; no depende del canal, para que un adaptador como el de Telegram pueda usarlo después ([ADR 0004](./0004-canal-conversacional.md)). Atiende al negocio afectado (rol comerciante) y al visitante sin sesión. Al entregador y a la entidad no los atiende, y la interfaz no lo muestra en sus pantallas.
-2. Las respuestas salen de ayudas curadas por pantalla, elegidas por reglas de palabras. Cada respuesta nombra su fuente. Si ninguna ayuda coincide, Don Dato lo dice y sugiere preguntas; no improvisa. Esta versión no usa modelo de lenguaje.
+2. Las respuestas salen primero de ayudas curadas por pantalla, elegidas por reglas de palabras. Cada respuesta nombra su fuente. Si ninguna ayuda coincide, Don Dato puede usar el mismo proveedor de lenguaje del chat (ADR 0011) con el texto ya filtrado, para responder dudas de uso que no estén en el texto curado. El modelo no crea ni cambia datos, no recibe audio y debe decir que no sabe antes que inventar. Sin llave, o si el proveedor falla, Don Dato lo dice y sugiere preguntas. La pregunta libre se envía a Anthropic, que la procesa en Estados Unidos; el filtro retira documento, celular y clave, y el aviso de voz se mantiene antes de cualquier audio.
 3. El estado de la entrega se lee con `entregas.mis_apoyos`, la misma lectura de Mis apoyos: solo lo propio y sin puntajes.
 4. Antes de procesar, el texto pasa por el filtro del módulo `conversacion`: documento, celular y clave se retiran. En una nota de voz el filtro se aplica al texto transcrito, no al audio, que llega completo al proveedor de transcripción; por eso el aviso previo pide no decir esos datos en la nota. Don Dato no guarda la conversación.
 5. La nota de voz usa la transcripción del ADR 0005, por el contrato de `conversacion`, con el audio solo en memoria. Antes de la primera grabación Don Dato dice qué proveedor recibe el audio, dónde se procesa y que no lo conserva después de transcribirlo, y la persona elige entre hablar o escribir. Sin llave del proveedor, el micrófono no aparece.
@@ -23,7 +23,7 @@ Las reglas del proyecto pesan sobre esa ayuda: ningún modelo recibe documento, 
 
 ## Alternativas consideradas
 
-- **Respuestas redactadas por un modelo de lenguaje:** dan más variedad, pero exigen enviar la pregunta a un tercero, validar que no invente y un aviso adicional. Para ayuda de uso, el texto curado es verificable y alcanza.
+- **Responder siempre con un modelo de lenguaje:** da más variedad, pero envía toda pregunta a un tercero y hace más difícil validar que no invente. Se usa solo como respaldo cuando ninguna ayuda curada coincide; el texto curado sigue siendo la primera respuesta y la fuente verificable.
 - **Sintetizar la respuesta completa con el proveedor:** leería también las entregas y ofertas de la persona, que saldrían de TRAZA. Se sintetiza solo el texto curado.
 - **Ayuda dentro del módulo `conversacion`:** mezcla el registro con la ayuda y choca con el adaptador de Telegram en curso.
 - **Que Don Dato ejecute acciones (postular, confirmar, reportar):** contradice la regla de que una persona confirma.
@@ -33,12 +33,15 @@ Las reglas del proyecto pesan sobre esa ayuda: ningún modelo recibe documento, 
 ### Positivas
 - Ninguna pregunta sale de TRAZA salvo la nota de voz, y esa con aviso y por decisión de la persona. Hacia la voz de salida solo sale texto curado.
 - Cada respuesta se puede auditar contra el texto curado de su pantalla.
+- Las preguntas de uso que no están en el texto curado también reciben una respuesta breve, sin ampliar a mano cada pantalla.
 - Las ofertas llegan solo por el contrato del módulo de ofertas; las pruebas lo reemplazan con un doble.
 
 ### Negativas / Trade-offs
 - Las preguntas fuera de lo curado no tienen respuesta; hay que mantener los textos cuando cambia una pantalla.
+- La pregunta libre sale hacia Anthropic; el filtro retira documento, celular y clave, pero el texto puede incluir un nombre. Se mantiene solo para ayuda de uso y datos ficticios hasta la revisión de privacidad para datos reales.
 - La calidad de la voz depende del navegador y del equipo de cada persona; sin voces locales, las respuestas privadas quedan solo escritas.
 
 ### Riesgos o acciones de seguimiento
 - Cuando se fusione el adaptador de Telegram, evaluar si Don Dato atiende también por ese canal.
 - Contar las preguntas sin respuesta por pantalla, sin guardar su texto, para ampliar las ayudas.
+- Medir las respuestas libres y revisar que no inventen datos, montos, fechas ni prometan apoyos.

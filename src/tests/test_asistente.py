@@ -105,6 +105,29 @@ def test_pregunta_sin_ayuda_lo_dice_y_sugiere():
     assert len(r["sugerencias"]) >= 3
 
 
+def test_don_dato_responde_libre_con_el_proveedor_y_filtra_los_datos(personas):
+    """Si ninguna ayuda curada coincide, el proveedor de lenguaje responde con el texto filtrado."""
+    doble = capacidades.ExtractorDePrueba(respuesta_libre="Claro. Puede corregir su dirección en Mi registro.")
+    capacidades.fijar(extractor=doble)
+    with datos.sesion(personas["comerciante_a"]) as s:
+        r = contrato.responder(
+            s, pantalla="comerciante/mi-registro",
+            texto="Mi cédula es 1144123456, ¿puedo cambiar mi dirección?",
+        )
+    assert r["entendida"] is True and r["tema"] == "libre"
+    assert "Claro." in r["parrafos"][-1]
+    assert doble.recibidos_libres
+    assert "1144123456" not in doble.recibidos_libres[0][0]
+    assert "cambiar mi dirección" in doble.recibidos_libres[0][0]
+
+
+def test_sin_respuesta_libre_don_dato_sigue_diciendo_que_no_entendio(personas):
+    capacidades.fijar(extractor=capacidades.ExtractorDePrueba())
+    with datos.sesion(personas["comerciante_a"]) as s:
+        r = contrato.responder(s, pantalla="comerciante/mi-registro", texto="receta de sancocho")
+    assert r["entendida"] is False and r["parrafos"][-1] == contrato.NO_ENTENDI
+
+
 def test_pantalla_desconocida_da_la_ayuda_general():
     with _visitante() as s:
         r = contrato.bienvenida(s, pantalla="entidad/jornadas", publico=True)

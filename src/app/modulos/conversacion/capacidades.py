@@ -170,6 +170,8 @@ class ExtractorDePrueba:
     proveedor: str = "Extractor de prueba"
     falla: bool = False
     recibidos: list[str] = field(default_factory=list)
+    respuesta_libre: str = ""
+    recibidos_libres: list[tuple[str, str]] = field(default_factory=list)
 
     def extraer(self, texto: str, catalogo: Mapping[str, Any]) -> Extraccion:
         self.recibidos.append(texto)
@@ -179,6 +181,12 @@ class ExtractorDePrueba:
             if clave in texto:
                 return Extraccion(campos=campos, inference_geo="us")
         return Extraccion(campos=self.por_defecto, inference_geo="us")
+
+    def responder(self, pregunta: str, contexto: str) -> str:
+        self.recibidos_libres.append((pregunta, contexto))
+        if self.falla:
+            raise FalloDelProveedor("fallo simulado")
+        return self.respuesta_libre
 
 
 @dataclass

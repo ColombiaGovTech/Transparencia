@@ -311,14 +311,15 @@ export function DonDato({ pantalla, publico }) {
 
           {pidiendoAviso && (
             <div className="dd-aviso" role="alertdialog" aria-labelledby="dd-aviso-titulo">
-              <p id="dd-aviso-titulo" className="dd-titulo">Antes de usar su voz</p>
+              <p id="dd-aviso-titulo" className="dd-titulo">¿Quiere usar su voz?</p>
               <p>{saludo.aviso_voz}</p>
+              <p className="dd-ayuda">El navegador le pedirá permiso para el micrófono. Si dice que no, puede escribir su pregunta.</p>
               <div className="dd-aviso-acciones">
                 <button type="button" className="dd-primario" onClick={aceptarAviso}>
-                  Acepto, quiero hablar
+                  Sí, quiero hablar
                 </button>
                 <button type="button" className="dd-secundario" onClick={() => { setPidiendoAviso(false); campo.current?.focus(); }}>
-                  Prefiero escribir
+                  No, prefiero escribir
                 </button>
               </div>
             </div>

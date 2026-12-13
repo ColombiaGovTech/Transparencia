@@ -70,6 +70,24 @@ def test_extractor_anthropic_devuelve_campos_e_inference_geo():
     assert captura["cuerpo"]["model"] == "claude-haiku-4-5"
 
 
+def test_extractor_anthropic_responde_libre_para_don_dato_con_la_misma_llave():
+    captura: dict[str, Any] = {}
+
+    def transporte(url: str, cuerpo: bytes, cabeceras: dict[str, str], timeout: float) -> tuple[int, bytes]:
+        captura.update({"url": url, "cuerpo": json.loads(cuerpo.decode("utf-8")), "cabeceras": cabeceras})
+        return 200, json.dumps({"content": [{"type": "text", "text": "Puede corregir su dirección en Mi registro."}]}).encode("utf-8")
+
+    ext = proveedores.ExtractorAnthropic(llave="sk-ant-ficticia", modelo="claude-sonnet-4-6", transporte=transporte)
+    respuesta = ext.responder("¿Puedo cambiar mi dirección?", "Pantalla: Mi registro. Rol: comerciante.")
+
+    assert respuesta == "Puede corregir su dirección en Mi registro."
+    assert captura["url"] == "https://api.anthropic.com/v1/messages"
+    assert captura["cabeceras"]["x-api-key"] == "sk-ant-ficticia"
+    assert captura["cuerpo"]["model"] == "claude-sonnet-4-6"
+    assert "Don Dato" in captura["cuerpo"]["system"]
+    assert "No pidas documento, celular ni clave" in captura["cuerpo"]["system"]
+
+
 def test_registrar_proveedores_apaga_capacidades_sin_llave_o_con_llave_ejemplo(monkeypatch: pytest.MonkeyPatch):
     voz_vacia = configuracion.Proveedor(proveedor="Microsoft (Azure AI Speech)", pais="Estados Unidos", llave="")
     ext_ejemplo = configuracion.Proveedor(proveedor="Anthropic", pais="Estados Unidos", llave="ejemplo-inseguro")
