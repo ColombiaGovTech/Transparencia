@@ -96,7 +96,7 @@ export function Detalle({ oferta, cruce, abierta, alCerrar, origen }) {
             <p className="mt-3 text-xs text-secundario">Es una sugerencia por reglas, no una aprobación. La entidad decide.</p>
           </section>
         )}
-        {oferta.descripcion && <p className="mt-6 mb-0">{oferta.descripcion}</p>}
+        {oferta.descripcion && oferta.descripcion !== oferta.monto_texto && <p className="mt-6 mb-0">{oferta.descripcion}</p>}
         <dl className="of-datos mt-6">
           <Fila termino="Tipo de apoyo">{oferta.foco_etiqueta}</Fila>
           <Fila termino="Dónde aplica">{oferta.lugar}</Fila>
@@ -110,14 +110,18 @@ export function Detalle({ oferta, cruce, abierta, alCerrar, origen }) {
         </dl>
         <p className="mt-6 text-xs text-secundario">
           Fuente:{" "}
-          {oferta.url_fuente.split(" | ").map((u, i) => (
-            <span key={u}>
-              {i > 0 && " · "}
-              <a href={u} target="_blank" rel="noopener noreferrer" className="break-all text-tinta">
-                {new URL(u).hostname.replace(/^www\./, "")}
-              </a>
-            </span>
-          ))}
+          {oferta.url_fuente.split(" | ").map((u, i, todas) => {
+            const sitio = (x) => { try { return new URL(x).hostname.replace(/^www\./, ""); } catch { return x; } };
+            const repetido = todas.filter((x) => sitio(x) === sitio(u)).length > 1;
+            return (
+              <span key={u}>
+                {i > 0 && " · "}
+                <a href={u} target="_blank" rel="noopener noreferrer" className="break-all text-tinta">
+                  {sitio(u)}{repetido ? ` (${i + 1})` : ""}
+                </a>
+              </span>
+            );
+          })}
           {" "}· consultada el {formatearFecha(oferta.fecha_consulta)}
           {oferta.fecha_corte_fuente ? ` · corte de la fuente: ${oferta.fecha_corte_fuente}` : ""} · código {oferta.codigo}
         </p>
