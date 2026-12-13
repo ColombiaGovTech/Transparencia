@@ -17,7 +17,8 @@ env:
 jobs:
   tests:
     name: Tests de API (Python 3.14)
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
 
     steps:
       - name: Check out repository
@@ -46,7 +47,8 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -62,7 +64,8 @@ jobs:
 
   types:
     name: Types
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -77,7 +80,8 @@ jobs:
 
   audit:
     name: Dependencias
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -90,7 +94,8 @@ jobs:
 
   gitleaks:
     name: Secretos
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,7 +118,8 @@ jobs:
   package:
     name: Package API
     needs: [tests, lint, types, audit, gitleaks]
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -140,7 +146,8 @@ jobs:
     name: API CI OK
     needs: [tests, lint, types, audit, gitleaks, package]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - name: Comprobar resultados
         run: |
