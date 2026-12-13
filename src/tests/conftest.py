@@ -197,6 +197,30 @@ def llaves_de_ejemplo(monkeypatch):
 
 # ------------------------------------------------------------------ PostgreSQL
 
+# Sin valor por defecto: las pruebas no crean bases en un servidor que nadie nombró. Sin la
+# variable, las de PostgreSQL se saltan con el motivo; en el CI (variable CI definida) fallan,
+# para que el CI no pierda cobertura en silencio. `make test` la pasa con la base de `make db-up`.
+URL_SERVIDOR = os.environ.get("TRAZA_TEST_ADMIN_URL") or None
+_FIXTURES_DE_BASE = {"servidor_pg", "plantilla_pg", "base_pg", "base_vacia_pg"}
+
+
+def usa_postgres(item: pytest.Item) -> bool:
+    """La prueba toca PostgreSQL: pide una fixture de base o corre la variante "postgres" de una parametrizada.
+
+    Algunas fixtures parametrizadas (`almacen`, `entorno`) piden `base_pg` por dentro con
+    `getfixturevalue`, así que no aparece en `fixturenames`: se mira el parámetro.
+    """
+    if _FIXTURES_DE_BASE & set(getattr(item, "fixturenames", ())):
+        return True
+    callspec = getattr(item, "callspec", None)
+    return callspec is not None and "postgres" in callspec.params.values()
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Toda prueba que toca PostgreSQL lleva la marca `postgres`: `-m "not postgres"` no toca ninguna base."""
+    for item in items:
+        if usa_postgres(item) and item.get_closest_marker("postgres") is None:
+            item.add_marker(pytest.mark.postgres)
 URL_SERVIDOR = os.environ.get("TRAZA_TEST_ADMIN_URL", "postgresql://traza_admin:traza_admin_local@127.0.0.1:54340/postgres")
 URL_PROPIETARIO = os.environ.get("TRAZA_TEST_OWNER_URL", URL_SERVIDOR)
 CLAVE_CONEXION = os.environ.get("TRAZA_TEST_CONEXION_CLAVE", "traza_conexion_local")
@@ -277,6 +301,14 @@ def _soltar_base(servidor: str, nombre: str) -> None:
 def servidor_pg() -> str:
     import psycopg
 
+    if URL_SERVIDOR is None:
+        motivo = (
+            "TRAZA_TEST_ADMIN_URL no está definida: las pruebas de PostgreSQL no corren. "
+            "Use `make test` (base de `make db-up`) o defínala con la URL de administrador de su servidor de pruebas."
+        )
+        if os.environ.get("CI"):
+            pytest.fail(motivo + " En el CI es obligatoria.")
+        pytest.skip(motivo)
     try:
         psycopg.connect(URL_SERVIDOR, connect_timeout=3).close()
     except psycopg.OperationalError as exc:

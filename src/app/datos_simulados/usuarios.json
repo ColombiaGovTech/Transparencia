@@ -92,6 +92,17 @@
       "anulado_motivo": null
     },
     {
+      "id": "b6b3fa77-01c5-5c90-a281-c093e2af154d",
+      "usuario_id": "3ce22fe8-041a-5211-9421-abd93971fb58",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "rol": "consulta",
+      "nombre_visible": "Veedor Alcaldía (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
       "id": "d6b4b7b5-e169-5732-9382-ab3383c467df",
       "usuario_id": "c81f9ee2-f082-5d92-935f-c21326848870",
       "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",

@@ -48,6 +48,13 @@ def test_los_nombres_de_personas_y_negocios_llevan_la_marca_ficticio():
             assert "FICTICI" in fila[columna].upper(), (tabla, fila[columna])
 
 
+def test_la_alcaldia_tiene_un_veedor_de_consulta():
+    semilla = leer_semilla()
+    alcaldia = next(f["id"] for f in semilla["organizacion"] if f["nombre"].startswith("Alcaldía"))
+    veedores = [f for f in semilla["usuario_organizacion"] if f["rol"] == "consulta" and f["anulado_en"] is None]
+    assert [(v["nombre_visible"], v["organizacion_id"]) for v in veedores] == [("Veedor Alcaldía (FICTICIO)", alcaldia)]
+
+
 def test_el_seudonimo_y_el_contacto_se_verifican_con_las_llaves_de_ejemplo(monkeypatch):
     monkeypatch.setenv("APPSETTINGS_PATH", str(SRC / "appsettings.example.json"))
     semilla = leer_semilla()

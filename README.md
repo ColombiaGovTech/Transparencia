@@ -154,7 +154,7 @@ Mientras el módulo identidad no entrega la autenticación real (#12), las rutas
 | --- | --- |
 | `X-Traza-Usuario` | `usuario_id` del usuario |
 | `X-Traza-Organizacion` | `organizacion_id` |
-| `X-Traza-Rol` | `entidad`, `entregador`, `comerciante` o `admin` |
+| `X-Traza-Rol` | `entidad`, `entregador`, `comerciante`, `admin` o `consulta` |
 
 ```bash
 curl http://127.0.0.1:5001/api/identidad/beneficiarios \
@@ -169,6 +169,7 @@ curl http://127.0.0.1:5001/api/identidad/beneficiarios \
 | Administrador de la Alcaldía | `admin` | `68e45615-0412-5f7c-b9fa-0e88e6c0e4e0` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
 | Entregador | `entregador` | `f48cb050-c165-58d8-b2a1-b86f69fffc3b` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
 | Comerciante (Juan) | `comerciante` | `9779a7af-efa4-54cd-bfcc-594ab8a1234c` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
+| Veedor de la Alcaldía (solo lectura) | `consulta` | `3ce22fe8-041a-5211-9421-abd93971fb58` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
 | Analista de la Fundación | `entidad` | `b50b8d70-8574-5439-8ac8-191b34215405` | `8437789b-be36-5c2e-8f74-1974fa1e3deb` |
 
 Cada módulo expone hoy sus lecturas bajo `/api/MODULO/...` (por ejemplo `/api/identidad/beneficiarios`, `/api/registro/negocios`, `/api/observatorio/zonas`). Las respuestas nunca incluyen el seudónimo del documento, su versión de llave ni el contacto cifrado.
@@ -180,7 +181,7 @@ cd src && pytest                   # JSON siempre; PostgreSQL si hay base (make 
 cd src && pytest -m "not postgres" # solo lo que no necesita base
 ```
 
-Las pruebas de PostgreSQL se saltan, con el motivo en el resumen, si no hay base. Crean bases desechables `traza_test_*` a partir de una plantilla y las sueltan al terminar; la base de desarrollo no se toca. `TRAZA_TEST_ADMIN_URL` cambia el servidor de pruebas.
+Las pruebas de PostgreSQL se saltan, con el motivo en el resumen, si no hay base. Crean bases desechables `traza_test_*` a partir de una plantilla y las sueltan al terminar; la base de desarrollo no se toca. Esas pruebas solo corren si `TRAZA_TEST_ADMIN_URL` nombra el servidor de pruebas: `make test` la pone con la base de `make db-up` (cámbiela con `make test TEST_ADMIN_URL=...`); con `pytest` a secas y sin la variable, se saltan con el motivo, y en el CI faltar la variable es un error. Toda prueba que toca PostgreSQL lleva la marca `postgres`, así que `-m "not postgres"` no toca ninguna base.
 
 Las migraciones son SQL numerado (`NNNN_descripcion.sql`) que solo avanza: primero `src/db/migraciones/` y luego `app/modulos/MODULO/migraciones/`. Una migración ya aplicada no se edita (se escribe otra) y ninguna puede usar DELETE, TRUNCATE ni DROP TABLE o COLUMN. Detalle de módulos y contratos en [docs/desarrollo/contratos.md](./docs/desarrollo/contratos.md).
 
