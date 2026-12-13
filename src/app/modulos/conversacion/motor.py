@@ -429,6 +429,12 @@ def _siguiente(estado: dict[str, Any], errores: Mapping[str, str]) -> tuple[str 
         return "tipo_documento", None
     if not campos.get("numero_documento"):
         return "numero_documento", None
+    # En WhatsApp y Telegram, la clave es lo que le permite volver a entrar con su teléfono.
+    # En el chat del formulario la pide el formulario web, que es su canal de acceso.
+    if estado.get("canal") != "chat" and not campos.get("clave"):
+        return "clave", None
+    if estado.get("canal") != "chat" and not campos.get("clave_confirmacion"):
+        return "clave_confirmacion", None
     return None, None
 
 
