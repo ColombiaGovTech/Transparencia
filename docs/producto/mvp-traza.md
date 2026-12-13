@@ -94,4 +94,20 @@ El paso 7 usa el canal conversacional. Con el chat web, el aviso de proximidad s
 - Las decisiones técnicas que dejó abiertas la propuesta están tomadas y registradas como ADR.
 - Los diferenciadores solo se empiezan con lo anterior cumplido.
 
+## Perfil de prueba de gama baja del MVP (issue [05] #13)
+
+Aplica a todas las vistas del comerciante, del entregador y del observatorio. Es la única definición del MVP y los demás issues la referencian.
+
+| Elemento | Valor | Criterio |
+|---|---|---|
+| Dispositivo de referencia | Android con Chrome; 412 × 823 px a escala 1,75; CPU 4× más lenta | Emulación móvil por defecto de Lighthouse (Moto G Power 2022) |
+| Red base | 150 ms RTT y 1.638,4 Kbps de bajada | "Slow 4G" simulada de Lighthouse |
+| Red de estrés | 400 ms RTT y 400 Kbps | Perfil de Alex Russell para Android de ~200 USD |
+| Peso máximo sin JavaScript | ≤ 100 KB transferidos (HTML, CSS, fuentes e imágenes) | 0,5 s en red base y 2,0 s en red de estrés |
+| Peso máximo con JavaScript | ≤ 130 KB de JS transferido y ≤ 170 KB en ruta crítica | Presupuesto de Alex Russell |
+| Tiempo en red base | LCP ≤ 2,5 s; INP ≤ 200 ms (mediana de 3 ejecuciones) | Umbral "bueno" de web.dev |
+| Tiempo en red de estrés | Primera carga ≤ 5 s; cargas siguientes ≤ 2 s | Presupuesto de Alex Russell |
+| Prueba física | Al menos un Android de gama de entrada del equipo (modelo y versión anotados en el PR) | Criterio del equipo |
+| Medición | Lighthouse en modo móvil por defecto, mediana de 3 ejecuciones (comando en `README.md`) | Criterio del equipo |
+
 TRAZA une los datos con la operación física de la entrega. Ese es el producto; todo lo demás es soporte.

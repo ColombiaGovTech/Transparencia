@@ -385,6 +385,21 @@ hackathon ALL=(root) NOPASSWD: /usr/local/sbin/transparencia-deploy
 - `staging.transparencia-1ih.pages.dev` lo sirve Cloudflare Pages; las peticiones a ese host no llegan a la VPS. Para usarlo como host de la API de staging hace falta un proxy/túnel o un dominio propio.
 - La UI está en HTTPS; llamar a `http://IP:8000` provoca **mixed content**. Para producción usa HTTPS (dominio + certificado o Cloudflare Tunnel/Origin Rule).
 
+## Medición del perfil de gama baja (Lighthouse)
+
+Para verificar el presupuesto de rendimiento del MVP (`docs/producto/mvp-traza.md`) sobre el formulario web sin JavaScript (`/api/registro/web`) u otra vista móvil, ejecuta 3 corridas en modo móvil por defecto y toma la mediana de LCP, INP y bytes transferidos:
+
+```bash
+for i in 1 2 3; do
+  npx --yes lighthouse http://127.0.0.1:5001/api/registro/web \
+    --preset=perf \
+    --form-factor=mobile \
+    --chrome-flags="--headless=new --no-sandbox" \
+    --output=json \
+    --output-path="/tmp/lh-registro-$i.json"
+done
+```
+
 ## Notas
 
 - El repositorio usa **SHA-256** como formato de objetos. Los runners de GitHub inicializan git en SHA-1, por lo que los CIs definen `GIT_DEFAULT_HASH: sha256` para que `actions/checkout` pueda resolver el commit. Si el repo se migra a SHA-1, elimina esa variable.
