@@ -49,7 +49,7 @@ def verificar_firma(cuerpo: bytes, cabecera_firma: str | None, secreto: str) -> 
         return False
     recibida = cabecera_firma[7:].strip().lower()
     esperada = hmac.new(secreto.encode("utf-8"), cuerpo, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(recibida, esperada)
+    return hmac.compare_digest(recibida.encode("utf-8"), esperada.encode("utf-8"))
 
 
 def extraer_mensajes(payload: Mapping[str, Any]) -> list[MensajeWhatsApp]:
@@ -86,13 +86,23 @@ class AdaptadorWhatsApp:
         return self._config_fija if self._config_fija is not None else configuracion_whatsapp()
 
     def activo_para_webhook(self) -> bool:
-        return canal_mensajeria.canal_activo() == self.canal and _es_valor_real(
-            self._cfg().get("app_secret", "")
+        # Si Kapso está configurado, él es el proveedor de WhatsApp; la Cloud API directa no
+        # debe procesar el mismo mensaje.
+        from . import kapso
+
+        return (
+            canal_mensajeria.canal_habilitado(self.canal)
+            and not kapso.configuracion_kapso().activo
+            and _es_valor_real(self._cfg().get("app_secret", ""))
         )
 
     def activo_para_verificacion(self) -> bool:
-        return canal_mensajeria.canal_activo() == self.canal and _es_valor_real(
-            self._cfg().get("verify_token", "")
+        from . import kapso
+
+        return (
+            canal_mensajeria.canal_habilitado(self.canal)
+            and not kapso.configuracion_kapso().activo
+            and _es_valor_real(self._cfg().get("verify_token", ""))
         )
 
     def secreto_sesion(self) -> str:

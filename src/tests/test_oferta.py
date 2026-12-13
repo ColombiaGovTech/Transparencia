@@ -107,7 +107,7 @@ def test_sin_sesion_se_ve_el_catalogo_pero_ningun_aviso(almacen, personas, ids):
 
 
 def test_la_unica_tabla_publica_no_tiene_columnas_personales_y_la_api_no_muestra_la_organizacion():
-    """Desde el ADR 0023 la oferta tiene organización dueña (no es un dato personal), pero no sale por la API."""
+    """Desde el ADR 0024 la oferta tiene organización dueña (no es un dato personal), pero no sale por la API."""
     from app.nucleo.datos import esquema
 
     publicas = [t for t in esquema.TABLAS.values() if t.publica]
@@ -337,7 +337,7 @@ def test_consulta_no_anula_avisos(almacen, personas, ids, semilla):
         s.repo("oferta").anular("aviso_oferta", aviso["id"], "intento desde consulta")
 
 
-# ------------------------------------------- oferta publicada por la entidad (ADR 0023)
+# ------------------------------------------- oferta publicada por la entidad (ADR 0024)
 
 OFERTA_NUEVA = {
     "nombre": "Kit de reapertura para tiendas (FICTICIO)",

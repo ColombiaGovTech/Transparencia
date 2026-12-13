@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import logging
 import threading
 import time
 from collections import deque
@@ -24,7 +25,7 @@ from contextlib import contextmanager
 from typing import Any
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Header, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -32,11 +33,12 @@ from ...nucleo import datos, limite
 from ...nucleo.claims import ROL_COMERCIANTE, Claims
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http
-from . import canal_mensajeria, contrato, telegram, whatsapp
+from . import canal_mensajeria, contrato, kapso, telegram, whatsapp
 from .capacidades import MAXIMO_BYTES_AUDIO
 from .puerta import RegistroNoDisponible
 
 router = APIRouter(tags=["conversacion"])
+log = logging.getLogger("traza.conversacion")
 
 MENSAJES_POR_HORA = 60
 _SIN_CACHE = {"cache-control": "no-store"}
@@ -250,7 +252,7 @@ def procesar_evento_de_adaptador(
             if msg.audio_id:
                 try:
                     audio_bytes = adaptador.descargar_audio(msg.audio_id)
-                except (telegram.ErrorTelegram, NotImplementedError):
+                except (telegram.ErrorTelegram, kapso.ErrorKapso, NotImplementedError):
                     texto_respuesta = "No pudimos leer su nota de voz. Escriba su respuesta o inténtelo de nuevo."
                 else:
                     with errores_http(), datos.sesion(claims) as s:
@@ -390,3 +392,55 @@ async def whatsapp_recibir(request: Request, response: Response) -> dict[str, An
         if r.get("procesado")
     ]
     return {"procesados": len(procesados), "respuestas": procesados}
+
+
+_KAPSO_EN_ORDEN = threading.Lock()
+
+
+def _procesar_kapso_en_segundo_plano(adaptador: kapso.AdaptadorKapso, payload: dict[str, Any]) -> None:
+    """Procesa la entrega de Kapso después de responder 200 (Kapso reintenta si tarda más de 10 s).
+
+    Las entregas se procesan de a una, como en Telegram, para que un reintento simultáneo del
+    mismo mensaje o dos primeros mensajes de la misma persona no se crucen entre hilos. Cada
+    mensaje de un lote se procesa aparte: el fallo de uno no deja sin respuesta a los demás.
+    Los errores se registran por su tipo, nunca con el teléfono ni el texto de la persona.
+    """
+    if payload.get("batch") is True or isinstance(payload.get("data"), list):
+        eventos = [e for e in payload.get("data") or [] if isinstance(e, dict)]
+    else:
+        eventos = [payload]
+    with _KAPSO_EN_ORDEN:
+        for evento in eventos:
+            try:
+                procesar_evento_de_adaptador(adaptador, evento, enviar=True)
+            except RegistroNoDisponible:
+                log.warning("Kapso: el registro por chat no está disponible; el mensaje no se procesó.")
+            except kapso.ErrorKapso as exc:
+                log.warning("Kapso: no se pudo entregar la respuesta (%s).", exc)
+            except Exception as exc:  # noqa: BLE001 - en segundo plano no hay a quién devolver el error
+                log.error("Kapso: fallo al procesar un mensaje entrante (%s).", type(exc).__name__)
+
+
+@router.post("/kapso/webhook", include_in_schema=False)
+async def kapso_recibir(request: Request, response: Response, tareas: BackgroundTasks) -> dict[str, Any]:
+    """Recibe eventos de WhatsApp por Kapso verificando `X-Webhook-Signature` (ADR 0023)."""
+    response.headers.update(_SIN_CACHE)
+    adaptador = kapso.AdaptadorKapso()
+    if not adaptador.activo_para_webhook():
+        raise HTTPException(status_code=503, detail="Canal Kapso no configurado o inactivo.", headers=_SIN_CACHE)
+
+    cuerpo = await request.body()
+    if not adaptador.verificar_webhook(cuerpo, request.headers):
+        raise HTTPException(status_code=403, detail="Firma del webhook inválida.", headers=_SIN_CACHE)
+
+    try:
+        payload = json.loads(cuerpo.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Cuerpo JSON inválido.", headers=_SIN_CACHE) from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Cuerpo JSON inválido.", headers=_SIN_CACHE)
+
+    entrantes = adaptador.extraer_entrantes(payload)
+    if entrantes:
+        tareas.add_task(_procesar_kapso_en_segundo_plano, adaptador, payload)
+    return {"recibidos": len(entrantes)}

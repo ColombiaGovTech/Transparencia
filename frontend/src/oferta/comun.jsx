@@ -18,7 +18,7 @@ export const FORMALIDAD = {
   formal_con_empleados: "Empresa formal con empleados",
 };
 
-// Contacto institucional de una oferta publicada por la entidad (ADR 0023).
+// Contacto institucional de una oferta publicada por la entidad (ADR 0024).
 export const CANALES_CONTACTO = {
   correo: "Correo",
   telefono: "Línea de atención",

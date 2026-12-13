@@ -144,8 +144,9 @@ jobs:
       - name: Build appsettings.json from template, variables and secrets
         env:
           SETTINGS_VARS: ${{ toJSON(vars) }}
-          # Canal de mensajería externo por entorno: production usa `telegram`;
-          # staging usa `ninguno` y no recibe actualizaciones del bot.
+          # Canales externos por entorno (`telegram`, `kapso`, `whatsapp` o `ninguno`),
+          # separados por coma si se usan varios: production puede usar `telegram,kapso`;
+          # staging usa `ninguno` y no recibe actualizaciones.
           CANAL_MENSAJERIA: ${{ vars.CANAL_MENSAJERIA }}
           SECRET_DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRET_SEUDONIMO_LLAVE_V1: ${{ secrets.TRAZA_SEUDONIMO_LLAVE_V1 }}
@@ -160,6 +161,9 @@ jobs:
           SECRET_TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           SECRET_WHATSAPP_VERIFY_TOKEN: ${{ secrets.WHATSAPP_VERIFY_TOKEN }}
           SECRET_WHATSAPP_APP_SECRET: ${{ secrets.WHATSAPP_APP_SECRET }}
+          SECRET_KAPSO_API_KEY: ${{ secrets.KAPSO_API_KEY }}
+          SECRET_KAPSO_PHONE_NUMBER_ID: ${{ secrets.KAPSO_PHONE_NUMBER_ID }}
+          SECRET_KAPSO_WEBHOOK_SECRET: ${{ secrets.KAPSO_WEBHOOK_SECRET }}
         run: |
           set -euo pipefail
           template=./source/appsettings.example.json
@@ -178,7 +182,7 @@ jobs:
                 ;;
             esac
             case "$clave" in
-              DATABASE_URL|TRAZA_*|TELEGRAM_*|WHATSAPP_*|ANTHROPIC_*|AZURE_SPEECH_*)
+              DATABASE_URL|TRAZA_*|TELEGRAM_*|WHATSAPP_*|KAPSO_*|ANTHROPIC_*|AZURE_SPEECH_*)
                 echo "::error::La variable ${clave} parece un secret; usa un secret del Environment."
                 exit 1
                 ;;
@@ -257,6 +261,9 @@ jobs:
             --arg telegram_secret "${SECRET_TELEGRAM_WEBHOOK_SECRET:-}" \
             --arg whatsapp_verify "${SECRET_WHATSAPP_VERIFY_TOKEN:-}" \
             --arg whatsapp_secret "${SECRET_WHATSAPP_APP_SECRET:-}" \
+            --arg kapso_key "${SECRET_KAPSO_API_KEY:-}" \
+            --arg kapso_phone "${SECRET_KAPSO_PHONE_NUMBER_ID:-}" \
+            --arg kapso_secret "${SECRET_KAPSO_WEBHOOK_SECRET:-}" \
             '{
               database__url: $database_url,
               seguridad__seudonimo__llaves__1: $seudonimo,
@@ -270,7 +277,10 @@ jobs:
               conversacion__telegram__bot_token: $telegram_token,
               conversacion__telegram__webhook_secret: $telegram_secret,
               conversacion__whatsapp__verify_token: $whatsapp_verify,
-              conversacion__whatsapp__app_secret: $whatsapp_secret
+              conversacion__whatsapp__app_secret: $whatsapp_secret,
+              conversacion__kapso__api_key: $kapso_key,
+              conversacion__kapso__phone_number_id: $kapso_phone,
+              conversacion__kapso__webhook_secret: $kapso_secret
             } | with_entries(select(.value != ""))' > /tmp/secret-vars.json
 
           cat > /tmp/merge-appsettings.jq <<'JQ'
@@ -288,7 +298,9 @@ jobs:
               .;
               ($p | join("__") | ascii_downcase) as $name
               | if $v[$name] != null then setpath($p; ($v[$name] | coerce))
-                elif $s[$name] != null then setpath($p; ($s[$name] | coerce))
+                # Los secrets son siempre texto: no se convierten a número (un identificador
+                # de 16 dígitos perdería precisión y el adaptador lo leería mal).
+                elif $s[$name] != null then setpath($p; $s[$name])
                 else . end
             )
           | ($v["appsettings_overrides"] // "") as $raw

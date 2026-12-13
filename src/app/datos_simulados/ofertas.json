@@ -1,7 +1,7 @@
 {
   "ficticio": false,
   "publico": true,
-  "aviso": "Catálogo de ofertas públicas de apoyo a comerciantes afectados por el sismo. Datos públicos, no personales: cada oferta lleva su fuente (url_fuente) y su fecha de consulta. Corte del 12 de diciembre de 2026. 38 de las 58 ofertas están por verificar en la fuente (verificacion=por_verificar) y la pantalla lo muestra. Confirme condiciones con la entidad antes de postularse. Son el catálogo de referencia (origen=catalogo_referencia, ADR 0023): sin organización dueña y sin escritura desde la aplicación; las entidades publican su oferta desde su área. Contacto: teléfono y correo publicados por cada oferente, con la página donde se vio (contacto_evidencia) y la fecha de consulta (13 de diciembre de 2026); las ofertas cuyo contacto no se pudo verificar llevan solo el enlace oficial.",
+  "aviso": "Catálogo de ofertas públicas de apoyo a comerciantes afectados por el sismo. Datos públicos, no personales: cada oferta lleva su fuente (url_fuente) y su fecha de consulta. Corte del 12 de diciembre de 2026. 38 de las 58 ofertas están por verificar en la fuente (verificacion=por_verificar) y la pantalla lo muestra. Confirme condiciones con la entidad antes de postularse. Son el catálogo de referencia (origen=catalogo_referencia, ADR 0024): sin organización dueña y sin escritura desde la aplicación; las entidades publican su oferta desde su área. Contacto: teléfono y correo publicados por cada oferente, con la página donde se vio (contacto_evidencia) y la fecha de consulta (13 de diciembre de 2026); las ofertas cuyo contacto no se pudo verificar llevan solo el enlace oficial.",
   "tabla": "oferta",
   "filas": [
     {

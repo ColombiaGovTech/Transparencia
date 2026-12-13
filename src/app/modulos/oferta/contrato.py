@@ -8,7 +8,7 @@ Lo usan las rutas de este módulo y otros módulos (el asistente, por ejemplo) p
 - `confirmar_aviso`, `anular_aviso`, `listar_avisos`: la persona de la entidad confirma el
   "posible elegible" antes de avisar. Nada se borra: un aviso equivocado se anula con motivo.
 - `crear_oferta`, `publicar_oferta`, `cerrar_oferta`, `anular_oferta`, `ofertas_de_mi_organizacion`:
-  la entidad publica su oferta con contacto institucional (ADR 0023). El contenido no se edita:
+  la entidad publica su oferta con contacto institucional (ADR 0024). El contenido no se edita:
   solo avanza el estado, y para corregir se anula y se crea otra.
 
 El catálogo son datos públicos (cada oferta lleva `url_fuente` y `fecha_consulta`). El cruce
@@ -225,7 +225,7 @@ def listar_avisos(sesion: Sesion, negocio_id: UUID | str | None = None) -> list[
     return filas
 
 
-# ------------------------------------------------- oferta publicada por la entidad (ADR 0023)
+# ------------------------------------------------- oferta publicada por la entidad (ADR 0024)
 
 # La organización define el nivel: una alcaldía publica oferta municipal, una fundación de la
 # sociedad civil, una empresa privada. Así nadie publica a nombre de un nivel que no es.

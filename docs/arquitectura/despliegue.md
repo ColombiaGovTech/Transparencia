@@ -152,10 +152,11 @@ Secrets que la arquitectura necesita, por propósito. El nombre de cada uno se f
 | Llave del recurso de voz a texto (Azure AI Speech, East US 2) (`AZURE_SPEECH_KEY`) y su región (`AZURE_SPEECH_REGION`) | Sí; sin la llave la capacidad queda apagada |
 | Llave de la API de Anthropic, de un espacio de trabajo con inferencia solo en Estados Unidos (`ANTHROPIC_API_KEY`) y el modelo (`ANTHROPIC_MODEL`) | Sí; sin la llave la capacidad queda apagada |
 | Token del bot de Telegram (`TELEGRAM_BOT_TOKEN`) y secreto del webhook (`TELEGRAM_WEBHOOK_SECRET`) | Sí; sin el token el canal queda apagado |
+| Llave de Kapso (`KAPSO_API_KEY`), número (`KAPSO_PHONE_NUMBER_ID`) y secreto del webhook (`KAPSO_WEBHOOK_SECRET`) | Sí; sin los tres el canal WhatsApp por Kapso queda apagado |
 
 ### Webhook de Telegram
 
-Telegram se habilita **solo en production**. La variable `CANAL_MENSAJERIA` del Environment decide el canal: `telegram` en production y `ninguno` en staging. Así el bot no recibe actualizaciones en staging aunque el token exista.
+Los canales se habilitan **solo en production**. La variable `CANAL_MENSAJERIA` del Environment acepta uno o varios canales separados por coma: por ejemplo `telegram,whatsapp` en production y `ninguno` en staging. Así ningún bot recibe actualizaciones en staging aunque tenga credenciales.
 
 El workflow manual `telegram-webhook.yml` registra, consulta o elimina el webhook del bot contra la API pública:
 
@@ -168,6 +169,16 @@ La URL sale de la variable `WEBHOOK_TELEGRAM_URL` (o del campo `url` al ejecutar
 Telegram admite **un solo webhook por bot**, por eso el workflow usa siempre el Environment `production`. En local se usa long polling (`TELEGRAM_POLLING=true`) y no se registra webhook.
 
 Las llaves versionadas conservan las versiones anteriores que hagan falta para leer los datos ya guardados. Rotar una llave exige volver a desplegar, porque el archivo se regenera en cada despliegue.
+
+### WhatsApp por Kapso
+
+Con `CANAL_MENSAJERIA=whatsapp` el canal externo es WhatsApp a través de Kapso ([ADR 0023](../adr/0023-whatsapp-por-kapso.md)). Con `telegram,whatsapp` los dos canales reciben actualizaciones al mismo tiempo. `kapso` sigue aceptándose como alias técnico. El webhook de Kapso se registra una vez por número:
+
+```text
+python -m app.modulos.conversacion.kapso_webhook --url https://api.arkoiot.com
+```
+
+y apunta a `https://api.arkoiot.com/api/conversacion/kapso/webhook`. `--numero` y `--info` solo leen y sirven para probar la llave sin enviar mensajes.
 
 ## PostgreSQL
 

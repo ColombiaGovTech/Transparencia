@@ -137,7 +137,7 @@ def _fuente_web(fila: Fila) -> str | None:
 
 
 def _oferta_coherente(fila: Fila) -> str | None:
-    """Una oferta de entidad tiene dueña y contacto; una del catálogo de referencia no tiene dueña (ADR 0023)."""
+    """Una oferta de entidad tiene dueña y contacto; una del catálogo de referencia no tiene dueña (ADR 0024)."""
     if fila.get("origen") == "entidad":
         if fila.get("organizacion_id") is None or not fila.get("contacto_canal") or not fila.get("contacto_valor"):
             return "una oferta de entidad lleva organización y contacto"
@@ -374,7 +374,7 @@ TABLAS: dict[str, Tabla] = {
             chequeos=(_anulacion_completa,),
         ),
         Tabla(
-            # Catálogo de ofertas públicas de apoyo (ADR 0016 y 0023). Dueño: oferta. Datos públicos y no
+            # Catálogo de ofertas públicas de apoyo (ADR 0016 y 0024). Dueño: oferta. Datos públicos y no
             # personales, con fuente y fecha por fila. Lo lee cualquiera, sin sesión, salvo el borrador.
             # La entidad publica la suya; el catálogo de referencia (sin organización) nadie lo escribe.
             "oferta", "oferta", "ofertas.json",
@@ -403,7 +403,7 @@ TABLAS: dict[str, Tabla] = {
                 Columna("fecha_consulta", "date", obligatoria=True),
                 Columna("fecha_corte_fuente", "text"),
                 *_cola(),
-                # ADR 0023: dueña, origen, contacto institucional y cierre (al final, como las agrega la migración).
+                # ADR 0024: dueña, origen, contacto institucional y cierre (al final, como las agrega la migración).
                 Columna("organizacion_id", "uuid", referencia="organizacion"),
                 Columna("origen", "text", obligatoria=True, valores=("entidad", "catalogo_referencia")),
                 Columna("contacto_canal", "text", valores=CANALES_CONTACTO),
@@ -466,7 +466,7 @@ INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
     "concesion": ("organizacion_receptora_id", "alcance", "creado_por", "vence_en"),
     # Un QR no se rota ni se reasigna en el sitio: se revoca y se crea otro (#24 CA-6).
     "identificador_qr": ("organizacion_id", "beneficiario_id", "codigo_hmac", "version_llave", "codigo_cifrado"),
-    # De una oferta solo cambia el estado (ADR 0023): para corregirla se anula y se publica otra.
+    # De una oferta solo cambia el estado (ADR 0024): para corregirla se anula y se publica otra.
     "oferta": (
         "nombre", "descripcion", "oferente", "nivel", "foco", "monto_texto", "formalidad_minima", "tamanos",
         "sectores", "poblaciones", "necesidades", "requisitos", "requiere_rud", "canal_acceso", "vinculo_sismo",

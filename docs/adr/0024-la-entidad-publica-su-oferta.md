@@ -1,4 +1,4 @@
-# ADR-0023: La entidad publica su oferta en el catálogo, con contacto institucional
+# ADR-0024: La entidad publica su oferta en el catálogo, con contacto institucional
 
 - **Estado:** Propuesto
 - **Fecha:** 2026-12-13

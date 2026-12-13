@@ -1,4 +1,4 @@
-"""Las rutas de la oferta que publica la entidad (ADR 0023, T8 y T13).
+"""Las rutas de la oferta que publica la entidad (ADR 0024, T8 y T13).
 
 Con sesión simulada (cabeceras) sobre el backend JSON, como `test_concesiones_http.py`. Que el
 contrato se comporta igual en JSON y en PostgreSQL ya lo prueba `test_oferta.py`.

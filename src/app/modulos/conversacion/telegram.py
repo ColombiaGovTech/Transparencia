@@ -57,7 +57,7 @@ class ConfiguracionTelegram:
         entorno_fn = getattr(_nucleo, "entorno", None)
         entorno = entorno_fn() if callable(entorno_fn) else ""
         return (
-            canal_mensajeria.canal_activo() == "telegram"
+            canal_mensajeria.canal_habilitado("telegram")
             and self.activo
             and self.polling
             and entorno == "local"
@@ -368,7 +368,7 @@ class AdaptadorTelegram:
         return self._config_fija if self._config_fija is not None else configuracion_telegram()
 
     def activo_para_webhook(self) -> bool:
-        return canal_mensajeria.canal_activo() == self.canal and self._cfg().webhook_activo
+        return canal_mensajeria.canal_habilitado(self.canal) and self._cfg().webhook_activo
 
     def secreto_sesion(self) -> str:
         return self._cfg().bot_token

@@ -1,4 +1,4 @@
--- La entidad publica su oferta en el catálogo (ADR 0023, reemplaza el punto 3 del ADR 0016).
+-- La entidad publica su oferta en el catálogo (ADR 0024, reemplaza el punto 3 del ADR 0016).
 -- Solo agrega: columnas, valores de estado, políticas y un disparador. No toca filas: las 58
 -- ofertas reales quedan con origen 'catalogo_referencia', sin organización dueña y sin escritura.
 

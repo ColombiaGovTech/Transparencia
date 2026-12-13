@@ -92,9 +92,9 @@ def anular_aviso(aviso_id: UUID, cuerpo: Anulacion, claims: Claims = Depends(cla
     return esquema.proyectar(_AVISO, fila)
 
 
-# ------------------------------------------------- oferta publicada por la entidad (ADR 0023)
+# ------------------------------------------------- oferta publicada por la entidad (ADR 0024)
 
-# Opciones del formulario de oferta de la entidad: tipos, alcances, sectores y canales (ADR 0023).
+# Opciones del formulario de oferta de la entidad: tipos, alcances, sectores y canales (ADR 0024).
 _OPCIONES: dict[str, Any] = {
     "focos": reglas.ETIQUETAS_FOCO, "alcances": contrato.ALCANCES,
     "sectores": {"todos": "todos los sectores", **reglas.ETIQUETAS_SECTOR},

@@ -1,4 +1,4 @@
-// Oferta de la entidad (ADR 0023, T8 y T13): la entidad publica su oferta con contacto institucional
+// Oferta de la entidad (ADR 0024, T8 y T13): la entidad publica su oferta con contacto institucional
 // y enlace oficial, y la ve en el catálogo público. El contenido no se edita: se publica, se cierra
 // o se anula con motivo, y para corregir se crea otra. El veedor (consulta) solo lee: la API lo
 // impide igual, la pantalla no le ofrece los botones.
