@@ -3,6 +3,7 @@
 // algo se hace en otra pantalla, ofrece un botón para ir. Hablar es opcional y antes de grabar
 // dice qué proveedor recibe el audio y que no se conserva.
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usarGrabadora } from "../registro/grabadora.js";
 import { Avatar } from "./avatar.jsx";
 import { audioDe, bienvenida, preguntar, transcribir } from "./cliente.js";
@@ -250,7 +251,10 @@ export function DonDato({ pantalla, publico }) {
   const microfono = saludo.voz_entrada && grabadora.disponible;
   const estadoLeido = grabadora.grabando ? `Escuchando, ${grabadora.segundos} s` : estado === "hablando" ? "Hablando" : ocupado ? "Pensando" : "";
 
-  return (
+  // Se pinta en <body> con un portal: dentro del contenido, la animación de entrada de cada
+  // pantalla (.aparece, con transform) vuelve relativo el position: fixed, y en una página larga
+  // como el observatorio el botón quedaba al pie, fuera de la vista.
+  return createPortal(
     <>
       {!abierto && (
         <button
@@ -370,6 +374,7 @@ export function DonDato({ pantalla, publico }) {
           </p>
         </section>
       )}
-    </>
+    </>,
+    document.body,
   );
 }
