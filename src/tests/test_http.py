@@ -36,7 +36,7 @@ def rutas_de_lectura(app: FastAPI) -> list[str]:
     """Listados de los módulos (GET sin parámetros de ruta), según el esquema OpenAPI."""
     return sorted(
         ruta for ruta, metodos in app.openapi()["paths"].items()
-        if ruta.count("/") == 3 and "{" not in ruta and "get" in metodos and ruta not in ("/api/health", "/api/hello", "/api/identidad/sesion")
+        if ruta.count("/") == 3 and "{" not in ruta and "get" in metodos and ruta not in ("/api/health", "/api/hello", "/api/identidad/sesion", "/api/conciliacion/senales-registro-ciudadano")
     )
 
 
@@ -92,9 +92,13 @@ def test_cada_modulo_con_tablas_expone_su_lectura(api):
             "/api/entregas/entregas", "/api/observatorio/zonas", "/api/auditoria/eventos"} <= set(rutas)
 
 
+RUTAS_PUBLICAS = {"/api/observatorio/cifras"}  # el observatorio público: solo agregados, sin sesión
+
+
 def test_sin_sesion_no_se_sirve_ningun_dato(api):
     for ruta in rutas_de_lectura(api.app):
-        assert api.get(ruta).status_code == 401, ruta
+        if ruta not in RUTAS_PUBLICAS:
+            assert api.get(ruta).status_code == 401, ruta
 
 
 @pytest.mark.parametrize("cabecera", [
@@ -109,8 +113,11 @@ def test_cabeceras_de_sesion_invalidas_o_incompletas(api, cabecera):
 def test_cada_entidad_recibe_solo_su_padron(api, personas, ids):
     a = api.get("/api/identidad/beneficiarios", headers=cabeceras(personas["entidad_a"])).json()
     b = api.get("/api/identidad/beneficiarios", headers=cabeceras(personas["entidad_b"])).json()
-    assert {f["id"] for f in a["datos"]} == {ids.juan, ids.marta} and a["total"] == 2
-    assert {f["id"] for f in b["datos"]} == {ids.pedro}
+    assert {ids.juan, ids.marta} <= {f["id"] for f in a["datos"]} and a["total"] == 35
+    assert ids.pedro not in {f["id"] for f in a["datos"]}
+    # La Fundación ve además el registro ciudadano que tomó; la Alcaldía, ninguno.
+    assert {f["id"] for f in b["datos"]} == {ids.pedro, ids.b("lucia"), ids.b("diego_b"), ids.ciudadano1}
+    assert not {ids.ciudadano1, ids.ciudadano2, ids.ciudadano3} & {f["id"] for f in a["datos"]}
     assert api.get(f"/api/identidad/beneficiarios/{ids.pedro}", headers=cabeceras(personas["entidad_a"])).status_code == 404
     assert api.get(f"/api/identidad/beneficiarios/{ids.pedro}", headers=cabeceras(personas["entidad_b"])).status_code == 200
     assert api.get("/api/identidad/beneficiarios/no-es-uuid", headers=cabeceras(personas["entidad_a"])).status_code == 404

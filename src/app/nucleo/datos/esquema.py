@@ -106,7 +106,7 @@ TABLAS: dict[str, Tabla] = {
             (
                 _id(),
                 Columna("nombre", "text", obligatoria=True, no_vacio=True),
-                Columna("tipo", "text", obligatoria=True, valores=("alcaldia", "fundacion", "empresa", "veedor")),
+                Columna("tipo", "text", obligatoria=True, valores=("alcaldia", "fundacion", "empresa", "veedor", "ciudadania")),
                 *_cola(),
             ),
             chequeos=(_anulacion_completa,),
@@ -151,6 +151,20 @@ TABLAS: dict[str, Tabla] = {
         Tabla(
             "entregador", "identidad", "entregadores.json",
             (_id(), _org(), Columna("usuario_id", "uuid", obligatoria=True), *_cola()),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            # Una entidad "toma" un registro ciudadano para ver sus datos completos: quién, cuándo
+            # (creado_en) y por qué (motivo). Anularla la devuelve a la reserva sin borrar nada.
+            "toma_registro", "identidad", "tomas_registro.json",
+            (
+                _id(),
+                _org(),
+                Columna("beneficiario_id", "uuid", obligatoria=True, referencia="beneficiario"),
+                Columna("tomado_por", "uuid", obligatoria=True),
+                Columna("motivo", "text", obligatoria=True, no_vacio=True),
+                *_cola(),
+            ),
             chequeos=(_anulacion_completa,),
         ),
         Tabla(
@@ -242,6 +256,18 @@ COLUMNAS_AUDITORIA = (
 
 # Columnas que ninguna actualización puede tocar.
 INMUTABLES = ("creado_en", "anulado_en", "anulado_por", "anulado_motivo", "organizacion_id")
+
+# Además, columnas que una tabla en particular no deja cambiar: una toma conserva a quién tomó,
+# quién la hizo y por qué, y solo se anula.
+INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
+    "toma_registro": ("beneficiario_id", "tomado_por", "motivo"),
+}
+
+# Combinaciones de columnas que no se repiten entre las filas vigentes (sin anular). En SQL es un
+# índice único parcial (WHERE anulado_en IS NULL); el almacén JSON lo emula.
+UNICOS_VIGENTES: dict[str, tuple[str, ...]] = {
+    "toma_registro": ("organizacion_id", "beneficiario_id"),
+}
 
 
 def tabla(nombre: str) -> Tabla:

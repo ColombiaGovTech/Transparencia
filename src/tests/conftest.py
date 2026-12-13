@@ -75,14 +75,16 @@ def config_activa(escribir_config):
 @pytest.fixture(autouse=True)
 def datos_reiniciados():
     """Cada prueba arranca sin almacén activo, para que lea su propia configuración."""
-    from app.nucleo import datos, eventos, limite
+    from app.nucleo import datos, eventos, limite, simulacion
 
     datos.reiniciar()
     eventos.limpiar_suscripciones()
     limite.LIMITADOR.reiniciar()
+    simulacion.limpiar()
     yield
     datos.reiniciar()
     eventos.limpiar_suscripciones()
+    simulacion.limpiar()
 
 
 @pytest.fixture(scope="session")
@@ -92,21 +94,68 @@ def semilla():
     return leer_semilla()
 
 
+ESPACIO = uuid.UUID("5d0f1a52-7b6e-4a07-9a53-0f6e5a1c2d11")  # el mismo de scripts/generar_datos_simulados.py
+
+
+def uid(nombre: str) -> str:
+    """Identificador estable de la semilla: uuid5 del nombre que le da el generador."""
+    return str(uuid.uuid5(ESPACIO, nombre))
+
+
+def documento(clave: str) -> str:
+    """Documento ficticio (CC) de una persona de la semilla, con la numeración del generador."""
+    fijos = {"juan": 1, "marta": 2, "pedro": 3}
+    if clave in fijos:
+        return f"{1000000000 + fijos[clave]}"
+    if clave == "diego_b":
+        clave = "z3-07"  # la misma persona que Diego en la Alcaldía
+    orden = [f"z{z}-{k:02d}" for z, n in ((1, 11), (2, 6), (3, 11), (4, 3), (5, 2)) for k in range(1, n + 1)] + ["lucia"]
+    return f"{1000000101 + orden.index(clave)}"
+
+
 class Ids:
-    """Identificadores de la semilla ficticia, por nombre."""
+    """Identificadores de la semilla ficticia, por nombre.
+
+    Juan, Marta y Pedro son los tres beneficiarios originales. Las demás personas se
+    piden por su clave del generador: `ids.b("z3-07")` (ver docs/desarrollo/contratos.md).
+    """
 
     def __init__(self, semilla):
         orgs = {f["nombre"].split()[0]: f["id"] for f in semilla["organizacion"]}
-        self.org_a, self.org_b = orgs["Alcaldía"], orgs["Fundación"]
-        self.usuarios = {f["nombre_visible"].split()[0] + "_" + f["rol"]: f for f in semilla["usuario_organizacion"]}
-        juan, marta, pedro = (f["id"] for f in semilla["beneficiario"])
-        self.juan, self.marta, self.pedro = juan, marta, pedro
-        self.entregador = semilla["entregador"][0]["id"]
-        self.entregas = {f["beneficiario_id"]: f["id"] for f in semilla["entrega"]}
+        self.org_a, self.org_b, self.org_ciudadana = orgs["Alcaldía"], orgs["Fundación"], orgs["Registro"]
+        self.usuarios = {f["nombre_visible"]: f for f in semilla["usuario_organizacion"]}
+        self.juan, self.marta, self.pedro = (uid(f"beneficiario/{c}") for c in ("juan", "marta", "pedro"))
+        self.entregador = uid("entregador/a")
+        # Registros ciudadanos de la semilla: ninguna entidad los ve salvo la toma de la Fundación.
+        self.ciudadano1, self.ciudadano2, self.ciudadano3 = (uid(f"beneficiario/ciudadano{k}") for k in (1, 2, 3))
+        self.toma_fundacion = uid("toma/fundacion/ciudadano1")
+        self.entregas = {self.juan: uid("entrega/juan"), self.marta: uid("entrega/marta")}
         self.zonas = [f["codigo"] for f in semilla["zona"]]
-        self.programa_a = next(f["id"] for f in semilla["programa"] if f["organizacion_id"] == self.org_a)
-        self.jornada = semilla["jornada"][0]["id"]
-        self.negocios = {f["beneficiario_id"]: f["id"] for f in semilla["negocio"]}
+        self.programa_a = uid("programa/a")
+        self.jornada = uid("jornada/a1")
+        self.negocios = {}
+        for f in semilla["negocio"]:
+            self.negocios.setdefault(f["beneficiario_id"], f["id"])
+
+    @staticmethod
+    def b(clave: str) -> str:
+        return uid(f"beneficiario/{clave}")
+
+    @staticmethod
+    def j(clave: str) -> str:
+        return uid(f"jornada/{clave}")
+
+    @staticmethod
+    def programa(clave: str) -> str:
+        return uid(f"programa/{clave}")
+
+    @staticmethod
+    def entregador_de(clave: str) -> str:
+        return uid(f"entregador/{clave}")
+
+    @staticmethod
+    def entrega(jornada: str, persona: str) -> str:
+        return uid(f"entrega/{persona}") if jornada == "a1" else uid(f"entrega/{jornada}/{persona}")
 
 
 @pytest.fixture(scope="session")
@@ -134,7 +183,16 @@ def personas(semilla, ids):
         "entidad_b": claims("entidad", ids.org_b, "Analista"),
         "entregador_a": claims("entregador", ids.org_a, "Entregador"),
         "comerciante_a": claims("comerciante", ids.org_a, "Juan"),
+        "entregador_a2": claims("entregador", ids.org_a, "Entregador Dos"),
+        "entregador_a3": claims("entregador", ids.org_a, "Entregador Tres"),
+        "entregador_b": claims("entregador", ids.org_b, "Entregador"),
     }
+
+
+@pytest.fixture
+def llaves_de_ejemplo(monkeypatch):
+    """Las llaves con que se seudonimizó y cifró la semilla: así los documentos de los archivos de ejemplo coinciden."""
+    monkeypatch.setenv("APPSETTINGS_PATH", str(SRC / "appsettings.example.json"))
 
 
 # ------------------------------------------------------------------ PostgreSQL

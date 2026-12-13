@@ -26,6 +26,30 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "3df2ef9a-2af9-5d1e-9a0e-b4e1f785985f",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "nombre": "Bonos de arriendo (FICTICIO)",
+      "tipo_apoyo": "bono de arriendo",
+      "periodo_inicio": "2026-12-01",
+      "periodo_fin": "2027-03-31",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "5fcc75ca-4036-5118-8289-1e1fda5e522d",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "nombre": "Mercado solidario (FICTICIO)",
+      "tipo_apoyo": "kit de alimentos",
+      "periodo_inicio": "2026-11-01",
+      "periodo_fin": "2027-02-28",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

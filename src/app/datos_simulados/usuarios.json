@@ -57,6 +57,83 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "85d40007-b91e-5739-afbe-0d5d1dc6cffe",
+      "usuario_id": "65150e30-6df9-5d82-b148-2681f63a2e78",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "rol": "entregador",
+      "nombre_visible": "Entregador Dos (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "de875072-c199-5a7a-a326-10c6b86a2bbd",
+      "usuario_id": "839b42e1-3c1a-55c8-8c41-6d6eb44babc2",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "rol": "entregador",
+      "nombre_visible": "Entregador Tres (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "16b46453-cb0c-53b6-8980-72b0aaaaa8b4",
+      "usuario_id": "133407d6-db7c-51fb-854a-db13d3fc3c46",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "rol": "entregador",
+      "nombre_visible": "Entregador Fundación (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "d6b4b7b5-e169-5732-9382-ab3383c467df",
+      "usuario_id": "c81f9ee2-f082-5d92-935f-c21326848870",
+      "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",
+      "rol": "comerciante",
+      "nombre_visible": "Comerciante del registro ciudadano (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_por": "b50b8d70-8574-5439-8ac8-191b34215405",
+      "anulado_motivo": "tomado por Fundación Esperanza Ficticia (FICTICIO)"
+    },
+    {
+      "id": "d6cfcc8d-0d79-5065-855e-8f5714c86d3a",
+      "usuario_id": "909cbb9d-6898-5356-9df5-46f58e8c26fd",
+      "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",
+      "rol": "comerciante",
+      "nombre_visible": "Comerciante del registro ciudadano (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "a0dea034-668b-5990-9961-9d2b4a2e6213",
+      "usuario_id": "1e9aa3c5-58ae-5c28-bbd3-69c0e2df2ee7",
+      "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",
+      "rol": "comerciante",
+      "nombre_visible": "Comerciante del registro ciudadano (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "61b4fc86-535e-5cbf-a435-66dc71f553b2",
+      "usuario_id": "c81f9ee2-f082-5d92-935f-c21326848870",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "rol": "comerciante",
+      "nombre_visible": "Comerciante del registro ciudadano (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

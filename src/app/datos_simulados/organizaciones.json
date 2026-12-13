@@ -20,6 +20,15 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "9f64296c-f040-5317-aa36-357b968712f8",
+      "nombre": "Registro ciudadano (FICTICIO)",
+      "tipo": "ciudadania",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

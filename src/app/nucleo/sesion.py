@@ -479,6 +479,18 @@ def emitir_enlace(s: Sesion, usuario_id: UUID | str) -> EnlaceEmitido:
     return EnlaceEmitido(emitido.id, token.cookie, emitido.vence_en, telefono)
 
 
+def tomar_membresia(s: Sesion, beneficiario_id: UUID | str) -> bool:
+    """Pasa la cuenta de un comerciante del registro ciudadano a la entidad que acaba de tomar su registro.
+
+    Lo llama `identidad.tomar_registro` en la misma transacción que la toma: la membresía de comerciante
+    en el registro ciudadano se anula ("tomado por <entidad>") y se crea una vigente en la entidad de
+    quien llama, que así puede emitirle el enlace de acceso (`emitir_enlace`). Devuelve False, sin cambiar
+    nada, si no corresponde (sin toma vigente, registro que no es ciudadano, o cuenta que ya es de otra
+    entidad). La regla y sus permisos viven en la base (`acceso_tomar_membresia`).
+    """
+    return s.acceso().tomar_membresia(str(beneficiario_id))
+
+
 def consumir_enlace(valor: str, *, ip: str = "desconocida") -> tuple[SesionIniciada, str]:
     """Usa el enlace una vez y abre la sesión del comerciante. Devuelve la sesión y la cookie.
 

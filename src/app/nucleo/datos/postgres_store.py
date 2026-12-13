@@ -219,6 +219,12 @@ class AccesoPostgres:
             return None
         return EnlaceAcceso(id=str(fila["enlace_id"]), vence_en=fila["vence_en"].astimezone(timezone.utc))
 
+    def tomar_membresia(self, beneficiario_id: str) -> bool:
+        fila = self._s._ejecutar(
+            sql.SQL("SELECT traza.acceso_tomar_membresia(%s::uuid) AS movida"), (beneficiario_id,)
+        ).fetchone()
+        return bool(fila and fila["movida"])
+
     def consumir_enlace(
         self, token_hmac: bytes, token_sesion: bytes, version: int, duracion: timedelta
     ) -> SesionAcceso | None:
@@ -295,6 +301,10 @@ class SesionPostgres(SesionBase):
         if not condiciones:
             return sql.SQL(""), params
         return sql.SQL(" WHERE ") + sql.SQL(" AND ").join(condiciones), params
+
+    def organizacion_ciudadana(self) -> str | None:
+        fila = self._ejecutar(sql.SQL("SELECT traza.organizacion_ciudadana() AS id")).fetchone()
+        return None if fila is None or fila["id"] is None else str(fila["id"])
 
     # ----------------------------------------------------------------- lectura
     def leer_todas(self, t: Tabla, filtros: dict[str, Any], incluir_anuladas: bool) -> list[Fila]:

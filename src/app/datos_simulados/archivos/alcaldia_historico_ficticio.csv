@@ -1,0 +1,12 @@
+Tipo Doc;Documento;Beneficiario;Teléfono;Negocio;Municipio;Barrio/Dirección;Apoyo entregado;Descripción;Monto (COP);Fecha;Observaciones;Código interno
+CC;1000000126;Fabio Ficticia (FICTICIO);3000000109;Cafetería Fabio (FICTICIO);Cali;Barrio Ficticio 1;Kit de alimentos;Mercado para una familia;150.000;2026-11-18;;A-001
+CC;1000000128;Gina Ficticia (FICTICIO);3000000111;Tienda Gina (FICTICIO);Cali;Barrio Ficticio 2;Bono de arriendo;Un mes de arriendo;300.000;18/11/2026;Entrega en el local;A-002
+CC;1000000101;Persona z1-01 (FICTICIO);3000000112;Local z1-01 (FICTICIO);Cali;Barrio Ficticio 3;Kit de recuperación;Kit de herramientas;1.500.000,00;2026-12-01;;A-003
+CC;1000000102;Persona z1-02 (FICTICIO);;Local z1-02 (FICTICIO);Cali;Barrio Ficticio 4;Kit de recuperación;Kit de herramientas;1.500.000;2026-12-01;;A-004
+CC;1000000999;Persona Ajena (FICTICIO);3000000999;Local Ajeno (FICTICIO);Cali;Barrio Ficticio 5;Kit de alimentos;Mercado para una familia;150.000;2026-11-19;No está en el padrón;A-005
+CC;1000000112;Camila Ficticia (FICTICIO);3000000102;Local de Camila (FICTICIO);Cali;Barrio Ficticio 6;Kit de alimentos;Mercado para una familia;150.000;2026-11-30;;A-006
+X;1000000911;Persona Once (FICTICIO);3000000911;Local Once (FICTICIO);Cali;Barrio Ficticio 7;Kit de alimentos;;150.000;2026-11-18;;A-007
+CC;ABC;Persona Doce (FICTICIO);3000000912;Local Doce (FICTICIO);Cali;Barrio Ficticio 8;Kit de alimentos;;150.000;2026-11-18;;A-008
+CC;1000000913;Persona Trece (FICTICIO);3000000913;Local Trece (FICTICIO);Cali;Barrio Ficticio 9;Kit de alimentos;;150.000;ayer;;A-009
+CC;1000000914;Persona Catorce (FICTICIO);3000000914;Local Catorce (FICTICIO);Cali;Barrio Ficticio 10;Kit de alimentos;;1.5.0;2026-11-18;;A-010
+CC;1000000915;Persona Quince (FICTICIO);3000000915;Local Quince (FICTICIO);Cali;Barrio Ficticio 11;Kit de alimentos;;150.000,75;2026-11-18;monto con centavos;A-011

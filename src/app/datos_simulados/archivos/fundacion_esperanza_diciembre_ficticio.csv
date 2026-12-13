@@ -1,0 +1,16 @@
+﻿Cédula,Nombre completo,Celular,Nombre del local,Ciudad,Dirección,Tipo de ayuda,Valor,Fecha entrega,Estado
+1000000003,Pedro Artesano (FICTICIO),3000000003,Artesanías Pedro (FICTICIO),Cali,Calle Ficticia 3 # 3-03,Kit de alimentos,$ 150.000,2026-12-02,Entregado
+1000000134,Lucía Ficticia (FICTICIO),300 000 0120,Local de Lucía (FICTICIO),Cali,Carrera Ficticia 4 # 5-06,kit de alimentos,150000,03/12/2026,Entregado
+1000000124,Diego Ficticia (FICTICIO),3000000107,Local de Diego (FICTICIO),Cali,Calle Ficticia 7 # 8-09,Mercado,150.000,05-12-2026,ENTREGADO
+1000000901,Persona Uno (FICTICIO),3000000901,Local Uno (FICTICIO),Cali,Calle Ficticia 9 # 1-01,Bono de arriendo,"300.000,00",2026-12-01,Entregado
+1000000902,Persona Dos (FICTICIO),3000000902,Local Dos (FICTICIO),Cali,Calle Ficticia 9 # 2-02,Kit de alimentos,150000,2026-11-28,Pendiente
+,Persona sin documento (FICTICIO),3000000903,Local Tres (FICTICIO),Cali,,Kit de alimentos,150000,2026-12-04,Entregado
+1000000904,Persona Cuatro (FICTICIO),3000000904,Local Cuatro (FICTICIO),Cali,Calle Ficticia 9 # 4-04,Kit de alimentos,150000,31/02/2026,Entregado
+1000000905,Persona Cinco (FICTICIO),3000000905,Local Cinco (FICTICIO),Cali,Calle Ficticia 9 # 5-05,Kit de alimentos,abc,2026-12-04,Entregado
+1000000906,Persona Seis (FICTICIO),3000000906,Local Seis (FICTICIO),,Calle Ficticia 9 # 6-06,Kit de alimentos,150000,2026-12-04,Entregado
+1000000907,Persona Siete (FICTICIO),3000000907,Local Siete (FICTICIO),Cali,Calle Ficticia 9 # 7-07,,150000,2026-12-04,Entregado
+N/A,Persona Ocho (FICTICIO),3000000908,Local Ocho (FICTICIO),Cali,Calle Ficticia 9 # 8-08,Kit de alimentos,150000,2026-12-04,Entregado
+1000000909,Persona Nueve (FICTICIO),300123,Local Nueve (FICTICIO),Cali,Calle Ficticia 9 # 9-09,Kit de alimentos,150000,2026-12-04,Entregado
+1000000901,Persona Uno (FICTICIO),3000000901,Local Uno (FICTICIO),Cali,Calle Ficticia 9 # 1-01,Bono de arriendo,"300.000,00",2026-12-01,Entregado
+,,,,,,,,,
+1000000910,Persona Diez (FICTICIO),3000000910,Local Diez (FICTICIO),Cali,Calle Ficticia 9 # 10-10,Kit de alimentos,-50000,2026-12-04,Entregado

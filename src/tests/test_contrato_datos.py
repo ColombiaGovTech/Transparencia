@@ -62,17 +62,23 @@ def beneficiario_nuevo(org: str, **extra) -> dict:
 
 # ----------------------------------------------------------- aislamiento por fila
 
-_ENTIDAD_A = {"organizacion": 1, "usuario_organizacion": 4, "entregador": 1, "beneficiario": 2, "negocio": 2,
-              "programa": 1, "jornada": 1, "entrega": 2, "registro_ayuda": 0, "zona": 7}
+# Lo que ve cada actor sale de la composición de la semilla (ver scripts/generar_datos_simulados.py):
+# la Alcaldía tiene 35 beneficiarios con 39 negocios, 3 programas, 7 jornadas, 36 entregas vigentes
+# (la cancelada está anulada) y 3 registros de ayuda; la Fundación tiene 3 beneficiarios y 5 registros.
+# Los tres registros ciudadanos de la semilla no los ve ninguna entidad por defecto; la Fundación
+# tiene tomado uno (con su negocio), así que ve cuatro beneficiarios y cuatro negocios, y la
+# membresía de comerciante que ese registro trajo a la Fundación (tres membresías en total).
+_ENTIDAD_A = {"organizacion": 1, "usuario_organizacion": 6, "entregador": 3, "beneficiario": 35, "negocio": 39,
+              "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 7, "toma_registro": 0}
 CONTEOS = {
     "entidad_a": _ENTIDAD_A,
     "admin_a": _ENTIDAD_A,
-    "entidad_b": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 0, "beneficiario": 1, "negocio": 1,
-                  "programa": 1, "jornada": 0, "entrega": 0, "registro_ayuda": 2, "zona": 7},
+    "entidad_b": {"organizacion": 1, "usuario_organizacion": 3, "entregador": 1, "beneficiario": 4, "negocio": 4,
+                  "programa": 1, "jornada": 1, "entrega": 3, "registro_ayuda": 5, "zona": 7, "toma_registro": 1},
     "entregador_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 1, "beneficiario": 0, "negocio": 0,
-                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 7},
-    "comerciante_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 0, "beneficiario": 1, "negocio": 0,
-                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 7},
+                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 7, "toma_registro": 0},
+    "comerciante_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 0, "beneficiario": 1, "negocio": 1,
+                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 7, "toma_registro": 0},
 }
 
 

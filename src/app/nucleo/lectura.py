@@ -8,7 +8,8 @@ cada quien. Cuando un módulo necesite más, escribe sus rutas y deja esto atrá
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,8 +18,28 @@ from . import datos
 from .claims import Claims
 from .datos import esquema
 from .datos.esquema import Tabla
-from .datos.protocolo import ValorInvalido
+from .datos.protocolo import Conflicto, NoEncontrado, Prohibido, RegistroAnulado, ValorInvalido
 from .sesion import claims_actuales
+
+
+@contextmanager
+def errores_http() -> Iterator[None]:
+    """Traduce los errores de la capa de datos a la respuesta HTTP que les corresponde.
+
+    Lo usan las rutas que llaman a una función de contrato: no existe o no se ve es 404
+    (para la sesión es lo mismo), prohibido es 403, un valor inválido 422 y un choque con
+    el estado actual 409.
+    """
+    try:
+        yield
+    except NoEncontrado:
+        raise HTTPException(status_code=404, detail="No encontrado.") from None
+    except Prohibido as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
+    except (Conflicto, RegistroAnulado) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ValueError as exc:  # incluye ValorInvalido
+        raise HTTPException(status_code=422, detail=str(exc)) from None
 
 
 def _listado(modulo: str, t: Tabla) -> Callable[..., dict[str, Any]]:

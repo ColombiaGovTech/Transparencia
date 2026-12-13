@@ -137,6 +137,15 @@ class AlmacenJson:
     def cerrar(self) -> None:
         return None
 
+    def ids_de_organizaciones(self) -> list[str]:
+        """Organizaciones vigentes de la semilla, para las simulaciones que cruzan entidades.
+
+        Solo existe en el backend JSON: PostgreSQL no entrega esa lista a la aplicación
+        (la organización solo ve la suya) y las simulaciones se reemplazan por funciones SQL.
+        """
+        with self._lock:
+            return sorted(pk for pk, f in self._tablas["organizacion"].items() if f["anulado_en"] is None)
+
     # ------------------------------------------------------------ persistencia
     def _guardar(self, ruta: Path) -> None:
         estado = {
@@ -191,7 +200,13 @@ class SesionJson(SesionBase):
         self._respaldo_auditoria: list[Fila] | None = None
         self._respaldo_acceso: tuple[dict[str, dict[str, Any]], ...] | None = None
         self.hubo_cambios = False
-        self._ctx = Contexto(entregadores_del_usuario=self._entregadores_de)
+        self._ctx = Contexto(
+            entregadores_del_usuario=self._entregadores_de,
+            beneficiarios_del_usuario=self._beneficiarios_de,
+            es_registro_ciudadano=self._es_registro_ciudadano,
+            registros_tomados=self._registros_tomados,
+            es_beneficiario_ciudadano=self._es_beneficiario_ciudadano,
+        )
 
     def acceso(self) -> AccesoJson:
         return AccesoJson(self)
@@ -221,6 +236,27 @@ class SesionJson(SesionBase):
     def _entregadores_de(self, usuario_id: str) -> set[str]:
         return {pk for pk, f in self._a._tablas["entregador"].items() if f["usuario_id"] == usuario_id}
 
+    def _beneficiarios_de(self, usuario_id: str) -> set[str]:
+        return {pk for pk, f in self._a._tablas["beneficiario"].items() if f["usuario_id"] == usuario_id}
+
+    def _es_registro_ciudadano(self, organizacion_id: str | None) -> bool:
+        fila = self._a._tablas["organizacion"].get(organizacion_id) if organizacion_id else None
+        return fila is not None and fila["tipo"] == "ciudadania" and fila["anulado_en"] is None
+
+    def _registros_tomados(self, organizacion_id: str) -> set[str]:
+        return {
+            f["beneficiario_id"] for f in self._a._tablas["toma_registro"].values()
+            if f["organizacion_id"] == organizacion_id and f["anulado_en"] is None
+        }
+
+    def _es_beneficiario_ciudadano(self, beneficiario_id: str | None) -> bool:
+        fila = self._a._tablas["beneficiario"].get(beneficiario_id) if beneficiario_id else None
+        return fila is not None and self._es_registro_ciudadano(fila["organizacion_id"])
+
+    def organizacion_ciudadana(self) -> str | None:
+        ciudadanas = [f for f in self._a._tablas["organizacion"].values() if f["tipo"] == "ciudadania" and f["anulado_en"] is None]
+        return min(ciudadanas, key=lambda f: (f["creado_en"], f["id"]))["id"] if ciudadanas else None
+
     # ----------------------------------------------------------------- lectura
     def _ve(self, t: Tabla, fila: Fila) -> bool:
         return politicas.puede_ver(t.nombre, self.claims, fila, self._ctx)
@@ -240,8 +276,8 @@ class SesionJson(SesionBase):
         return copy.deepcopy(fila) if fila is not None and self._ve(t, fila) else None
 
     # --------------------------------------------------------------- escritura
-    def _puede_escribir(self, t: Tabla, fila: Fila) -> bool:
-        return politicas.puede_escribir(t.nombre, self.claims, fila, self._ctx)
+    def _puede_insertar(self, t: Tabla, fila: Fila) -> bool:
+        return politicas.puede_insertar(t.nombre, self.claims, fila, self._ctx)
 
     def _comprobar_referencias(self, t: Tabla, fila: Fila) -> None:
         for col in t.columnas:
@@ -252,10 +288,16 @@ class SesionJson(SesionBase):
     def insertar_fila(self, t: Tabla, fila: Fila) -> Fila:
         # El mismo orden que PostgreSQL: primero la política de acceso, después la llave
         # primaria y las referencias. Quien no puede escribir no se entera de qué existe.
-        if not (self._puede_escribir(t, fila) and self._ve(t, fila)):
+        if not (self._puede_insertar(t, fila) and self._ve(t, fila)):
             raise Prohibido(f"La sesión no puede insertar en {t.nombre} (política de acceso por fila).")
         if fila[t.pk] in self._a._tablas[t.nombre]:
             raise Conflicto(f"{t.nombre}: ya existe {t.pk}={fila[t.pk]}.")
+        unico = esquema.UNICOS_VIGENTES.get(t.nombre)
+        if unico is not None and any(
+            f["anulado_en"] is None and all(f[c] == fila[c] for c in unico)
+            for f in self._a._tablas[t.nombre].values()
+        ):
+            raise Conflicto(f"{t.nombre}: ya hay una vigente con esos valores ({', '.join(unico)}).")
         self._comprobar_referencias(t, fila)
         self._antes_de_mutar(t.nombre)
         self._a._tablas[t.nombre][fila[t.pk]] = copy.deepcopy(fila)
@@ -264,7 +306,7 @@ class SesionJson(SesionBase):
 
     def _reemplazar(self, t: Tabla, pk: str, nueva: Fila) -> Fila:
         antigua = self._a._tablas[t.nombre][pk]
-        if not (self._puede_escribir(t, antigua) and self._puede_escribir(t, nueva) and self._ve(t, nueva)):
+        if not (politicas.puede_actualizar(t.nombre, self.claims, antigua, nueva, self._ctx) and self._ve(t, nueva)):
             raise Prohibido(f"La sesión no puede modificar {t.nombre} {pk} (política de acceso por fila).")
         self._comprobar_referencias(t, nueva)
         self._antes_de_mutar(t.nombre)
@@ -452,6 +494,43 @@ class AccesoJson:
         }
         self._a._enlaces[clave] = enlace
         return EnlaceAcceso(id=enlace["id"], vence_en=enlace["vence_en"])
+
+    def tomar_membresia(self, beneficiario_id: str) -> bool:
+        claims = self._s.claims
+        if not claims.opera_su_organizacion or claims.usuario_id is None:
+            return False
+        organizacion = str(claims.organizacion_id)
+        if beneficiario_id not in self._s._registros_tomados(organizacion):
+            return False
+        b = self._a._tablas["beneficiario"].get(beneficiario_id)
+        if b is None or b["anulado_en"] is not None or b["usuario_id"] is None:
+            return False
+        if not self._s._es_registro_ciudadano(b["organizacion_id"]):
+            return False
+        activas = [
+            m for m in self._a._tablas["usuario_organizacion"].values()
+            if m["usuario_id"] == b["usuario_id"] and m["anulado_en"] is None
+        ]
+        if len(activas) != 1:
+            return False
+        vieja = activas[0]
+        if vieja["rol"] != "comerciante" or not self._s._es_registro_ciudadano(vieja["organizacion_id"]):
+            return False
+        ahora = esquema.normalizar_instante(self._ahora())
+        entidad = self._a._tablas["organizacion"][organizacion]["nombre"]
+        self._s._antes_de_mutar("usuario_organizacion")
+        tabla = self._a._tablas["usuario_organizacion"]
+        tabla[vieja["id"]] = {
+            **vieja, "anulado_en": ahora, "anulado_por": str(claims.usuario_id), "anulado_motivo": f"tomado por {entidad}",
+        }
+        nueva = {
+            "id": str(uuid.uuid4()), "usuario_id": vieja["usuario_id"], "organizacion_id": organizacion,
+            "rol": "comerciante", "nombre_visible": vieja["nombre_visible"], "creado_en": ahora,
+            "anulado_en": None, "anulado_por": None, "anulado_motivo": None,
+        }
+        tabla[nueva["id"]] = nueva
+        self._a._tocadas["usuario_organizacion"].update({vieja["id"], nueva["id"]})
+        return True
 
     def consumir_enlace(
         self, token_hmac: bytes, token_sesion: bytes, version: int, duracion: timedelta
