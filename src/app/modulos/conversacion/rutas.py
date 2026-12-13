@@ -397,7 +397,8 @@ async def whatsapp_recibir(request: Request, response: Response) -> dict[str, An
 # ------------------------------------------------------------------ WhatsApp por Kapso con Don Dato
 # Por WhatsApp atiende Don Dato con la información de la página (ADR 0015, ADR 0023). La persona
 # pasa al registro con REGISTRARME y vuelve a las preguntas con SALIR; al confirmar el registro
-# vuelve sola. Un texto se responde por escrito; una nota de voz, por escrito y, si la respuesta
+# vuelve sola. La primera respuesta a cada persona dice en una línea que escribir o hablar aquí
+# es aceptar los términos y el tratamiento de datos de TRAZA. Un texto se responde por escrito; una nota de voz, por escrito y, si la respuesta
 # es una ayuda curada, también con la voz de Don Dato. La respuesta libre del modelo nunca va al
 # proveedor de voz: puede repetir datos de la persona.
 
@@ -405,6 +406,9 @@ PALABRAS_REGISTRO = ("registrarme", "registrar", "registrarse", "registro", "ins
 INICIOS_REGISTRO = ("quiero registr", "quiero inscrib", "deseo registr", "deseo inscrib", "me quiero registr", "quisiera registr")
 PALABRAS_SALIR = ("salir", "cancelar", "menu", "volver", "preguntas")
 SALUDOS = ("hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "buen dia", "hi", "hello", "inicio", "empezar", "hola don dato")
+ACEPTACION_WHATSAPP = (
+    "Al escribir o mandar notas de voz por este chat, usted acepta los términos y el tratamiento de datos de TRAZA."
+)
 PIE_WHATSAPP = "Para inscribir su negocio escriba REGISTRARME. Puede escribir o mandar una nota de voz."
 PIE_REGISTRO = "Está en el registro. Escriba SALIR para volver a las preguntas."
 SALIO_DEL_REGISTRO = (
@@ -419,7 +423,7 @@ DEMASIADOS = "Recibí muchos mensajes seguidos. Espere un momento y vuelva a esc
 MENSAJES_WHATSAPP_POR_HORA = 60
 NOTAS_WHATSAPP_POR_HORA = 20  # cada nota cuesta transcripción y voz
 _MODO_KAPSO: dict[str, str] = {}
-_AVISADOS_VOZ: set[str] = set()
+_AVISADOS: set[str] = set()  # personas que ya recibieron la línea de aceptación
 _VISTOS_ASISTENTE: deque[str] = deque(maxlen=5000)
 TOPE_WHATSAPP = _Tope()
 TOPE_VOZ_WHATSAPP = _Tope()
@@ -462,13 +466,6 @@ def _texto_whatsapp(parrafos: list[str], sugerencias: list[str], ofertas: list[d
     return "\n\n".join(partes)
 
 
-def _aviso_voz_whatsapp() -> str:
-    """El aviso de voz de la web sin la instrucción del micrófono, que en WhatsApp no aplica."""
-    aviso = contrato.aviso_de_voz()
-    prefijo = "Toque el micrófono y hable con calma. "
-    return aviso[len(prefijo):] if aviso.startswith(prefijo) else aviso
-
-
 def _recortar_frase(texto: str, maximo: int = 1500) -> str:
     if len(texto) <= maximo:
         return texto
@@ -488,10 +485,37 @@ def _voz_de(adaptador: kapso.AdaptadorKapso, remitente: str, texto_curado: str) 
         log.warning("Kapso: no se pudo enviar la respuesta en voz (%s).", type(exc).__name__)
 
 
+def _con_aceptacion(clave: str, texto: str) -> str:
+    """La primera respuesta a cada persona lleva la línea de aceptación; las siguientes no."""
+    if clave in _AVISADOS:
+        return texto
+    _AVISADOS.add(clave)
+    return f"{ACEPTACION_WHATSAPP}\n\n{texto}"
+
+
+def _aceptar_aviso_previo(adaptador: kapso.AdaptadorKapso, clave: str, resultado: dict[str, Any]) -> dict[str, Any]:
+    """En WhatsApp el aviso previo del registro se da por aceptado: escribir aquí ya es aceptar.
+
+    Devuelve el resultado con la primera pregunta del registro en lugar del aviso largo.
+    """
+    with _MENSAJERIA_LOCK:
+        sesion_actual = _SESIONES_MENSAJERIA.get((adaptador.canal, clave))
+    if sesion_actual is None:
+        return resultado
+    usuario_id, cid = sesion_actual
+    claims = Claims(usuario_id=usuario_id, organizacion_id=None, rol=ROL_COMERCIANTE)
+    with datos.sesion(claims) as s:
+        vista = contrato.responder_aviso(s, conversacion_id=cid, acepta=True)
+    mensajes = [m for m in vista.get("mensajes") or [] if m.get("de") == "traza"][1:]  # sin el aviso
+    texto = "\n\n".join(str(m.get("texto") or "").strip() for m in mensajes if str(m.get("texto") or "").strip())
+    return {**resultado, "respuesta": texto or resultado.get("respuesta"), "fase": vista.get("fase")}
+
+
 def _turno_de_registro(adaptador: kapso.AdaptadorKapso, evento: dict[str, Any], remitente: str, clave: str) -> None:
     """Pasa el mensaje al registro por chat y sale del modo al confirmar el registro."""
     try:
         resultados = procesar_evento_de_adaptador(adaptador, evento, enviar=False)
+        resultados = [_aceptar_aviso_previo(adaptador, clave, r) if r.get("fase") == "aviso" else r for r in resultados]
     except RegistroNoDisponible:
         _MODO_KAPSO.pop(clave, None)
         adaptador.enviar_respuesta(remitente, f"{REGISTRO_NO_DISPONIBLE_WA}\n\n{PIE_WHATSAPP}")
@@ -507,7 +531,7 @@ def _turno_de_registro(adaptador: kapso.AdaptadorKapso, evento: dict[str, Any], 
             _MODO_KAPSO.pop(clave, None)
             adaptador.enviar_respuesta(remitente, f"{r['respuesta']}\n\n{REGISTRO_TERMINADO}\n\n{PIE_WHATSAPP}")
         else:
-            adaptador.enviar_respuesta(remitente, f"{r['respuesta']}\n\n{PIE_REGISTRO}")
+            adaptador.enviar_respuesta(remitente, _con_aceptacion(clave, f"{r['respuesta']}\n\n{PIE_REGISTRO}"))
 
 
 def atender_kapso(adaptador: kapso.AdaptadorKapso, evento: dict[str, Any]) -> None:
@@ -541,18 +565,6 @@ def atender_kapso(adaptador: kapso.AdaptadorKapso, evento: dict[str, Any]) -> No
             adaptador.enviar_respuesta(msg.remitente, f"{SALIO_DEL_REGISTRO}\n\n{PIE_WHATSAPP}")
             return
         _turno_de_registro(adaptador, evento, msg.remitente, clave)
-        return
-
-    # Antes de la primera nota de voz se dice adónde viaja el audio; la persona decide si la reenvía.
-    if por_voz and clave not in _AVISADOS_VOZ:
-        if contrato.voz_disponible():
-            adaptador.enviar_respuesta(
-                msg.remitente,
-                f"{_aviso_voz_whatsapp()}\n\nSi está de acuerdo, mándeme de nuevo su nota de voz.",
-            )
-            _AVISADOS_VOZ.add(clave)  # solo si el aviso salió
-        else:
-            adaptador.enviar_respuesta(msg.remitente, NO_ESCUCHE)
         return
 
     claims = Claims(usuario_id=uuid4(), organizacion_id=None, rol=ROL_COMERCIANTE)
@@ -591,7 +603,7 @@ def atender_kapso(adaptador: kapso.AdaptadorKapso, evento: dict[str, Any]) -> No
         _turno_de_registro(adaptador, evento, msg.remitente, clave)
         return
 
-    adaptador.enviar_respuesta(msg.remitente, _texto_whatsapp(parrafos, sugerencias, ofertas))
+    adaptador.enviar_respuesta(msg.remitente, _con_aceptacion(clave, _texto_whatsapp(parrafos, sugerencias, ofertas)))
     if por_voz:
         _voz_de(adaptador, msg.remitente, " ".join(parrafos) if curado else VOZ_RESPUESTA_LIBRE)
 
