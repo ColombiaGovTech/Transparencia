@@ -43,6 +43,7 @@ jobs:
           WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
           WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           WORKFLOW_EVENT: ${{ github.event.workflow_run.event }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$EVENT_NAME" = "workflow_run" ]; then
             ENVIRONMENT="staging"
@@ -57,6 +58,17 @@ jobs:
             RUN_ID="${INPUT_RUN_ID:-}"
             SHOULD_DEPLOY="true"
           fi
+
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/ci-api.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].id // empty')
+          fi
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No hay una ejecución exitosa de ci-api.yml en main."
+            exit 1
+          fi
+
           echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
           echo "should_deploy=$SHOULD_DEPLOY" >> "$GITHUB_OUTPUT"
@@ -90,7 +102,6 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           workflow: ci-api.yml
           run_id: ${{ needs.resolve.outputs.run_id }}
-          branch: main
           name: api-source
           path: ./artifact
           search_artifacts: true
