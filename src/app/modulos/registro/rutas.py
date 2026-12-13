@@ -605,3 +605,78 @@ async def resolver_qr(entrada: ResolucionQrEntrada, request: Request, response: 
     with errores_http(), datos.sesion(claims) as s:
         beneficiario = contrato.resolver_qr(s, entrada.codigo)
     return {"vigente": beneficiario is not None}
+
+
+@router.get("/web/mi-qr", response_class=HTMLResponse, name="mi_qr_web", include_in_schema=False)
+async def ver_mi_qr_web(
+    request: Request,
+    response: Response,
+    claims: Claims = Depends(claims_actuales),
+) -> HTMLResponse:
+    """Vista HTML sin JavaScript del QR propio con SVG incrustado y `Cache-Control: no-store` (CA-1, CA-12, CL-4)."""
+    from ...nucleo import sesion as sesion_nucleo
+
+    sesion_real = sesion_nucleo.resolver(request)
+    csrf_token = sesion_real.csrf if sesion_real is not None else None
+    if claims.rol != ROL_COMERCIANTE:
+        return _respuesta_html(
+            html.render_mi_qr(estado="sin_registro", codigo=None, svg=None, csrf_token=csrf_token),
+            status_code=403,
+        )
+    with errores_http(), datos.sesion(claims) as s:
+        info = contrato.qr_del_comerciante(s)
+    codigo = info["codigo"]
+    svg = None if codigo is None else imagen_qr.svg_del_codigo(codigo)
+    return _respuesta_html(
+        html.render_mi_qr(estado=info["estado"], codigo=codigo, svg=svg, csrf_token=csrf_token),
+        status_code=200,
+    )
+
+
+@router.post("/web/mi-qr/revocar", response_class=HTMLResponse, name="revocar_mi_qr_web", include_in_schema=False)
+async def revocar_mi_qr_web(
+    request: Request,
+    response: Response,
+    claims: Claims = Depends(claims_actuales),
+) -> HTMLResponse:
+    """Revoca el QR propio sin JavaScript con motivo y emite uno nuevo en la misma transacción (CA-11)."""
+    from ...nucleo import sesion as sesion_nucleo
+
+    sesion_real = sesion_nucleo.resolver(request)
+    csrf_token = sesion_real.csrf if sesion_real is not None else None
+    if claims.rol != ROL_COMERCIANTE:
+        return _respuesta_html(
+            html.render_mi_qr(estado="sin_registro", codigo=None, svg=None, csrf_token=csrf_token),
+            status_code=403,
+        )
+    campos = await _leer_formulario(request)
+    motivo = _uno(campos, "motivo").strip()
+    if not motivo:
+        with errores_http(), datos.sesion(claims) as s:
+            info = contrato.qr_del_comerciante(s)
+        codigo = info["codigo"]
+        svg = None if codigo is None else imagen_qr.svg_del_codigo(codigo)
+        return _respuesta_html(
+            html.render_mi_qr(
+                estado=info["estado"],
+                codigo=codigo,
+                svg=svg,
+                csrf_token=csrf_token,
+                error="Debe escribir un motivo para revocar su código QR.",
+            ),
+            status_code=400,
+        )
+    with errores_http(), datos.sesion(claims) as s:
+        actual = contrato.qr_del_comerciante(s)
+        nuevo = contrato.revocar_qr(s, UUID(actual["beneficiario_id"]), motivo)
+    svg = imagen_qr.svg_del_codigo(nuevo)
+    return _respuesta_html(
+        html.render_mi_qr(
+            estado="vigente",
+            codigo=nuevo,
+            svg=svg,
+            csrf_token=csrf_token,
+            mensaje="Su código QR anterior fue revocado y ya tiene uno nuevo vigente.",
+        ),
+        status_code=200,
+    )
