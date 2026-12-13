@@ -180,7 +180,7 @@ cd src && pytest                   # JSON siempre; PostgreSQL si hay base (make 
 cd src && pytest -m "not postgres" # solo lo que no necesita base
 ```
 
-Las pruebas de PostgreSQL se saltan, con el motivo en el resumen, si no hay base. Crean bases desechables `traza_test_*` a partir de una plantilla y las sueltan al terminar; la base de desarrollo no se toca. `TRAZA_TEST_ADMIN_URL` cambia el servidor de pruebas.
+Las pruebas de PostgreSQL se saltan, con el motivo en el resumen, si no hay base. Crean bases desechables `traza_test_*` a partir de una plantilla y las sueltan al terminar; la base de desarrollo no se toca. Esas pruebas solo corren si `TRAZA_TEST_ADMIN_URL` nombra el servidor de pruebas: `make test` la pone con la base de `make db-up` (cámbiela con `make test TEST_ADMIN_URL=...`); con `pytest` a secas y sin la variable, se saltan con el motivo, y en el CI faltar la variable es un error. Toda prueba que toca PostgreSQL lleva la marca `postgres`, así que `-m "not postgres"` no toca ninguna base.
 
 Las migraciones son SQL numerado (`NNNN_descripcion.sql`) que solo avanza: primero `src/db/migraciones/` y luego `app/modulos/MODULO/migraciones/`. Una migración ya aplicada no se edita (se escribe otra) y ninguna puede usar DELETE, TRUNCATE ni DROP TABLE o COLUMN. Detalle de módulos y contratos en [docs/desarrollo/contratos.md](./docs/desarrollo/contratos.md).
 
