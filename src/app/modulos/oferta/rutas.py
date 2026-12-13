@@ -17,21 +17,22 @@ router = APIRouter(tags=["oferta"])
 @router.get("/ofertas")
 def listar_ofertas(
     response: Response, foco: str | None = None, nivel: str | None = None, ciudad: str | None = None,
-    texto: str | None = None, estado: str | None = None, sismo: bool = False,
+    entidad: str | None = None, texto: str | None = None, estado: str | None = None, sismo: bool = False,
 ) -> dict[str, Any]:
     """Catálogo de ofertas de apoyo, con filtros. Sin sesión: datos públicos con su fuente, nunca personales.
 
     Es la oferta institucional pública y la base de "Oferta para mí" (ADR 0016).
     """
-    filtros = {k: v for k, v in {"foco": foco, "nivel": nivel, "ciudad": ciudad, "texto": texto,
+    filtros = {k: v for k, v in {"foco": foco, "nivel": nivel, "ciudad": ciudad, "entidad": entidad, "texto": texto,
                                   "estado": estado, "sismo": sismo}.items() if v}
     with errores_http(), datos.sesion(SIN_CLAIMS) as s:
         filas = contrato.listar_ofertas(s, filtros)
+        entidades = contrato.entidades_con_oferta(s, estado or "publicada")
     response.headers["cache-control"] = "public, max-age=300"
     return {
         "datos": filas, "total": len(filas), "corte": contrato.CORTE_DEL_CATALOGO,
         "focos": reglas.ETIQUETAS_FOCO, "niveles": reglas.ETIQUETAS_NIVEL,
-        "ciudades": [c.title() for c in reglas.CIUDADES],
+        "ciudades": [c.title() for c in reglas.CIUDADES], "entidades": entidades,
     }
 
 

@@ -30,7 +30,7 @@ CAMPOS_PUBLICOS: tuple[str, ...] = (
     "vinculo_sismo", "estado", "verificacion", "alcance", "lugar", "url_fuente", "fecha_consulta",
     "fecha_corte_fuente",
 )
-FILTROS: tuple[str, ...] = ("foco", "nivel", "ciudad", "texto", "estado", "sismo")
+FILTROS: tuple[str, ...] = ("foco", "nivel", "ciudad", "entidad", "texto", "estado", "sismo")
 CORTE_DEL_CATALOGO = "2026-12-12"
 
 
@@ -53,7 +53,8 @@ def listar_ofertas(sesion: Sesion, filtros: Mapping[str, Any] | None = None) -> 
     """Catálogo de ofertas visibles para la sesión, con los filtros dados. Nunca trae datos personales.
 
     Filtros (todos opcionales): `foco` (credito, dinero, ...), `nivel`, `ciudad` (Cali, Pereira,
-    Manizales: ofertas cuyo alcance la cubre), `texto` (busca en nombre, oferente y descripción),
+    Manizales: ofertas cuyo alcance la cubre), `entidad` (clave de reglas.ENTIDADES: ofertas cuyo
+    oferente la nombra), `texto` (busca en nombre, oferente y descripción),
     `estado` ("publicada" por defecto, "cerrada" o "todas") y `sismo` (True: solo las ligadas al sismo).
     """
     f = dict(filtros or {})
@@ -63,6 +64,9 @@ def listar_ofertas(sesion: Sesion, filtros: Mapping[str, Any] | None = None) -> 
     estado = f.get("estado") or "publicada"
     if estado not in ("publicada", "cerrada", "todas"):
         raise ValorInvalido("estado debe ser publicada, cerrada o todas.")
+    entidad = f.get("entidad")
+    if entidad and entidad not in reglas.ENTIDADES:
+        raise ValorInvalido("entidad no está en el catálogo de entidades.")
     texto = reglas.normalizar(f.get("texto"))
     filas = sesion.repo("oferta").listar("oferta")
     resultado = []
@@ -75,6 +79,8 @@ def listar_ofertas(sesion: Sesion, filtros: Mapping[str, Any] | None = None) -> 
             continue
         if f.get("ciudad") and not _cubre_ciudad(fila, str(f["ciudad"])):
             continue
+        if entidad and entidad not in reglas.entidades_de(fila["oferente"]):
+            continue
         if f.get("sismo") and fila["vinculo_sismo"] != "si":
             continue
         if texto and texto not in reglas.normalizar(" ".join(str(fila.get(c) or "") for c in ("nombre", "oferente", "descripcion"))):
@@ -82,6 +88,18 @@ def listar_ofertas(sesion: Sesion, filtros: Mapping[str, Any] | None = None) -> 
         resultado.append(_publica(fila))
     resultado.sort(key=lambda o: (o["vinculo_sismo"] != "si", o["verificacion"] != "verificada", o["codigo"]))
     return resultado
+
+
+def entidades_con_oferta(sesion: Sesion, estado: str = "publicada") -> dict[str, str]:
+    """Entidades del catálogo que nombran al menos una oferta en ese estado, con su etiqueta.
+
+    Es la lista del filtro por entidad: no ofrece una entidad que dejaría el catálogo vacío.
+    """
+    presentes: set[str] = set()
+    for fila in sesion.repo("oferta").listar("oferta"):
+        if estado == "todas" or fila["estado"] == estado:
+            presentes.update(reglas.entidades_de(fila["oferente"]))
+    return {clave: etiqueta for clave, (etiqueta, _) in reglas.ENTIDADES.items() if clave in presentes}
 
 
 def obtener_oferta(sesion: Sesion, codigo: str) -> dict[str, Any] | None:
