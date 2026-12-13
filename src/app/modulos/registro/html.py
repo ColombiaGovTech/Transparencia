@@ -31,7 +31,7 @@ _CSS = (
     "legend{font-weight:600;padding:0 4px}"
     ".opc{display:flex;align-items:flex-start;gap:8px;font-weight:400;margin:6px 0}"
     ".opc input{width:20px;height:20px;margin-top:2px;flex:0 0 auto}"
-    ".err{color:#a40000;background:#fdecec;border-left:3px solid #a40000;padding:6px 8px;"
+    ".err{color:#a40000;background:#fdecec;border-top:2px solid #a40000;padding:6px 8px;"
     "margin:6px 0 0;font-size:.92rem}"
     ".alerta{background:#fff4e5;border:1px solid #d9822b;border-radius:6px;padding:10px;margin:0 0 14px}"
     ".aviso{background:#eef4fa;border:1px solid #b8cfe5;border-radius:6px;padding:10px;margin:12px 0;font-size:.92rem}"
@@ -58,6 +58,20 @@ def _pagina(titulo: str, cuerpo: str) -> str:
         f"<body><main>{cuerpo}</main></body>"
         "</html>"
     )
+
+
+def _bloque_aviso() -> str:
+    """El aviso de tratamiento completo, con su versión (se muestra antes de la primera pregunta y en el resumen)."""
+    return (
+        f'<div class="aviso"><strong>Aviso de tratamiento ({escape(catalogos.AVISO_TRATAMIENTO_VERSION)}):</strong> '
+        f"{escape(catalogos.AVISO_TRATAMIENTO_TEXTO)}</div>"
+    )
+
+
+def _campo_csrf_sesion(csrf_sesion: str | None) -> str:
+    if not csrf_sesion:
+        return ""
+    return f'<input type="hidden" name="csrf" value="{escape(csrf_sesion)}">'
 
 
 def _error_html(errores: Mapping[str, str], campo: str) -> str:
@@ -88,8 +102,12 @@ def render_formulario(
     *,
     mensaje_general: str | None = None,
     pedir_clave_de_nuevo: bool = False,
+    csrf_sesion: str | None = None,
 ) -> str:
-    """Renderiza el formulario de registro sin JavaScript (CA-1, CA-3, CA-6, CL-4, CL-8)."""
+    """Renderiza el formulario de registro sin JavaScript (CA-1, CA-3, CA-6, CL-4, CL-8).
+
+    `csrf_sesion` solo lo lleva quien ya tiene una sesión del núcleo: `claims_actuales` lo exige en todo POST.
+    """
     alerta = ""
     if mensaje_general:
         alerta = f'<div class="alerta" role="alert">{escape(mensaje_general)}</div>'
@@ -151,9 +169,13 @@ def render_formulario(
         "<h1>Registro de comerciante afectado</h1>"
         '<p class="nota">Complete sus datos. Luego verá un resumen para confirmar antes de guardar. '
         "Entorno de prueba con datos ficticios.</p>"
+        f"{_bloque_aviso()}"
+        '<p class="nota">Este formulario no envía lo que usted escribe a ningún proveedor de voz ni de lenguaje. '
+        "En el resumen final usted acepta este aviso o sale sin guardar nada.</p>"
         f"{alerta}"
         '<form method="post" action="/api/registro/web/resumen" novalidate>'
         f'<input type="hidden" name="csrf_token" value="{escape(csrf_token)}">'
+        f"{_campo_csrf_sesion(csrf_sesion)}"
         '<div class="campo">'
         '<label for="nombre">Nombre completo *</label>'
         f'<input id="nombre" name="nombre" type="text" maxlength="100" value="{escape(_texto(valores, "nombre"))}">'
@@ -232,35 +254,18 @@ def render_formulario(
     return _pagina("Registro de comerciante", cuerpo)
 
 
-def _campos_ocultos(datos: DatosValidados) -> str:
-    pares: list[tuple[str, str]] = [
-        ("nombre", datos.nombre),
-        ("nombre_negocio", datos.nombre_negocio),
-        ("ciudad", datos.ciudad),
-        ("barrio", datos.barrio_codigo),
-        ("direccion", datos.direccion),
-        ("telefono", datos.telefono_normalizado),
-        ("detalle_libre", datos.detalle_libre or ""),
-        ("tipo_documento", datos.tipo_documento or ""),
-        ("numero_documento", datos.numero_documento or ""),
-    ]
-    partes = [f'<input type="hidden" name="{escape(k)}" value="{escape(v)}">' for k, v in pares]
-    for a in datos.afectaciones:
-        partes.append(f'<input type="hidden" name="afectaciones" value="{escape(a)}">')
-    for n in datos.necesidades:
-        partes.append(f'<input type="hidden" name="necesidades" value="{escape(n)}">')
-    return "".join(partes)
-
-
 def render_resumen(
     datos: DatosValidados,
-    clave_sellada: str,
-    clave_idempotencia: str,
+    borrador_id: str,
     csrf_token: str,
     *,
     error_aviso: str | None = None,
+    csrf_sesion: str | None = None,
 ) -> str:
-    """Renderiza la página de resumen con aviso de tratamiento y botones Confirmar / Corregir (CA-2, CA-5)."""
+    """Renderiza la página de resumen con aviso de tratamiento y botones Confirmar / Corregir (CA-2, CA-5).
+
+    Los datos no viajan en el HTML: el servidor los tiene en el borrador y aquí solo va su identificador.
+    """
     afectaciones_txt = ", ".join(catalogos.AFECTACIONES_POR_CODIGO[a] for a in datos.afectaciones)
     necesidades_txt = (
         ", ".join(catalogos.NECESIDADES_POR_CODIGO[n] for n in datos.necesidades)
@@ -273,7 +278,6 @@ def render_resumen(
         if datos.tipo_documento and datos.numero_documento
         else "No declarado"
     )
-    ocultos = _campos_ocultos(datos)
     err_html = f'<p class="err" role="alert">{escape(error_aviso)}</p>' if error_aviso else ""
 
     cuerpo = (
@@ -290,13 +294,11 @@ def render_resumen(
         f"<dt>Teléfono celular</dt><dd>{escape(datos.telefono_normalizado)}</dd>"
         f"<dt>Documento</dt><dd>{escape(doc_txt)}</dd>"
         "</dl>"
-        f'<div class="aviso"><strong>Aviso de tratamiento ({escape(catalogos.AVISO_TRATAMIENTO_VERSION)}):</strong> '
-        f"{escape(catalogos.AVISO_TRATAMIENTO_TEXTO)}</div>"
+        f"{_bloque_aviso()}"
         '<form method="post" action="/api/registro/web/confirmar">'
         f'<input type="hidden" name="csrf_token" value="{escape(csrf_token)}">'
-        f'<input type="hidden" name="clave_sellada" value="{escape(clave_sellada)}">'
-        f'<input type="hidden" name="clave_idempotencia" value="{escape(clave_idempotencia)}">'
-        f"{ocultos}"
+        f'<input type="hidden" name="borrador" value="{escape(borrador_id)}">'
+        f"{_campo_csrf_sesion(csrf_sesion)}"
         '<label class="opc"><input type="checkbox" name="acepta_tratamiento" value="1">'
         "<span>Acepto el aviso de tratamiento de mis datos personales.</span></label>"
         f"{err_html}"
@@ -304,7 +306,8 @@ def render_resumen(
         "</form>"
         '<form method="post" action="/api/registro/web/corregir">'
         f'<input type="hidden" name="csrf_token" value="{escape(csrf_token)}">'
-        f"{ocultos}"
+        f'<input type="hidden" name="borrador" value="{escape(borrador_id)}">'
+        f"{_campo_csrf_sesion(csrf_sesion)}"
         '<button class="btn btn-sec" type="submit">Corregir datos</button>'
         "</form>"
     )
@@ -326,7 +329,6 @@ def render_perfil(resultado: ResultadoConfirmacion) -> str:
             "<p class=\"nota\">Muéstrelo al entregador al recibir su apoyo.</p>"
             "</div>"
         )
-    detalle = ""
     if datos is not None:
         detalle = (
             "<dl>"
@@ -336,9 +338,13 @@ def render_perfil(resultado: ResultadoConfirmacion) -> str:
             f"<dt>Zona asignada</dt><dd>{escape(zona_txt)}</dd>"
             "</dl>"
         )
+    else:
+        # Un envío repetido recibe el mismo QR y la misma zona, sin el nombre ni el negocio: el servidor
+        # no los conserva después de confirmar.
+        detalle = f"<dl><dt>Zona asignada</dt><dd>{escape(zona_txt)}</dd></dl>"
     cuerpo = (
         "<h1>Registro confirmado</h1>"
-        f'<p class="nota">{escape(resultado.mensaje)} Su sesión quedó iniciada.</p>'
+        f'<p class="nota">{escape(resultado.mensaje)} Guarde este código: es el que muestra al recibir su apoyo.</p>'
         f"{bloque_qr}"
         f"{detalle}"
     )

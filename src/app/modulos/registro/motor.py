@@ -8,20 +8,21 @@ y WhatsApp produzcan exactamente el mismo registro.
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
-import os
 import re
 import threading
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+import time
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from ..identidad import contrato as identidad_contrato
-from ...nucleo import configuracion, eventos, seudonimo
-from ...nucleo.datos.protocolo import ErrorDeDatos, Fila, Sesion
-from . import catalogos
+from ...nucleo import credenciales, eventos, seudonimo
+from ...nucleo import datos as capa_datos
+from ...nucleo.claims import ROL_COMERCIANTE, SIN_CLAIMS, Claims
+from ...nucleo.datos.protocolo import Conflicto, ErrorDeDatos, Fila, Sesion
+from . import catalogos, seguridad
 from .contrato import registrar_negocio
 
 MAX_NOMBRE = 100
@@ -37,13 +38,17 @@ MENSAJE_ERROR_PERSISTENCIA = (
     "Intente de nuevo en unos minutos."
 )
 
-_SECUENCIA_ASC = "0123456789"
-_SECUENCIA_DESC = "9876543210"
-_FALLBACK_INDICE_LLAVE = os.urandom(32)
+MENSAJE_DOCUMENTO_REQUERIDO = (
+    "Para guardar su registro necesitamos su documento de identidad. Complételo y vuelva a revisar el resumen."
+)
 
 
 class ErrorPersistenciaRegistro(RuntimeError):
     """Fallo al guardar el registro en la capa de datos o contratos externos."""
+
+
+class DocumentoYaRegistrado(Exception):
+    """La capa de datos rechazó la persona por duplicada. Se lanza dentro de la transacción: nada se guarda."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,27 +131,65 @@ class AdaptadoresRegistro:
 
 
 class RegistroIdempotencia:
-    """Memoria segura entre hilos de confirmaciones completadas por clave de idempotencia."""
+    """Confirmaciones completadas por clave de idempotencia, con vencimiento y sin datos personales.
 
-    def __init__(self) -> None:
+    Guarda solo lo que hace falta para repetir la respuesta (identificadores, zona y QR): nunca
+    el nombre, el teléfono, el documento ni el hash de la clave (`datos` queda en None). Cada
+    entrada vence a los `ttl_segundos` y la memoria no pasa de `maximo` entradas.
+    """
+
+    def __init__(
+        self,
+        ttl_segundos: float = seguridad.TTL_CONFIRMACION_SEGUNDOS,
+        *,
+        maximo: int = 5000,
+        reloj: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._memoria: seguridad.MemoriaConVencimiento[ResultadoConfirmacion] = seguridad.MemoriaConVencimiento(
+            ttl_segundos, maximo=maximo, reloj=reloj
+        )
         self._lock = threading.Lock()
-        self._resultados: dict[str, ResultadoConfirmacion] = {}
+        self._candados: dict[str, list[Any]] = {}
 
     def obtener(self, clave: str) -> ResultadoConfirmacion | None:
         if not clave:
             return None
-        with self._lock:
-            return self._resultados.get(clave)
+        return self._memoria.obtener(clave)
 
     def guardar(self, clave: str, resultado: ResultadoConfirmacion) -> None:
         if not clave:
             return
-        with self._lock:
-            self._resultados[clave] = resultado
+        self._memoria.guardar(clave, replace(resultado, datos=None))
+
+    def olvidar(self, clave: str) -> None:
+        """Quita el resultado de una confirmación que no llegó a confirmarse en la base."""
+        if clave:
+            self._memoria.quitar(clave)
 
     def limpiar(self) -> None:
+        self._memoria.limpiar()
+
+    def __len__(self) -> int:
+        return len(self._memoria)
+
+    @contextmanager
+    def exclusivo(self, clave: str) -> Iterator[None]:
+        """Una sola confirmación a la vez por clave: un doble envío espera y recibe el resultado del primero."""
+        if not clave:
+            yield
+            return
         with self._lock:
-            self._resultados.clear()
+            candado = self._candados.setdefault(clave, [threading.Lock(), 0])
+            candado[1] += 1
+        candado[0].acquire()
+        try:
+            yield
+        finally:
+            candado[0].release()
+            with self._lock:
+                candado[1] -= 1
+                if candado[1] == 0:
+                    self._candados.pop(clave, None)
 
 
 IDEMPOTENCIA_DEFECTO = RegistroIdempotencia()
@@ -173,51 +216,37 @@ def normalizar_telefono(valor: str) -> str:
     return f"+57{limpio}"
 
 
-def indice_ciego_telefono(telefono_normalizado: str) -> str:
-    """Índice ciego HMAC-SHA256 del teléfono normalizado para búsqueda sin exponerlo en claro."""
-    try:
-        activa, todas = configuracion.llaves("seudonimo")
-        llave = todas[activa]
-    except Exception:  # noqa: BLE001 - permite pruebas aisladas sin appsettings cargado
-        llave = _FALLBACK_INDICE_LLAVE
-    digest = hmac.new(llave, b"traza/telefono\x1f" + telefono_normalizado.encode("utf-8"), hashlib.sha256).digest()
-    return base64.b64encode(digest).decode("ascii")
+def indice_ciego_telefono(telefono_normalizado: str) -> tuple[str, int]:
+    """Índice ciego del teléfono (base64) y la versión de llave, con el mismo cálculo que usa el inicio de sesión.
+
+    Es el que `nucleo.seudonimo.indice_ciego("telefono", ...)` entrega: así la cuenta que se cree con este
+    registro se encuentra por el teléfono sin volver a calcular nada con otra llave.
+    """
+    indice, version = seudonimo.indice_ciego("telefono", telefono_normalizado)
+    return base64.b64encode(indice).decode("ascii"), version
 
 
 def validar_clave(clave: str, confirmacion: str) -> str | None:
-    """Valida clave de 6 dígitos: sin dígitos iguales, sin consecutivos y coincidente (CL-9)."""
+    """Clave de 6 dígitos con la regla de `nucleo.credenciales` (sin iguales ni seguidos) y coincidente (CL-9)."""
     if not clave:
         return "La clave de acceso de 6 dígitos es obligatoria."
-    if not re.fullmatch(r"\d{6}", clave):
-        return "La clave debe tener exactamente 6 dígitos numéricos."
-    if len(set(clave)) == 1:
-        return "La clave no puede tener seis dígitos iguales."
-    if clave in _SECUENCIA_ASC or clave in _SECUENCIA_DESC:
-        return "La clave no puede ser una secuencia de dígitos consecutivos."
+    try:
+        credenciales.validar_clave_comerciante(clave)
+    except credenciales.ClaveInvalida as exc:
+        return str(exc)
     if clave != confirmacion:
         return "La confirmación de la clave no coincide."
     return None
 
 
 def hashear_clave(clave: str) -> str:
-    """Deriva un hash scrypt con sal aleatoria; nunca guarda la clave en claro (CA-13)."""
-    sal = os.urandom(16)
-    derivada = hashlib.scrypt(clave.encode("utf-8"), salt=sal, n=16384, r=8, p=1, dklen=32)
-    return "scrypt$" + base64.b64encode(sal).decode("ascii") + "$" + base64.b64encode(derivada).decode("ascii")
+    """Hash scrypt de `nucleo.credenciales` (con la pimienta de la llave de sesión); nunca guarda la clave (CA-13)."""
+    return credenciales.hash_clave(clave)
 
 
 def verificar_clave(clave: str, clave_hash: str) -> bool:
-    """Comprueba una clave de 6 dígitos contra su hash scrypt."""
-    partes = clave_hash.split("$")
-    if len(partes) != 3 or partes[0] != "scrypt":
-        return False
-    try:
-        sal = base64.b64decode(partes[1].encode("ascii"))
-        esperada = base64.b64decode(partes[2].encode("ascii"))
-    except ValueError:
-        return False
-    actual = hashlib.scrypt(clave.encode("utf-8"), salt=sal, n=16384, r=8, p=1, dklen=32)
-    return hmac.compare_digest(actual, esperada)
+    """Comprueba una clave de 6 dígitos contra su hash de `nucleo.credenciales`."""
+    return credenciales.verificar_clave(clave, clave_hash)
 
 
 # ----------------------------------------------------------------------- validación
@@ -317,6 +346,7 @@ def validar_borrador(borrador: BorradorRegistro, *, exigir_clave: bool = True) -
                 errores["numero_documento"] = str(exc)
 
     clave_hash = ""
+    hashear_al_final = False
     if borrador.clave_hash_precalculada:
         if borrador.clave_hash_precalculada.startswith("scrypt$"):
             clave_hash = borrador.clave_hash_precalculada
@@ -329,10 +359,13 @@ def validar_borrador(borrador: BorradorRegistro, *, exigir_clave: bool = True) -
         if error_clave is not None:
             errores["clave"] = error_clave
         else:
-            clave_hash = hashear_clave(borrador.clave)
+            hashear_al_final = True
 
     if errores or barrio_obj is None:
         return ResultadoValidacion(datos=None, errores=errores)
+    if hashear_al_final:
+        # El scrypt es lo más caro del registro: solo se paga cuando todo lo demás ya es válido.
+        clave_hash = hashear_clave(borrador.clave)
 
     ubicacion = borrador.ubicacion_puntual if borrador.ubicacion_puntual is not None else barrio_obj.punto_geojson
     return ResultadoValidacion(
@@ -366,6 +399,21 @@ def _actividad_para_negocio(datos: DatosValidados) -> str | None:
     return "; ".join(partes) if partes else None
 
 
+def claims_de_registro_propio() -> Claims:
+    """La identidad de quien se registra por su cuenta, que aún no tiene sesión.
+
+    La fija el servidor, nunca el cliente: una persona nueva (identificador aleatorio) con rol de
+    comerciante en la organización de registro ciudadano. Con ella el contrato de identidad deja
+    su beneficiario, su membresía y su negocio en esa organización, y ninguna entidad los ve hasta
+    que una los toma. No hay cuenta ni sesión todavía (ver docs/flujos/a-registro.md).
+    """
+    with capa_datos.sesion(SIN_CLAIMS) as s:
+        ciudadana = s.organizacion_ciudadana()
+    if ciudadana is None:
+        raise ErrorPersistenciaRegistro(MENSAJE_ERROR_PERSISTENCIA)
+    return Claims(usuario_id=uuid4(), organizacion_id=UUID(ciudadana), rol=ROL_COMERCIANTE)
+
+
 def confirmar_registro(
     sesion: Sesion,
     borrador: BorradorRegistro,
@@ -377,7 +425,8 @@ def confirmar_registro(
     """Valida, verifica aviso e idempotencia y crea el registro completo en una sola transacción.
 
     Devuelve `(resultado, errores)`. Si hay errores de validación o falta aceptar el aviso,
-    devuelve `(None, errores)` sin tocar la base (CA-5, CA-7, CL-2).
+    devuelve `(None, errores)` sin tocar la base (CA-5, CA-7, CL-2). Dos confirmaciones con la
+    misma clave de idempotencia a la vez se ordenan: la segunda recibe el resultado de la primera.
     """
     validacion = validar_borrador(borrador, exigir_clave=exigir_clave)
     errores = dict(validacion.errores)
@@ -387,23 +436,21 @@ def confirmar_registro(
         return None, errores
 
     almacen_idem = IDEMPOTENCIA_DEFECTO if idempotencia is None else idempotencia
+    with almacen_idem.exclusivo(borrador.clave_idempotencia):
+        return _confirmar(sesion, borrador, validacion.datos, adaptadores, almacen_idem)
+
+
+def _confirmar(
+    sesion: Sesion,
+    borrador: BorradorRegistro,
+    datos_ok: DatosValidados,
+    adaptadores: AdaptadoresRegistro | None,
+    almacen_idem: RegistroIdempotencia,
+) -> tuple[ResultadoConfirmacion | None, dict[str, str]]:
     previo = almacen_idem.obtener(borrador.clave_idempotencia)
     if previo is not None:
-        return (
-            ResultadoConfirmacion(
-                estado="duplicado_idempotente",
-                mensaje=previo.mensaje,
-                beneficiario_id=previo.beneficiario_id,
-                negocio_id=previo.negocio_id,
-                zona_codigo=previo.zona_codigo,
-                qr_codigo=previo.qr_codigo,
-                aviso_version=previo.aviso_version,
-                datos=previo.datos,
-            ),
-            {},
-        )
+        return replace(previo, estado="duplicado_idempotente"), {}
 
-    datos_ok = validacion.datos
     deps = AdaptadoresRegistro() if adaptadores is None else adaptadores
 
     try:
@@ -417,10 +464,12 @@ def confirmar_registro(
                 )
                 return resultado_dup, {}
 
+        indice_telefono, version_indice = indice_ciego_telefono(datos_ok.telefono_normalizado)
         contacto: dict[str, str] = {
             "nombre": datos_ok.nombre,
             "telefono": datos_ok.telefono_normalizado,
-            "telefono_indice_ciego": indice_ciego_telefono(datos_ok.telefono_normalizado),
+            "telefono_indice_ciego": indice_telefono,
+            "telefono_indice_version": str(version_indice),
             "clave_hash": datos_ok.clave_hash,
             "aviso_version": catalogos.AVISO_TRATAMIENTO_VERSION,
             "ciudad": datos_ok.ciudad,
@@ -432,12 +481,21 @@ def confirmar_registro(
         if not datos_ok.clave_hash:
             del contacto["clave_hash"]  # canal sin clave todavía: no se guarda un hash vacío
 
-        beneficiario = deps.crear_beneficiario(
-            sesion,
-            tipo_documento=datos_ok.tipo_documento or "",
-            numero_documento=datos_ok.numero_documento or "",
-            contacto=contacto,
-        )
+        try:
+            beneficiario = deps.crear_beneficiario(
+                sesion,
+                tipo_documento=datos_ok.tipo_documento or "",
+                numero_documento=datos_ok.numero_documento or "",
+                contacto=contacto,
+            )
+        except seudonimo.DocumentoInvalido:
+            # Hoy el beneficiario exige un documento: sin él no hay seudónimo ni persona que guardar.
+            if not (datos_ok.tipo_documento and datos_ok.numero_documento):
+                return None, {"numero_documento": MENSAJE_DOCUMENTO_REQUERIDO}
+            raise
+        except Conflicto as exc:
+            # La capa de datos ya tiene a esa persona: la misma respuesta fija de CA-15, sin guardar nada.
+            raise DocumentoYaRegistrado(MENSAJE_DOCUMENTO_EXISTENTE) from exc
         beneficiario_id = UUID(str(beneficiario["id"]))
 
         negocio = deps.registrar_negocio_fn(

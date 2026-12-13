@@ -4,34 +4,60 @@ Conserva las rutas de lectura (`GET /api/registro/negocios` y `/{id}`) y expone
 el flujo web sin JavaScript bajo `/api/registro/web*`. Además, el registro propio del
 comerciante en JSON (`POST /api/registro/registros`, para el chat y la interfaz) y dos
 lecturas simuladas, mientras los issues dueños las reemplazan.
+
+Formulario web, quién es quién (deuda del issue #43):
+
+- La identidad sale de `nucleo.sesion.claims_actuales`. Sin sesión, quien se registra por su cuenta
+  recibe del servidor una identidad nueva de comerciante en el registro ciudadano
+  (`motor.claims_de_registro_propio`); el cliente nunca dicta rol ni organización.
+- El CSRF va atado a una cookie del navegador y se descartan los envíos de otro origen.
+- La IP del límite de frecuencia es la de `nucleo.limite.ip_cliente`.
+- Entre el resumen y la confirmación el servidor guarda un borrador (`borradores.py`): al HTML solo
+  viaja su identificador, no los datos ni el hash de la clave.
 """
 
 from __future__ import annotations
 
-import secrets
+import asyncio
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
-from urllib.parse import parse_qs
-
+from dataclasses import dataclass, replace
 from typing import Any
+from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
-from ...nucleo import datos
+from ...nucleo import configuracion, datos, limite
 from ...nucleo.claims import Claims
 from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http, router_de_lectura
-from ...nucleo.sesion import claims_actuales
+from ...nucleo.sesion import claims_actuales, resolver
 from . import contrato, html, motor, seguridad
+from .borradores import BorradoresDelServidor, es_identificador
 
 router = router_de_lectura("registro", {"negocios": "negocio"})
 
-COOKIE_SESION_INICIAL = "traza_registro_sesion"
+MAX_CUERPO_BYTES = 64 * 1024
+MENSAJE_BORRADOR_VENCIDO = (
+    "Su resumen venció o ya no está disponible. Por seguridad, escriba de nuevo sus datos y su clave."
+)
+MENSAJE_OCUPADO = "El servidor está atendiendo otros registros. Intente de nuevo en unos segundos."
+
+_CABECERAS_PAGINA = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    # `same-origin` y no `no-referrer`: con `no-referrer` el navegador envía `Origin: null` en los formularios.
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+        "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+    ),
+}
 
 
 @dataclass
@@ -40,34 +66,17 @@ class ContextoWeb:
 
     limitador: seguridad.LimitadorFrecuencia
     idempotencia: motor.RegistroIdempotencia
+    borradores: BorradoresDelServidor
     adaptadores: motor.AdaptadoresRegistro
-    abrir_sesion: Callable[[Request], AbstractContextManager[Sesion]]
-
-
-def _abrir_sesion_por_defecto(request: Request) -> AbstractContextManager[Sesion]:
-    """Abre sesión de datos con claims del entorno o sesión simulada si viene en cabeceras."""
-    from uuid import UUID
-
-    cab = request.headers
-    try:
-        u = cab.get("x-traza-usuario")
-        o = cab.get("x-traza-organizacion")
-        r = cab.get("x-traza-rol")
-        claims = Claims(
-            usuario_id=UUID(u) if u else None,
-            organizacion_id=UUID(o) if o else None,
-            rol=r or None,
-        )
-    except ValueError:
-        claims = Claims()
-    return datos.sesion(claims)
+    abrir_sesion: Callable[[Claims], AbstractContextManager[Sesion]]
 
 
 _contexto_web = ContextoWeb(
     limitador=seguridad.LimitadorFrecuencia(limite=20, ventana_segundos=60),
     idempotencia=motor.IDEMPOTENCIA_DEFECTO,
+    borradores=BorradoresDelServidor(),
     adaptadores=motor.AdaptadoresRegistro(),
-    abrir_sesion=_abrir_sesion_por_defecto,
+    abrir_sesion=datos.sesion,
 )
 
 
@@ -75,10 +84,51 @@ def obtener_contexto_web() -> ContextoWeb:
     return _contexto_web
 
 
-async def _leer_formulario(request: Request) -> dict[str, list[str]]:
+async def _claims_de_sesion(request: Request, response: Response) -> Claims | None:
+    """Los claims de la sesión de la petición, vía `claims_actuales` (la real o, fuera de production, la simulada).
+
+    Sin sesión devuelve None: es una persona que se registra por su cuenta. Otro fallo (por ejemplo un CSRF
+    de sesión que no coincide) se propaga tal cual.
+    """
+    try:
+        return await claims_actuales(request, response)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            return None
+        raise
+
+
+# ------------------------------------------------------------------ lectura del envío y respuestas
+
+@dataclass(frozen=True)
+class _Envio:
+    campos: dict[str, list[str]]
+    llave: str  # la del navegador (su cookie) o una nueva si no traía
+    llave_nueva: bool
+    csrf_sesion: str | None = None  # el de la sesión del núcleo, si la persona ya tiene una
+
+
+def _llave_del_navegador(request: Request) -> tuple[str, bool]:
+    existente = request.cookies.get(seguridad.COOKIE_FORMULARIO)
+    if seguridad.es_llave_de_formulario(existente):
+        return str(existente), False
+    return seguridad.nueva_llave_de_formulario(), True
+
+
+def _csrf_de_sesion(request: Request) -> str | None:
+    """El token CSRF de la sesión real de la persona, si la tiene: `claims_actuales` lo exige en todo POST."""
+    sesion = resolver(request)
+    return None if sesion is None else sesion.csrf
+
+
+async def _leer_envio(request: Request) -> _Envio:
     """Parsea `application/x-www-form-urlencoded` con la biblioteca estándar (sin python-multipart)."""
-    cuerpo = (await request.body()).decode("utf-8", errors="replace")
-    return parse_qs(cuerpo, keep_blank_values=True)
+    crudo = await request.body()
+    if len(crudo) > MAX_CUERPO_BYTES:
+        raise HTTPException(status_code=413, detail="El envío es demasiado grande.")
+    campos = parse_qs(crudo.decode("utf-8", errors="replace"), keep_blank_values=True, max_num_fields=200)
+    llave, nueva = _llave_del_navegador(request)
+    return _Envio(campos, llave, nueva, _csrf_de_sesion(request))
 
 
 def _uno(campos: dict[str, list[str]], nombre: str) -> str:
@@ -107,7 +157,24 @@ def _valores_vista(campos: dict[str, list[str]]) -> dict[str, object]:
     }
 
 
-def _borrador_desde_campos(campos: dict[str, list[str]], *, clave_hash: str | None = None) -> motor.BorradorRegistro:
+def _valores_de_borrador(b: motor.BorradorRegistro) -> dict[str, object]:
+    """Lo declarado en un borrador, para volver al formulario sin la clave."""
+    return {
+        "nombre": b.nombre,
+        "nombre_negocio": b.nombre_negocio,
+        "ciudad": b.ciudad,
+        "barrio": b.barrio,
+        "direccion": b.direccion,
+        "afectaciones": list(b.afectaciones),
+        "necesidades": list(b.necesidades),
+        "detalle_libre": b.detalle_libre,
+        "telefono": b.telefono,
+        "tipo_documento": b.tipo_documento,
+        "numero_documento": b.numero_documento,
+    }
+
+
+def _borrador_desde_campos(campos: dict[str, list[str]]) -> motor.BorradorRegistro:
     return motor.BorradorRegistro(
         nombre=_uno(campos, "nombre"),
         nombre_negocio=_uno(campos, "nombre_negocio"),
@@ -122,198 +189,250 @@ def _borrador_desde_campos(campos: dict[str, list[str]], *, clave_hash: str | No
         detalle_libre=_uno(campos, "detalle_libre"),
         tipo_documento=_uno(campos, "tipo_documento"),
         numero_documento=_uno(campos, "numero_documento"),
-        acepta_tratamiento=_uno(campos, "acepta_tratamiento") in ("1", "true", "on", "si"),
-        clave_idempotencia=_uno(campos, "clave_idempotencia"),
-        clave_hash_precalculada=clave_hash,
     )
 
 
-def _origen_ip(request: Request) -> str:
-    reenviado = request.headers.get("x-forwarded-for")
-    if reenviado:
-        return reenviado.split(",")[0].strip()
-    return request.client.host if request.client else "desconocido"
-
-
-def _respuesta_html(contenido: str, *, status_code: int = 200, headers: dict[str, str] | None = None) -> HTMLResponse:
-    cabeceras = {"Cache-Control": "no-store"}
+def _respuesta_html(
+    contenido: str, envio: _Envio | None = None, *, status_code: int = 200, headers: dict[str, str] | None = None
+) -> HTMLResponse:
+    cabeceras = dict(_CABECERAS_PAGINA)
     if headers:
         cabeceras.update(headers)
-    return HTMLResponse(content=contenido, status_code=status_code, headers=cabeceras)
+    respuesta = HTMLResponse(content=contenido, status_code=status_code, headers=cabeceras)
+    if envio is not None and envio.llave_nueva:
+        _poner_cookie_formulario(respuesta, envio.llave)
+    return respuesta
 
 
-def _verificar_seguridad_post(request: Request, campos: dict[str, list[str]]) -> HTMLResponse | None:
-    if not seguridad.validar_token_csrf(_uno(campos, "csrf_token")):
-        return _respuesta_html(
-            html.render_formulario(
-                _valores_vista(campos),
-                {},
-                seguridad.generar_token_csrf(),
-                mensaje_general="Solicitud rechazada: token de seguridad inválido o expirado.",
-                pedir_clave_de_nuevo=True,
-            ),
-            status_code=403,
+def _poner_cookie_formulario(respuesta: Response, llave: str) -> None:
+    """La llave del navegador: prefijo `__Host-` (Secure, sin Domain, Path=/), HttpOnly y SameSite=Strict."""
+    respuesta.set_cookie(
+        seguridad.COOKIE_FORMULARIO,
+        llave,
+        max_age=seguridad.TTL_CSRF_SEGUNDOS,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _formulario_con_mensaje(
+    envio: _Envio,
+    mensaje: str,
+    *,
+    status_code: int,
+    valores: dict[str, object] | None = None,
+    errores: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
+) -> HTMLResponse:
+    return _respuesta_html(
+        html.render_formulario(
+            valores if valores is not None else _valores_vista(envio.campos),
+            errores or {},
+            seguridad.generar_token_csrf(envio.llave),
+            mensaje_general=mensaje,
+            pedir_clave_de_nuevo=True,
+            csrf_sesion=envio.csrf_sesion,
+        ),
+        envio,
+        status_code=status_code,
+        headers=headers,
+    )
+
+
+def _verificar_envio(request: Request, envio: _Envio) -> HTMLResponse | None:
+    """Origen, CSRF atado al navegador y límite de frecuencia, en ese orden. None si todo está en regla."""
+    if not seguridad.origen_permitido(
+        origen=request.headers.get("origin"),
+        host=request.headers.get("host"),
+        sec_fetch_site=request.headers.get("sec-fetch-site"),
+    ):
+        return _formulario_con_mensaje(
+            envio, "Solicitud rechazada: el envío no salió de esta página.", status_code=403, valores={}
         )
-    permitido, espera = _contexto_web.limitador.verificar(_origen_ip(request))
+    llave_recibida = None if envio.llave_nueva else envio.llave
+    if not seguridad.validar_token_csrf(_uno(envio.campos, "csrf_token"), llave_recibida):
+        return _formulario_con_mensaje(
+            envio, "Solicitud rechazada: token de seguridad inválido o expirado.", status_code=403
+        )
+    permitido, espera = _contexto_web.limitador.verificar(limite.ip_cliente(request))
     if not permitido:
-        return _respuesta_html(
-            html.render_formulario(
-                _valores_vista(campos),
-                {},
-                seguridad.generar_token_csrf(),
-                mensaje_general="Demasiados envíos seguidos. Espere unos segundos e intente de nuevo.",
-                pedir_clave_de_nuevo=True,
-            ),
+        return _formulario_con_mensaje(
+            envio,
+            "Demasiados envíos seguidos. Espere unos segundos e intente de nuevo.",
             status_code=429,
             headers={"Retry-After": str(espera)},
         )
     return None
 
 
+async def _validar_con_cupo(borrador: motor.BorradorRegistro) -> motor.ResultadoValidacion | None:
+    """Valida en el pool de hilos con el cupo de `nucleo.limite` (el scrypt es caro). None si no hubo cupo."""
+    semaforo = limite.semaforo_asincrono()
+    try:
+        await asyncio.wait_for(semaforo.acquire(), timeout=configuracion.acceso()["espera_verificacion_segundos"])
+    except TimeoutError:
+        return None
+    try:
+        return await run_in_threadpool(motor.validar_borrador, borrador)
+    finally:
+        semaforo.release()
+
+
+# ------------------------------------------------------------------ flujo web
+
 @router.get("/web", response_class=HTMLResponse, name="formulario_registro_web", include_in_schema=False)
 @router.get("/web/formulario", response_class=HTMLResponse, name="formulario_registro_web_alias", include_in_schema=False)
-def ver_formulario() -> HTMLResponse:
-    """Formulario web inicial sin JavaScript (CA-1, CA-17)."""
-    token = seguridad.generar_token_csrf()
-    return _respuesta_html(html.render_formulario({}, {}, token))
+def ver_formulario(request: Request) -> HTMLResponse:
+    """Formulario web inicial sin JavaScript (CA-1, CA-17). Deja la cookie que ata el CSRF a este navegador."""
+    llave, nueva = _llave_del_navegador(request)
+    envio = _Envio({}, llave, nueva, _csrf_de_sesion(request))
+    return _respuesta_html(
+        html.render_formulario({}, {}, seguridad.generar_token_csrf(llave), csrf_sesion=envio.csrf_sesion), envio
+    )
 
 
 @router.post("/web/resumen", response_class=HTMLResponse, name="resumen_registro_web", include_in_schema=False)
 async def revisar_resumen(request: Request) -> HTMLResponse:
     """Valida los campos y muestra el resumen confirmable sin guardar nada aún (CA-2, CA-6, CA-7)."""
-    campos = await _leer_formulario(request)
-    bloqueo = _verificar_seguridad_post(request, campos)
+    envio = await _leer_envio(request)
+    bloqueo = _verificar_envio(request, envio)
     if bloqueo is not None:
         return bloqueo
 
-    borrador = _borrador_desde_campos(campos)
-    validacion = motor.validar_borrador(borrador)
-    token = seguridad.generar_token_csrf()
+    borrador = _borrador_desde_campos(envio.campos)
+    validacion = await _validar_con_cupo(borrador)
+    if validacion is None:
+        return _formulario_con_mensaje(envio, MENSAJE_OCUPADO, status_code=503, headers={"Retry-After": "5"})
+    token = seguridad.generar_token_csrf(envio.llave)
     if not validacion.valido or validacion.datos is None:
         return _respuesta_html(
             html.render_formulario(
-                _valores_vista(campos),
-                validacion.errores,
-                token,
-                pedir_clave_de_nuevo=True,
+                _valores_vista(envio.campos), validacion.errores, token, pedir_clave_de_nuevo=True,
+                csrf_sesion=envio.csrf_sesion,
             ),
+            envio,
             status_code=400,
         )
 
-    clave_idem = secrets.token_hex(16)
-    clave_sellada = seguridad.sellar_clave_hash(validacion.datos.clave_hash, clave_idem)
-    return _respuesta_html(html.render_resumen(validacion.datos, clave_sellada, clave_idem, token))
+    borrador_id = _contexto_web.borradores.guardar(envio.llave, borrador, validacion.datos.clave_hash)
+    return _respuesta_html(
+        html.render_resumen(validacion.datos, borrador_id, token, csrf_sesion=envio.csrf_sesion), envio
+    )
 
 
 @router.post("/web/corregir", response_class=HTMLResponse, name="corregir_registro_web", include_in_schema=False)
 async def corregir_formulario(request: Request) -> HTMLResponse:
-    """Devuelve al formulario conservando lo escrito y pidiendo de nuevo la clave (CA-3)."""
-    campos = await _leer_formulario(request)
-    bloqueo = _verificar_seguridad_post(request, campos)
+    """Devuelve al formulario con lo declarado y pidiendo de nuevo la clave (CA-3).
+
+    El borrador se descarta: al volver a enviar se crea otro con lo corregido.
+    """
+    envio = await _leer_envio(request)
+    bloqueo = _verificar_envio(request, envio)
     if bloqueo is not None:
         return bloqueo
-    token = seguridad.generar_token_csrf()
+    borrador_id = _uno(envio.campos, "borrador")
+    borrador = _contexto_web.borradores.obtener(envio.llave, borrador_id)
+    _contexto_web.borradores.quitar(envio.llave, borrador_id)
+    if borrador is None:
+        return _formulario_con_mensaje(envio, MENSAJE_BORRADOR_VENCIDO, status_code=400, valores={})
     return _respuesta_html(
-        html.render_formulario(_valores_vista(campos), {}, token, pedir_clave_de_nuevo=True)
+        html.render_formulario(
+            _valores_de_borrador(borrador), {}, seguridad.generar_token_csrf(envio.llave), pedir_clave_de_nuevo=True,
+            csrf_sesion=envio.csrf_sesion,
+        ),
+        envio,
     )
 
 
+def _confirmar_en_hilo(
+    claims: Claims | None, borrador: motor.BorradorRegistro
+) -> tuple[motor.ResultadoConfirmacion | None, dict[str, str]]:
+    """Abre la sesión de datos y confirma. Sin sesión del núcleo, con la identidad de registro propio."""
+    contexto = _contexto_web
+    quien = claims if claims is not None else motor.claims_de_registro_propio()
+    with contexto.abrir_sesion(quien) as sesion:
+        return motor.confirmar_registro(
+            sesion, borrador, adaptadores=contexto.adaptadores, idempotencia=contexto.idempotencia
+        )
+
+
 @router.post("/web/confirmar", response_class=HTMLResponse, name="confirmar_registro_web", include_in_schema=False)
-async def confirmar_web(request: Request) -> HTMLResponse:
-    """Revalida datos, exige aviso aceptado y crea el registro en una sola transacción (CA-4..CA-8)."""
-    campos = await _leer_formulario(request)
-    bloqueo = _verificar_seguridad_post(request, campos)
+async def confirmar_web(request: Request, claims: Claims | None = Depends(_claims_de_sesion)) -> HTMLResponse:
+    """Exige aviso aceptado y crea el registro en una sola transacción desde el borrador del servidor (CA-4..CA-8)."""
+    envio = await _leer_envio(request)
+    bloqueo = _verificar_envio(request, envio)
     if bloqueo is not None:
         return bloqueo
 
-    token = seguridad.generar_token_csrf()
-    clave_idem = _uno(campos, "clave_idempotencia")
-    clave_sellada = _uno(campos, "clave_sellada")
-    clave_hash = seguridad.abrir_clave_sellada(clave_sellada, clave_idem)
-    if clave_hash is None:
+    contexto = _contexto_web
+    token = seguridad.generar_token_csrf(envio.llave)
+    borrador_id = _uno(envio.campos, "borrador")
+    clave_idem = BorradoresDelServidor.clave_interna(envio.llave, borrador_id) if es_identificador(borrador_id) else ""
+
+    # CL-1 / CL-3: un envío repetido recibe el mismo resultado y no crea otro registro.
+    previo = contexto.idempotencia.obtener(clave_idem)
+    if previo is not None:
         return _respuesta_html(
-            html.render_formulario(
-                _valores_vista(campos),
-                {"clave": "Por seguridad, ingrese nuevamente su clave de 6 dígitos."},
-                token,
-                pedir_clave_de_nuevo=True,
-            ),
-            status_code=400,
+            html.render_perfil(replace(previo, estado="duplicado_idempotente")), envio, status_code=200
         )
 
-    borrador = _borrador_desde_campos(campos, clave_hash=clave_hash)
-    validacion_previa = motor.validar_borrador(borrador)
-    if not validacion_previa.valido or validacion_previa.datos is None:
-        # CL-2: datos alterados desde el resumen -> se rechazan y se muestran junto al campo.
-        return _respuesta_html(
-            html.render_formulario(
-                _valores_vista(campos),
-                validacion_previa.errores,
-                token,
-                pedir_clave_de_nuevo=True,
-            ),
-            status_code=400,
-        )
+    borrador = contexto.borradores.obtener(envio.llave, borrador_id)
+    if borrador is None:
+        return _formulario_con_mensaje(envio, MENSAJE_BORRADOR_VENCIDO, status_code=400, valores={})
 
-    if not borrador.acepta_tratamiento:
+    acepta = _uno(envio.campos, "acepta_tratamiento") in ("1", "true", "on", "si")
+    if not acepta:
         # CA-5: falta aceptar el aviso -> permanece en el resumen y no guarda nada.
+        previa = motor.validar_borrador(borrador)
+        if previa.datos is None:
+            contexto.borradores.quitar(envio.llave, borrador_id)
+            return _formulario_con_mensaje(
+                envio, MENSAJE_BORRADOR_VENCIDO, status_code=400, valores=_valores_de_borrador(borrador),
+                errores=previa.errores,
+            )
         return _respuesta_html(
             html.render_resumen(
-                validacion_previa.datos,
-                clave_sellada,
-                clave_idem,
+                previa.datos,
+                borrador_id,
                 token,
                 error_aviso="Debe aceptar el aviso de tratamiento de datos para confirmar.",
+                csrf_sesion=envio.csrf_sesion,
             ),
+            envio,
             status_code=400,
         )
 
     try:
-        with _contexto_web.abrir_sesion(request) as sesion:
-            resultado, errores = motor.confirmar_registro(
-                sesion,
-                borrador,
-                adaptadores=_contexto_web.adaptadores,
-                idempotencia=_contexto_web.idempotencia,
-            )
+        resultado, errores = await run_in_threadpool(_confirmar_en_hilo, claims, replace(borrador, acepta_tratamiento=True))
+    except motor.DocumentoYaRegistrado:
+        contexto.idempotencia.olvidar(clave_idem)
+        contexto.borradores.quitar(envio.llave, borrador_id)
+        # CA-15: respuesta fija sin revelar datos del registro existente.
+        return _respuesta_html(html.render_documento_existente(motor.MENSAJE_DOCUMENTO_EXISTENTE), envio, status_code=409)
     except motor.ErrorPersistenciaRegistro as exc:
         # CL-8: fallo de persistencia -> 503 conservando respuestas menos la clave.
-        return _respuesta_html(
-            html.render_formulario(
-                _valores_vista(campos),
-                {},
-                token,
-                mensaje_general=str(exc),
-                pedir_clave_de_nuevo=True,
-            ),
-            status_code=503,
+        contexto.idempotencia.olvidar(clave_idem)
+        contexto.borradores.quitar(envio.llave, borrador_id)
+        return _formulario_con_mensaje(
+            envio, str(exc), status_code=503, valores=_valores_de_borrador(borrador)
         )
+    except Exception:
+        contexto.idempotencia.olvidar(clave_idem)
+        raise
 
+    contexto.borradores.quitar(envio.llave, borrador_id)
     if errores or resultado is None:
-        return _respuesta_html(
-            html.render_formulario(
-                _valores_vista(campos),
-                errores,
-                token,
-                pedir_clave_de_nuevo=True,
-            ),
-            status_code=400,
+        return _formulario_con_mensaje(
+            envio, "Revise los campos marcados.", status_code=400, valores=_valores_de_borrador(borrador), errores=errores
         )
 
     if resultado.estado == "documento_existente":
         # CA-15: respuesta fija sin revelar datos del registro existente.
-        return _respuesta_html(html.render_documento_existente(resultado.mensaje), status_code=409)
+        return _respuesta_html(html.render_documento_existente(resultado.mensaje), envio, status_code=409)
 
-    respuesta = _respuesta_html(html.render_perfil(resultado), status_code=200)
-    if resultado.beneficiario_id:
-        respuesta.set_cookie(
-            key=COOKIE_SESION_INICIAL,
-            value=seguridad.firmar_sesion_inicial(resultado.beneficiario_id),
-            httponly=True,
-            samesite="lax",
-            path="/api/registro",
-        )
-    return respuesta
+    return _respuesta_html(html.render_perfil(resultado), envio, status_code=200)
 
 
 # ------------------------------------------------------------------ registro propio en JSON (SIMULADO)
