@@ -1,16 +1,19 @@
 from datetime import date
 from typing import Annotated, Any
+from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, Query
+from fastapi import Depends, Header, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from ...nucleo import datos
-from ...nucleo.claims import Claims
+from ...nucleo.claims import ROL_COMERCIANTE, Claims
 from ...nucleo.datos import esquema
+from ...nucleo.datos.protocolo import Conflicto, ErrorDeDatos, NoEncontrado, Prohibido, ValorInvalido
 from ...nucleo.lectura import errores_http, router_de_lectura
 from ...nucleo.sesion import claims_actuales
-from . import contrato
+from . import contrato, html_apoyos
 
 Nombre = Annotated[str, Field(min_length=1, max_length=200)]
 Motivo = Annotated[str, Field(min_length=1, max_length=500)]
@@ -298,3 +301,157 @@ def observar(
     """
     with errores_http(), datos.sesion(claims) as s:
         return contrato.observar_entrega(s, id, motivo=entrada.motivo, nota=entrada.nota, clave_idempotencia=clave)
+
+
+@router.get("/mis-apoyos/pendientes")
+def mis_apoyos_pendientes(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Entregas del comerciante con un escaneo válido vigente pendiente de aceptar (#25, CA-1, CA-5)."""
+    with errores_http(), datos.sesion(claims) as s:
+        filas = contrato.aceptaciones_pendientes(s)
+    return {"datos": filas, "total": len(filas)}
+
+
+@router.post("/mis-apoyos/{id}/aceptacion")
+def aceptar_como_beneficiario(
+    id: UUID,
+    claims: Claims = Depends(claims_actuales),
+    clave: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    """El comerciante acepta la confirmación de una entrega desde su propio celular (#25, CA-2..CA-7, CL-1..CL-6)."""
+    try:
+        with errores_http(), datos.sesion(claims) as s:
+            return contrato.aceptar_confirmacion_como_beneficiario(s, id, clave_idempotencia=clave)
+    except HTTPException:
+        raise
+    except (ErrorDeDatos, RuntimeError):
+        raise HTTPException(
+            status_code=503,
+            detail=contrato.TEXTO_ERROR_GUARDADO_RESPUESTA,
+            headers={"Cache-Control": "no-store"},
+        ) from None
+
+
+def _html_apoyos(contenido: str, *, status_code: int = 200) -> HTMLResponse:
+    return HTMLResponse(content=contenido, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+async def _leer_form(request: Request) -> dict[str, str]:
+    cuerpo = (await request.body()).decode("utf-8", errors="replace")
+    crudo = parse_qs(cuerpo, keep_blank_values=True, max_num_fields=50)
+    return {k: (v[0] if v else "") for k, v in crudo.items()}
+
+
+def _csrf_de_sesion(request: Request) -> str | None:
+    from ...nucleo import sesion as sesion_nucleo
+
+    sesion_real = sesion_nucleo.resolver(request)
+    return None if sesion_real is None else sesion_real.csrf
+
+
+@router.get("/web/mis-apoyos", response_class=HTMLResponse, name="mis_apoyos_web", include_in_schema=False)
+def ver_mis_apoyos_web(request: Request, claims: Claims = Depends(claims_actuales)) -> HTMLResponse:
+    """Página "Mis apoyos" sin JavaScript para el comerciante (#19, #25, CA-1, CA-8, CA-9)."""
+    if claims.rol != ROL_COMERCIANTE:
+        return _html_apoyos(
+            html_apoyos.render_mis_apoyos(
+                pendientes=[], apoyos=[], error="Esta sección es exclusiva para comerciantes."
+            ),
+            status_code=403,
+        )
+    with errores_http(), datos.sesion(claims) as s:
+        pendientes = contrato.aceptaciones_pendientes(s)
+        apoyos = contrato.mis_apoyos(s)
+    return _html_apoyos(
+        html_apoyos.render_mis_apoyos(pendientes=pendientes, apoyos=apoyos, csrf_token=_csrf_de_sesion(request))
+    )
+
+
+@router.post("/web/mis-apoyos/{id}/aceptar", response_class=HTMLResponse, name="aceptar_apoyo_web", include_in_schema=False)
+async def aceptar_apoyo_web(
+    id: UUID,
+    request: Request,
+    claims: Claims = Depends(claims_actuales),
+) -> HTMLResponse:
+    """Acepta una entrega con escaneo pendiente sin JavaScript (#25, CA-2, CA-6, CA-8, CL-4, CL-6)."""
+    if claims.rol != ROL_COMERCIANTE:
+        return _html_apoyos(
+            html_apoyos.render_mis_apoyos(
+                pendientes=[], apoyos=[], error="Esta acción es exclusiva para comerciantes."
+            ),
+            status_code=403,
+        )
+    campos = await _leer_form(request)
+    clave = (campos.get("clave_idempotencia") or "").strip() or None
+    csrf = _csrf_de_sesion(request)
+    mensaje: str | None = None
+    error: str | None = None
+    codigo_http = 200
+    try:
+        with datos.sesion(claims) as s:
+            contrato.aceptar_confirmacion_como_beneficiario(s, id, clave_idempotencia=clave)
+        mensaje = "Entrega confirmada. Gracias por confirmar su recepción."
+    except Prohibido as exc:
+        error, codigo_http = str(exc), 403
+    except NoEncontrado as exc:
+        error, codigo_http = str(exc), 404
+    except (Conflicto, ValorInvalido) as exc:
+        error, codigo_http = str(exc), 409
+    except (ErrorDeDatos, RuntimeError):
+        error, codigo_http = contrato.TEXTO_ERROR_GUARDADO_RESPUESTA, 503
+    with datos.sesion(claims) as s:
+        pendientes = contrato.aceptaciones_pendientes(s)
+        apoyos = contrato.mis_apoyos(s)
+    return _html_apoyos(
+        html_apoyos.render_mis_apoyos(
+            pendientes=pendientes, apoyos=apoyos, csrf_token=csrf, mensaje=mensaje, error=error
+        ),
+        status_code=codigo_http,
+    )
+
+
+@router.post("/web/mis-apoyos/{id}/observar", response_class=HTMLResponse, name="observar_apoyo_web", include_in_schema=False)
+async def observar_apoyo_web(
+    id: UUID,
+    request: Request,
+    claims: Claims = Depends(claims_actuales),
+) -> HTMLResponse:
+    """Permite reportar "No recibí esta entrega" o "Reportar un problema" sin JavaScript (#19)."""
+    if claims.rol != ROL_COMERCIANTE:
+        return _html_apoyos(
+            html_apoyos.render_mis_apoyos(
+                pendientes=[], apoyos=[], error="Esta acción es exclusiva para comerciantes."
+            ),
+            status_code=403,
+        )
+    campos = await _leer_form(request)
+    csrf = _csrf_de_sesion(request)
+    mensaje: str | None = None
+    error: str | None = None
+    codigo_http = 200
+    try:
+        with datos.sesion(claims) as s:
+            contrato.observar_entrega(
+                s,
+                id,
+                motivo=campos.get("motivo") or "",
+                nota=campos.get("nota") or "",
+                clave_idempotencia=(campos.get("clave_idempotencia") or "").strip() or None,
+            )
+        mensaje = "Su reporte quedó registrado y la entrega pasó a revisión humana."
+    except Prohibido as exc:
+        error, codigo_http = str(exc), 403
+    except NoEncontrado as exc:
+        error, codigo_http = str(exc), 404
+    except (Conflicto, ValorInvalido) as exc:
+        error, codigo_http = str(exc), 409
+    except (ErrorDeDatos, RuntimeError):
+        error, codigo_http = contrato.TEXTO_ERROR_GUARDADO_RESPUESTA, 503
+    with datos.sesion(claims) as s:
+        pendientes = contrato.aceptaciones_pendientes(s)
+        apoyos = contrato.mis_apoyos(s)
+    return _html_apoyos(
+        html_apoyos.render_mis_apoyos(
+            pendientes=pendientes, apoyos=apoyos, csrf_token=csrf, mensaje=mensaje, error=error
+        ),
+        status_code=codigo_http,
+    )

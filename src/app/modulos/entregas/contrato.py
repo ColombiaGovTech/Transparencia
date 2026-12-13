@@ -13,11 +13,11 @@ con `cambiar_estado(..., "cancelada")`.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, NoReturn
 from uuid import UUID
 
-from ...nucleo import datos, eventos, simulacion
+from ...nucleo import configuracion, datos, eventos, simulacion
 from ...nucleo.claims import ROL_ADMIN, ROL_COMERCIANTE, ROL_ENTIDAD, ROL_ENTREGADOR
 from ...nucleo.datos.protocolo import Conflicto, Fila, NoEncontrado, Prohibido, Sesion, ValorInvalido
 from ..auditoria import contrato as auditoria
@@ -44,6 +44,11 @@ _DEL_ENTREGADOR = {"en_camino", "reportada"}
 TEXTO_QR_AJENO = "Este QR no corresponde a esta entrega."
 TEXTO_QR_REVOCADO = "Este QR ya no es válido."
 TEXTO_YA_CONFIRMADA = "Esta entrega ya fue confirmada."
+TEXTO_EN_REVISION = "Esta entrega está en revisión"
+TEXTO_ERROR_GUARDADO_RESPUESTA = "No pudimos guardar su respuesta. Intente de nuevo en unos minutos."
+VIGENCIA_ACEPTACION_MINUTOS_DEFECTO = 10
+SESION_ENTREGADOR = "entregador"
+SESION_BENEFICIARIO = "beneficiario"
 NOMBRES_DE_ESTADO = {
     "programada": "Programada", "asignada": "Asignada", "en_camino": "En camino",
     "reportada": "Reportada", "confirmada": "Confirmada", "observada": "Observada",
@@ -469,6 +474,11 @@ def _validar_qr(sesion: Sesion, entrega: Fila, codigo_qr: str, *, via: str) -> N
     if estado not in _ESCANEABLES:
         _rechazar(sesion, entrega, "estado_no_escaneable", Conflicto(_texto_no_escaneable(estado)), via=via)
     codigo = codigo_qr if isinstance(codigo_qr, str) else ""
+    resuelto_real = registro.resolver_qr(sesion, codigo)
+    if resuelto_real is not None:
+        if str(resuelto_real) != entrega["beneficiario_id"]:
+            _rechazar(sesion, entrega, "qr_ajeno", Conflicto(TEXTO_QR_AJENO), via=via)
+        return
     estado_qr = identidad.estado_del_qr(sesion, codigo)
     if estado_qr == "inexistente":
         _rechazar(sesion, entrega, "qr_desconocido", Conflicto(TEXTO_QR_AJENO), via=via)
@@ -505,11 +515,13 @@ def escanear_qr(sesion: Sesion, entrega_id: UUID, codigo_qr: str) -> Fila:
         programa = (_obtener("programa", jornada["programa_id"], lectura) if jornada else None) or {}
         negocios = registro.listar_negocios(lectura, UUID(entrega["beneficiario_id"]))
     organizacion = identidad.obtener_organizacion(sesion, entrega["organizacion_id"]) or {}
-    return {
+    vista = {
         "negocio": _nombre_del_negocio(negocios, jornada),
         "apoyo": programa.get("tipo_apoyo") or SIN_DATO,
         "entidad": organizacion.get("nombre") or SIN_DATO,
     }
+    _registrar_aceptacion_pendiente(entrega, vista, jornada.get("fecha"))
+    return vista
 
 
 # SIMULADO: lo reemplaza el issue #19
@@ -557,12 +569,15 @@ def confirmar_con_qr(
         )
         repo.auditar(
             "entrega.confirmar" if aceptacion_beneficiario else "entrega.observar", "entrega", entrega["id"],
-            {"via": "qr", "de": entrega["estado"], "actor_rol": sesion.claims.rol, **quien},
+            {"via": "qr", "de": entrega["estado"], "actor_rol": sesion.claims.rol,
+             **({"sesion_aceptacion": SESION_ENTREGADOR} if aceptacion_beneficiario else {}), **quien},
         )
         _registrar(
             sesion, escritura, entrega, nuevo_estado, via="qr", **quien,
-            **({} if aceptacion_beneficiario else {"origen": ORIGEN_SIN_ACEPTACION}),
+            **({"sesion_aceptacion": SESION_ENTREGADOR} if aceptacion_beneficiario else {"origen": ORIGEN_SIN_ACEPTACION}),
         )
+    with simulacion.lock:
+        simulacion.aceptaciones_pendientes.pop(entrega["id"], None)
     _recordar(llave, nueva)
     return nueva
 
@@ -725,6 +740,175 @@ def observar_entrega(
     if resultado is None:
         raise NoEncontrado("La entrega no existe o la sesión no puede verla.")
     auditoria.registrar(sesion, "entrega.observar", "entrega", objetivo, {"origen": ORIGEN_BENEFICIARIO, "motivo": motivo})
+    with simulacion.lock:
+        simulacion.aceptaciones_pendientes.pop(objetivo, None)
+    _recordar(llave, resultado)
+    return resultado
+
+
+# ----------------------------------------- aceptación desde el celular del comerciante (#25)
+
+def _vigencia_aceptacion_minutos() -> int:
+    bloque = configuracion.seccion("entregas")
+    valor = bloque.get("vigencia_aceptacion_minutos", VIGENCIA_ACEPTACION_MINUTOS_DEFECTO)
+    if isinstance(valor, bool) or not isinstance(valor, int) or valor < 1:
+        return VIGENCIA_ACEPTACION_MINUTOS_DEFECTO
+    return valor
+
+
+def _registrar_aceptacion_pendiente(entrega: Fila, vista: Fila, fecha_jornada: str | None) -> None:
+    """Registra una aceptación pendiente con vigencia configurable tras un escaneo válido (#25)."""
+    ahora = datetime.now(timezone.utc)
+    vence = ahora + timedelta(minutes=_vigencia_aceptacion_minutos())
+    with simulacion.lock:
+        simulacion.aceptaciones_pendientes[entrega["id"]] = {
+            "entrega_id": entrega["id"],
+            "beneficiario_id": entrega["beneficiario_id"],
+            "organizacion_id": entrega["organizacion_id"],
+            "entregador_id": entrega["entregador_id"],
+            "negocio": vista["negocio"],
+            "apoyo": vista["apoyo"],
+            "entidad": vista["entidad"],
+            "fecha": fecha_jornada,
+            "escaneada_en": ahora.isoformat(),
+            "vence_en": vence.isoformat(),
+        }
+
+
+def _esta_vigente(entrada: Fila, ahora: datetime) -> bool:
+    vence_raw = entrada.get("vence_en")
+    if not isinstance(vence_raw, str):
+        return False
+    try:
+        vence = datetime.fromisoformat(vence_raw)
+    except ValueError:
+        return False
+    return vence > ahora
+
+
+def aceptaciones_pendientes(sesion: Sesion) -> list[Fila]:
+    """Entregas del comerciante con un escaneo válido vigente pendiente de aceptar (#25, CA-1, CA-5, CL-1).
+
+    Devuelve únicamente las del comerciante autenticado (para otro rol, lista vacía) que tengan
+    escaneo dentro de la ventana de vigencia (10 minutos por omisión) y sigan en estado
+    `en_camino` o `reportada`. Nunca devuelve el código QR ni datos de otros beneficiarios.
+    """
+    if sesion.claims.rol != ROL_COMERCIANTE:
+        return []
+    propias = _propias_del_comerciante(sesion)
+    if not propias:
+        return []
+    ahora = datetime.now(timezone.utc)
+    with simulacion.lock:
+        candidatas = [
+            dict(p) for p in simulacion.aceptaciones_pendientes.values()
+            if p["beneficiario_id"] in propias and _esta_vigente(p, ahora)
+        ]
+    if not candidatas:
+        return []
+    por_id = {c["entrega_id"]: c for c in candidatas}
+    vigentes: list[Fila] = []
+    for _, lectura in simulacion.sesiones_por_organizacion(sesion):
+        for eid, pendiente in list(por_id.items()):
+            entrega = _obtener("entrega", eid, lectura)
+            if entrega is None or entrega["anulado_en"] is not None:
+                continue
+            if entrega["estado"] not in _ESCANEABLES:
+                with simulacion.lock:
+                    simulacion.aceptaciones_pendientes.pop(eid, None)
+                continue
+            vigentes.append({
+                "id": entrega["id"],
+                "estado": entrega["estado"],
+                "negocio": pendiente["negocio"],
+                "apoyo": pendiente["apoyo"],
+                "entidad": pendiente["entidad"],
+                "fecha": pendiente["fecha"],
+                "escaneada_en": pendiente["escaneada_en"],
+                "vence_en": pendiente["vence_en"],
+            })
+    vigentes.sort(key=lambda f: f["escaneada_en"], reverse=True)
+    return vigentes
+
+
+def aceptar_confirmacion_como_beneficiario(
+    sesion: Sesion,
+    entrega_id: UUID,
+    *,
+    clave_idempotencia: str | None = None,
+) -> Fila:
+    """El comerciante acepta desde su propia sesión una entrega con escaneo válido pendiente (#25).
+
+    Exige rol `comerciante` con registro vigente (`CL-5`), un escaneo válido dentro de los
+    últimos 10 minutos (`CA-3`, `CL-1`) y que la entrega no haya sido confirmada (`CA-4`, `CL-2`)
+    ni pasado a observada (`CL-4`: "Esta entrega está en revisión"). Registra
+    `sesion_aceptacion="beneficiario"` en el historial y en la auditoría (`CA-2`), con
+    idempotencia por `clave_idempotencia` (`CA-6`, `CL-3`).
+    """
+    propias = _propias_del_comerciante(sesion)
+    if not propias:
+        raise Prohibido("No tiene un registro de comerciante vigente.")
+    llave = _llave(sesion, entrega_id, "aceptacion_beneficiario", clave_idempotencia)
+    previo = _repetida(llave)
+    if previo is not None:
+        return previo
+    objetivo = str(entrega_id)
+    ahora = datetime.now(timezone.utc)
+    with simulacion.lock:
+        pendiente = simulacion.aceptaciones_pendientes.get(objetivo)
+        pendiente_copia = dict(pendiente) if pendiente is not None else None
+
+    entrega_encontrada: Fila | None = None
+    resultado: Fila | None = None
+    fallo: Exception | None = None
+    for _, escritura in simulacion.sesiones_por_organizacion(sesion):
+        entrega = _obtener("entrega", objetivo, escritura)
+        if entrega is None or entrega["beneficiario_id"] not in propias or entrega["anulado_en"] is not None:
+            continue
+        entrega_encontrada = entrega
+        if entrega["estado"] == "confirmada":
+            fallo = Conflicto(TEXTO_YA_CONFIRMADA)
+            continue
+        if entrega["estado"] == "observada":
+            fallo = Conflicto(TEXTO_EN_REVISION)
+            continue
+        if pendiente_copia is None or pendiente_copia["beneficiario_id"] not in propias or not _esta_vigente(pendiente_copia, ahora):
+            fallo = Conflicto("No hay un escaneo vigente pendiente de aceptar para esta entrega.")
+            continue
+        if entrega["estado"] not in _ESCANEABLES:
+            fallo = Conflicto(_texto_no_escaneable(entrega["estado"]))
+            continue
+        quien = {"beneficiario_id": entrega["beneficiario_id"], "entregador_id": entrega["entregador_id"]}
+        repo = escritura.repo("entregas")
+        nueva = repo.actualizar(
+            "entrega", entrega["id"], {"estado": "confirmada", "entregador_id": entrega["entregador_id"]}
+        )
+        repo.auditar(
+            "entrega.confirmar", "entrega", entrega["id"],
+            {
+                "via": "qr",
+                "de": entrega["estado"],
+                "actor_rol": sesion.claims.rol,
+                "actor_usuario_id": None if sesion.claims.usuario_id is None else str(sesion.claims.usuario_id),
+                "sesion_aceptacion": SESION_BENEFICIARIO,
+                **quien,
+            },
+        )
+        _registrar(
+            sesion, escritura, entrega, "confirmada", via="qr", sesion_aceptacion=SESION_BENEFICIARIO, **quien
+        )
+        resultado = _vista_de_apoyo(escritura, nueva)
+
+    if fallo is not None:
+        raise fallo
+    if entrega_encontrada is None or resultado is None:
+        raise NoEncontrado("La entrega no existe o la sesión no puede verla.")
+    auditoria.registrar(
+        sesion, "entrega.confirmar", "entrega", objetivo,
+        {"via": "qr", "sesion_aceptacion": SESION_BENEFICIARIO},
+    )
+    with simulacion.lock:
+        simulacion.aceptaciones_pendientes.pop(objetivo, None)
     _recordar(llave, resultado)
     return resultado
 

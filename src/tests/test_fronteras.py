@@ -249,6 +249,7 @@ REALES = {
         "reasignar_entrega", "cancelar_entrega",  # reales desde el #19 (CA-22)
         "listar_programas", "obtener_programa", "obtener_jornada", "listar_entregas", "lista_de_jornada",
         "conteos_confirmadas_por_zona",
+        "aceptaciones_pendientes", "aceptar_confirmacion_como_beneficiario",  # reales desde el #25
     },
 }
 MARCA = re.compile(r"^# SIMULADO: lo reemplaza el issue #(\d+)$")
