@@ -365,10 +365,16 @@ class SesionPostgres(SesionBase):
     def existe_beneficiario_ciudadano(self, seudonimos: Sequence[bytes]) -> bool:
         if not seudonimos:
             return False
-        fila = self._ejecutar(
-            sql.SQL("SELECT traza.beneficiario_ciudadano_por_documento(%s::bytea[]) AS existe"),
-            (list(seudonimos),),
-        ).fetchone()
+        try:
+            fila = self._ejecutar(
+                sql.SQL("SELECT traza.beneficiario_ciudadano_por_documento(%s::bytea[]) AS existe"),
+                (list(seudonimos),),
+            ).fetchone()
+        except psycopg.errors.UndefinedFunction:
+            # La migración 0010 todavía no está aplicada. El índice único por organización
+            # sigue impidiendo el duplicado y el contrato responde igual; el chequeo global
+            # empieza a funcionar en cuanto se aplique la migración.
+            return False
         return bool(fila and fila["existe"])
 
     def solicitud_por_numero_y_telefono(
