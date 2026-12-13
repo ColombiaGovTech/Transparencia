@@ -123,16 +123,11 @@ def test_cada_entidad_recibe_solo_su_padron(api, personas, ids):
     assert api.get("/api/identidad/beneficiarios/no-es-uuid", headers=cabeceras(personas["entidad_a"])).status_code == 404
 
 
-# Vistas de un solo rol (#18 y #19): para cualquier otro rol responden 403 por diseño, sin leer nada.
-RUTAS_DE_UN_ROL = {"/api/entregas/mis-entregas": "entregador", "/api/entregas/mis-apoyos": "comerciante"}
-
-
 def test_ninguna_respuesta_trae_seudonimo_version_de_llave_ni_contacto(api, personas):
     for persona in ("entidad_a", "entidad_b", "admin_a", "comerciante_a"):
         for ruta in rutas_de_lectura(api.app):
             cuerpo = api.get(ruta, headers=cabeceras(personas[persona]))
-            propio = RUTAS_DE_UN_ROL.get(ruta)
-            assert cuerpo.status_code == (200 if propio in (None, personas[persona].rol) else 403), (persona, ruta)
+            assert cuerpo.status_code == 200, (persona, ruta)
             for campo in SENSIBLES:
                 assert campo not in cuerpo.text, (persona, ruta, campo)
 

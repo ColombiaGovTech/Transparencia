@@ -47,7 +47,8 @@ def entregas_asignadas_a(semilla, entregador_id: str) -> list[dict[str, Any]]:
 
 def eventos_de(api: TestClient, admin: Claims, entidad_id: str) -> int:
     filas = api.get("/api/auditoria/eventos", headers=cabeceras(admin)).json()["datos"]
-    return sum(1 for f in filas if f["entidad_id"] == entidad_id)
+    # El intento rechazado queda en la auditoría por el CL-6 del #19, pero no es un evento de la entrega.
+    return sum(1 for f in filas if f["entidad_id"] == entidad_id and f["accion"] != "entrega.escaneo_rechazado")
 
 
 def qr_de(api: TestClient, entidad: Claims, beneficiario_id: str) -> str:

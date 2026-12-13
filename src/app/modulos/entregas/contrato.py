@@ -552,7 +552,9 @@ def confirmar_con_qr(
     quien = {"beneficiario_id": entrega["beneficiario_id"], "entregador_id": entrega["entregador_id"]}
     with simulacion.como_entidad(sesion) as escritura:  # simula la función con permisos propios del issue 19
         repo = escritura.repo("entregas")
-        nueva = repo.actualizar("entrega", entrega["id"], {"estado": nuevo_estado})
+        nueva = repo.actualizar(  # fija el entregador validado: si lo reasignaron entre tanto, la base lo rechaza (0004)
+            "entrega", entrega["id"], {"estado": nuevo_estado, "entregador_id": entrega["entregador_id"]}
+        )
         repo.auditar(
             "entrega.confirmar" if aceptacion_beneficiario else "entrega.observar", "entrega", entrega["id"],
             {"via": "qr", "de": entrega["estado"], "actor_rol": sesion.claims.rol, **quien},
@@ -603,10 +605,10 @@ def confirmar_sin_qr(
         repo = escritura.repo("entregas")
         actual = entrega
         if actual["estado"] == "en_camino":
-            repo.actualizar("entrega", entrega["id"], {"estado": "reportada"})
+            repo.actualizar("entrega", entrega["id"], {"estado": "reportada", "entregador_id": entrega["entregador_id"]})
             _registrar(sesion, escritura, actual, "reportada", **detalle)
             actual = {**actual, "estado": "reportada"}
-        nueva = repo.actualizar("entrega", entrega["id"], {"estado": "observada"})
+        nueva = repo.actualizar("entrega", entrega["id"], {"estado": "observada", "entregador_id": entrega["entregador_id"]})
         repo.auditar(
             "entrega.confirmacion_alternativa", "entrega", entrega["id"],
             {"origen": ORIGEN_ALTERNATIVO, "motivo": motivo, "de": entrega["estado"], "actor_rol": sesion.claims.rol},
@@ -661,6 +663,8 @@ def mis_apoyos(sesion: Sesion) -> list[Fila]:
     (`simulacion.sesiones_por_organizacion`) y devuelve solo esas columnas. En PostgreSQL lo
     reemplaza una función SQL con permisos propios (pedido al carril 1).
     """
+    if sesion.claims.rol != ROL_COMERCIANTE:
+        return []  # como toda lectura: a quien no le corresponde, la lista vacía
     propias = _propias_del_comerciante(sesion)
     filas: list[Fila] = []
     if propias:

@@ -580,8 +580,8 @@ def test_ca19_mis_apoyos_trae_solo_las_entregas_del_comerciante_reportadas_confi
     privado = {"probabilidad", "porcentaje", "motivos", "beneficiario_id", "entregador_id", "organizacion_id", "puntaje"}
     assert not privado & set(fila)
     for quien in ("entidad_a", "entregador_a", "admin_a"):
-        with datos.sesion(personas[quien]) as s, pytest.raises(Prohibido):
-            entregas.mis_apoyos(s)
+        with datos.sesion(personas[quien]) as s:
+            assert entregas.mis_apoyos(s) == []  # como toda lectura: lista vacía para otros roles
 
 
 def test_ca13_no_recibi_pasa_la_entrega_reportada_a_observada_y_deja_de_sumar(personas, ids):
@@ -716,7 +716,7 @@ def test_las_rutas_de_mis_apoyos(api, personas, ids):
     lista = api.get("/api/entregas/mis-apoyos", headers=juan)
     assert lista.status_code == 200 and lista.json()["total"] == 1 and lista.json()["datos"][0]["entidad"] == ALCALDIA
     for quien in ("entidad_a", "entregador_a"):
-        assert api.get("/api/entregas/mis-apoyos", headers=cab(personas[quien])).status_code == 403
+        assert api.get("/api/entregas/mis-apoyos", headers=cab(personas[quien])).json()["datos"] == []
     assert api.get("/api/entregas/mis-apoyos").status_code == 401
     ajena = api.post(f"/api/entregas/mis-apoyos/{ids.entrega('a2', 'z1-06')}/observacion",
                      json={"motivo": "problema", "nota": "No es mía."}, headers=juan)
@@ -734,3 +734,16 @@ def test_ca16_el_codigo_no_vuelve_en_la_respuesta_de_un_rechazo(api, personas, i
     entrega, tres = ids.entrega("a2", "z1-07"), cab(personas["entregador_a3"])
     r = api.post(f"/api/entregas/entregas/{entrega}/escaneo", json={"codigo_qr": "QRS-SECRETO", "extra": 1}, headers=tres)
     assert r.status_code == 409 and "QRS-SECRETO" not in r.text
+
+
+@pytest.mark.postgres
+def test_en_postgres_no_se_confirma_con_un_entregador_distinto_del_vigente(base_pg, personas, ids):
+    """Simula la carrera: la escritura de la confirmación trae el entregador que validó y la entrega ya es de otro."""
+    from app.nucleo.datos.postgres_store import AlmacenPostgres
+
+    almacen = AlmacenPostgres(base_pg.pool)
+    entrega = ids.entrega("a2", "z1-07")  # en camino, del entregador a3
+    with almacen.sesion(personas["entidad_a"]) as s, pytest.raises(ValorInvalido, match="cambió de entregador"):
+        s.repo("entregas").actualizar("entrega", entrega, {"estado": "reportada", "entregador_id": ids.entregador_de("a2")})
+    with almacen.sesion(personas["entidad_a"]) as s:
+        assert s.repo("entregas").obtener("entrega", entrega)["estado"] == "en_camino"
