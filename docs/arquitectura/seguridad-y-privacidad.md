@@ -93,6 +93,11 @@ k se mide en personas distintas aunque la cifra cuente negocios o entregas. Cada
 - Un archivo XLSX con XML hostil no agota la memoria del proceso trabajador.
 - Los registros de una sesión de prueba no contienen documentos ni teléfonos.
 - La restauración de un respaldo en un entorno aislado pasa las pruebas de políticas.
+- El teléfono y el documento no aparecen en claro en las columnas del beneficiario; el índice ciego del teléfono usa una llave distinta de la del documento y la configuración rechaza una llave repetida entre bloques (`test_datos_personales.py`, controles 1 y 2).
+- El contacto cifrado copiado a otra persona no se descifra, y solo lo descifra quien la matriz permite: el entregador no, y un beneficiario anulado tampoco entrega su contacto. Todo descifrado pasa por `nucleo.contacto`, incluido el teléfono del enlace de acceso: cada lectura deja su entrada en la bitácora, sin el dato, y si la entrada no se puede escribir no se entrega nada (`test_datos_personales.py`, controles 2 y 7).
+- Sin una versión publicada del aviso de tratamiento no se guarda el beneficiario, y la aceptación queda con su fecha y su versión, también cuando la persona se registra por su cuenta. Quien anula una aceptación firma con su propio nombre, y una anulada conserva su fecha, su autor y su motivo (`test_datos_personales.py`).
+- Una persona es un solo beneficiario vigente por organización, también ante dos registros simultáneos: lo garantiza un índice único en la base (`test_datos_personales.py`).
+- Tras rotar la llave del documento, el seudónimo se compara con la versión que guarda y se recalcula con la vigente cuando la persona lo presenta de nuevo, sea quien opera la organización o el propio comerciante; nunca baja de versión (`test_datos_personales.py`, control 1).
 - gitleaks en cero sobre el repositorio.
 
 ## Marco normativo

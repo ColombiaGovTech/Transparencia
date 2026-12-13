@@ -6,6 +6,8 @@ Entidades del dominio, no un esquema de base de datos. Personas, negocios, ayuda
 erDiagram
   BENEFICIARIO ||--o{ NEGOCIO : tiene
   BENEFICIARIO ||--o{ IDENTIFICADOR_QR : "tiene, uno vigente"
+  BENEFICIARIO ||--o{ ACEPTACION_AVISO : acepta
+  AVISO_TRATAMIENTO ||--o{ ACEPTACION_AVISO : "versión aceptada"
   BENEFICIARIO ||--o{ PUNTAJE : "por tipo de apoyo y periodo"
   PUNTAJE ||--o{ MOTIVO_PUNTAJE : explica
   NEGOCIO }o--|| ZONA : "se ubica en"
@@ -31,6 +33,8 @@ erDiagram
 | Grupo | Entidad | Qué es | Módulo dueño |
 |---|---|---|---|
 | Quién recibe | Beneficiario | Persona registrada. Su documento se guarda como seudónimo y sus datos de contacto, cifrados | Identidad y acceso |
+| | Aviso de tratamiento de datos | Cada versión del texto que se le muestra a la persona, con su fecha de vigencia y el hash de su contenido. Una versión publicada no cambia | Identidad y acceso |
+| | Aceptación del aviso | Cuándo y qué versión del aviso aceptó cada beneficiario. El registro la exige antes de guardar | Identidad y acceso |
 | | Negocio | Establecimiento afectado; un beneficiario puede tener varios. Pertenece a una zona | Registro y canales |
 | | Identificador QR | Código opaco y revocable de cada beneficiario; solo uno vigente | Identidad y acceso |
 | | Puntaje de recepción previa | Probabilidad por tipo de apoyo y periodo. Cada recálculo agrega una fila con el valor, la fecha y la versión de los parámetros; nada se sobrescribe | Puntaje |

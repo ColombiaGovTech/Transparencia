@@ -337,6 +337,17 @@ class SesionJson(SesionBase):
             if col.referencia is not None and valor is not None and valor not in self._a._tablas[col.referencia]:
                 raise Conflicto(f"{t.nombre}.{col.nombre}: {valor} no existe en {col.referencia}.")
 
+    def _comprobar_unico_vigente(self, t: Tabla, fila: Fila) -> None:
+        """El índice único parcial (WHERE anulado_en IS NULL) de PostgreSQL, sobre todas las filas, vistas o no."""
+        unico = esquema.UNICOS_VIGENTES.get(t.nombre)
+        if unico is None or fila["anulado_en"] is not None:
+            return
+        if any(
+            f[t.pk] != fila[t.pk] and f["anulado_en"] is None and all(f[c] == fila[c] for c in unico)
+            for f in self._a._tablas[t.nombre].values()
+        ):
+            raise Conflicto(f"{t.nombre}: ya hay una vigente con esos valores ({', '.join(unico)}).")
+
     def insertar_fila(self, t: Tabla, fila: Fila) -> Fila:
         # El mismo orden que PostgreSQL: primero la política de acceso, después la llave
         # primaria y las referencias. Quien no puede escribir no se entera de qué existe.
@@ -344,12 +355,7 @@ class SesionJson(SesionBase):
             raise Prohibido(f"La sesión no puede insertar en {t.nombre} (política de acceso por fila).")
         if fila[t.pk] in self._a._tablas[t.nombre]:
             raise Conflicto(f"{t.nombre}: ya existe {t.pk}={fila[t.pk]}.")
-        unico = esquema.UNICOS_VIGENTES.get(t.nombre)
-        if unico is not None and any(
-            f["anulado_en"] is None and all(f[c] == fila[c] for c in unico)
-            for f in self._a._tablas[t.nombre].values()
-        ):
-            raise Conflicto(f"{t.nombre}: ya hay una vigente con esos valores ({', '.join(unico)}).")
+        self._comprobar_unico_vigente(t, fila)
         self._comprobar_referencias(t, fila)
         self._antes_de_mutar(t.nombre)
         self._a._tablas[t.nombre][fila[t.pk]] = copy.deepcopy(fila)
@@ -360,6 +366,7 @@ class SesionJson(SesionBase):
         antigua = self._a._tablas[t.nombre][pk]
         if not (politicas.puede_actualizar(t.nombre, self.claims, antigua, nueva, self._ctx) and self._ve(t, nueva)):
             raise Prohibido(f"La sesión no puede modificar {t.nombre} {pk} (política de acceso por fila).")
+        self._comprobar_unico_vigente(t, nueva)
         self._comprobar_referencias(t, nueva)
         self._antes_de_mutar(t.nombre)
         self._a._tablas[t.nombre][pk] = nueva

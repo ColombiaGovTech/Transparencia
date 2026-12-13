@@ -290,12 +290,8 @@ def test_un_conflicto_de_la_capa_de_datos_responde_409_con_el_texto_fijo(
     assert len(contexto_limpio.idempotencia) == 0 and len(contexto_limpio.borradores) == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Pedido al carril 1: quien se registra por su cuenta no ve a los demás, así que el duplicado "
-    "no se detecta sin una función con permisos propios o un índice único en el registro ciudadano.",
-)
 def test_el_mismo_documento_en_dos_registros_propios_responde_409(entorno):
+    """El índice único de (organización, seudónimo) del registro ciudadano (identidad 0008) lo detecta."""
     assert registrar(entorno.api).status_code == 200
     with TestClient(crear_app(), base_url="https://testserver") as otro_navegador:
         r = registrar(otro_navegador, nombre="Otra Persona", telefono="3109998888")

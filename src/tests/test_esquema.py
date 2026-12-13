@@ -31,11 +31,14 @@ def test_las_tablas_se_declaran_despues_de_las_que_referencian():
 
 def test_los_archivos_json_no_se_repiten():
     archivos = [t.archivo for t in esquema.TABLAS.values()]
-    assert len(set(archivos)) == len(archivos) == 13
+    assert len(set(archivos)) == len(archivos) == len(esquema.TABLAS)
 
 
-def test_los_sensibles_son_el_seudonimo_la_version_y_el_contacto():
-    assert set(esquema.tabla("beneficiario").sensibles) == {"seudonimo_documento", "version_llave", "contacto_cifrado"}
+def test_los_sensibles_son_el_seudonimo_la_version_el_contacto_y_el_indice_del_telefono():
+    assert set(esquema.tabla("beneficiario").sensibles) == {
+        "seudonimo_documento", "version_llave", "contacto_cifrado",
+        "telefono_indice_ciego", "telefono_version_indice",
+    }
     assert set(esquema.tabla("registro_ayuda").sensibles) == {"seudonimo_documento", "version_llave", "contacto_cifrado"}
     assert esquema.tabla("negocio").sensibles == ()
 
