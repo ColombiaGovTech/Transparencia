@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 
-from .limites import MAX_FILAS, ArchivoInvalido, validar_tabla
+from .limites import MAX_BYTES_ARCHIVO, MAX_FILAS, MENSAJE_TAMANO, ArchivoInvalido, validar_tabla
 from .tabla import TablaLeida
 
 # --- CONSTANTS ------------------------------------------------------------
@@ -13,6 +13,15 @@ from .tabla import TablaLeida
 SEPARADORES = (",", ";")
 SEPARADOR_POR_DEFECTO = ","
 MENSAJE_CSV_ILEGIBLE = "No se pudo leer el archivo CSV; revise su formato."
+PREFIJOS_INYECCION_CSV = ("=", "+", "-", "@", "\t", "\r")
+
+
+def neutralizar_celda_exportacion(valor: str) -> str:
+    """Neutraliza prefijos de fórmula (`= + - @`) antes de exportar un valor importado a CSV (#43)."""
+    texto = "" if valor is None else str(valor)
+    if texto and texto[0] in PREFIJOS_INYECCION_CSV:
+        return "'" + texto
+    return texto
 
 
 # --- HELPERS --------------------------------------------------------------
@@ -37,6 +46,9 @@ def _elegir_separador(texto: str) -> str:
 
 # Reads CSV rows as text, so formulas are never evaluated.
 def leer_csv(contenido: bytes) -> TablaLeida:
+    # 0. Enforce byte limit directly without relying on callers invoking validar_archivo (#43).
+    if len(contenido) > MAX_BYTES_ARCHIVO:
+        raise ArchivoInvalido(MENSAJE_TAMANO)
     # 1. Decode and pick the separator from the first line.
     texto = _decodificar(contenido)
     lector = csv.reader(io.StringIO(texto, newline=""), delimiter=_elegir_separador(texto))

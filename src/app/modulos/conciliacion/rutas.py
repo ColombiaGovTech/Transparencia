@@ -45,3 +45,29 @@ def senales_de_registro_ciudadano(claims: Claims = Depends(claims_actuales)) -> 
     with errores_http(), datos.sesion(claims) as s:
         filas = contrato.senales_de_registro_ciudadano(s)
     return {"datos": filas, "total": len(filas), "simulado": True}
+
+
+@router.get("/coincidencias/{id}")
+def detalle_coincidencia(id: UUID, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Detalle comparativo de una coincidencia propia de la entidad (CA-8, #16)."""
+    with errores_http(), datos.sesion(claims) as s:
+        return contrato.detalle_de_coincidencia(s, id)
+
+
+@router.get("/umbrales")
+def consultar_umbrales(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Umbrales de conciliación vigentes para la organización (CA-7, #16)."""
+    with errores_http(), datos.sesion(claims) as s:
+        return contrato.umbrales_vigentes(s)
+
+
+class UmbralesEntrada(BaseModel):
+    muy_alta: float
+    media: float
+
+
+@router.put("/umbrales")
+def actualizar_umbrales(entrada: UmbralesEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Actualiza los umbrales de bandas muy alta y media de la organización (CA-7, #16)."""
+    with errores_http(), datos.sesion(claims) as s:
+        return contrato.cambiar_umbrales(s, muy_alta=entrada.muy_alta, media=entrada.media)

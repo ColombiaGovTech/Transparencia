@@ -15,14 +15,35 @@ INDICE_PRESENTACION_INICIAL = 1
 INDICE_PRIMERA_FILA_MUESTRA = 0
 MUESTRA_PARA_EL_MODELO = min(MUESTRA_DE_FILAS, MAX_FILAS_MUESTRA_MODELO)
 _PATRON_CARACTERES_DE_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+_PATRON_PALABRA_PROPIA = re.compile(r"^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{1,}$")
+_VOCABULARIO_ENCABEZADOS = frozenset({
+    "nombre", "apellido", "completo", "comerciante", "beneficiario", "persona", "titular",
+    "representante", "negocio", "comercio", "establecimiento", "empresa", "razon", "social",
+    "documento", "cedula", "identificacion", "nit", "tipo", "numero", "telefono", "celular",
+    "correo", "email", "ciudad", "municipio", "barrio", "comuna", "direccion", "ubicacion",
+    "apoyo", "ayuda", "programa", "descripcion", "monto", "valor", "fecha", "estado",
+    "entrega", "fuente", "origen", "observacion", "observaciones", "notas", "zona", "id",
+})
+
+
+def _parece_nombre_propio(texto: str) -> bool:
+    """Detecta encabezados con dos o más palabras en TitleCase ajenas al vocabulario de columnas (#43)."""
+    palabras = [p for p in re.split(r"[\s,;:/_-]+", texto) if p]
+    if len(palabras) < 2:
+        return False
+    if any(p.lower() in _VOCABULARIO_ENCABEZADOS for p in palabras):
+        return False
+    return all(_PATRON_PALABRA_PROPIA.match(p) for p in palabras)
 
 
 # --- HELPERS --------------------------------------------------------------
 
-# Sanitizes a header by removing controls, limiting length, and masking data-shaped text.
+# Sanitizes a header by removing controls, limiting length, and masking data-shaped text or proper names.
 def _encabezado_seguro(encabezado: str) -> str:
     limpio = _PATRON_CARACTERES_DE_CONTROL.sub(" ", str(encabezado or "")).strip()[:MAX_CARACTERES_ENCABEZADO]
-    return forma_de_celda(limpio) if tiene_forma_de_dato(limpio) else limpio
+    if tiene_forma_de_dato(limpio) or _parece_nombre_propio(limpio):
+        return forma_de_celda(limpio)
+    return limpio
 
 
 # --- MAIN -----------------------------------------------------------------
