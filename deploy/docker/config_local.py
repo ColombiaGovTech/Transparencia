@@ -19,7 +19,7 @@ def generar_configuracion() -> tuple[Path, str]:
     """Escribe `/tmp/appsettings.docker.json` y exporta `APPSETTINGS_PATH`."""
     datos: dict[str, Any] = json.loads(PLANTILLA.read_text(encoding="utf-8"))
 
-    backend = os.environ.get("TRAZA_DATOS_BACKEND", "postgres").strip().lower()
+    backend = os.environ.get("TRAZA_DATOS_BACKEND", "json").strip().lower()
     if backend not in ("postgres", "json"):
         raise ValueError(
             f"TRAZA_DATOS_BACKEND debe ser 'postgres' o 'json' (recibido: {backend!r})."
