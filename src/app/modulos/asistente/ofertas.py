@@ -5,8 +5,8 @@ Don Dato lee las ofertas solo por las dos funciones del contrato del módulo `of
 - `listar_ofertas(sesion, filtros) -> list[oferta pública]`: catálogo vigente, sin datos personales.
 - `ofertas_posibles_para(sesion, negocio_id) -> list[{oferta_codigo, motivos, por_confirmar}]`: cruce por reglas.
 
-La fuente se inyecta al arrancar (`fijar`). Hasta que `oferta` llegue a `main`, se usa
-`OfertasDePrueba`, con ofertas FICTICIAS rotuladas como tales.
+La fuente se inyecta al arrancar (`fijar`): en la API es `oferta.contrato`. `OfertasDePrueba`,
+con ofertas FICTICIAS rotuladas como tales, queda para las pruebas.
 """
 
 from __future__ import annotations

@@ -18,7 +18,7 @@ Las reglas del proyecto pesan sobre esa ayuda: ningún modelo recibe documento, 
 4. Antes de procesar, el texto pasa por el filtro del módulo `conversacion`: documento, celular y clave se retiran. Don Dato no guarda la conversación.
 5. La nota de voz usa la transcripción del ADR 0005, por el contrato de `conversacion`, con el audio solo en memoria. Antes de la primera grabación Don Dato dice qué proveedor recibe el audio, dónde se procesa y que no lo conserva después de transcribirlo, y la persona elige entre hablar o escribir. Sin llave del proveedor, el micrófono no aparece.
 6. La respuesta hablada usa la síntesis de voz del navegador, con preferencia por las voces que corren en el equipo. Las respuestas sobre el negocio o la entrega de la persona solo se leen con esas voces locales.
-7. Las ofertas llegan por un puerto con la firma del contrato de `oferta` (`listar_ofertas`, `ofertas_posibles_para`), inyectado al arrancar. Mientras `oferta` no esté en `main`, el puerto usa un doble de prueba con ofertas ficticias. Una oferta que cruza con el negocio se muestra como "posible", con sus motivos, y la entidad confirma antes de avisar.
+7. Las ofertas llegan por un puerto con la firma del contrato de `oferta` (`listar_ofertas`, `ofertas_posibles_para`), inyectado al arrancar desde el contrato del módulo de ofertas ([ADR 0016](./0016-catalogo-de-oferta-y-cruce-por-reglas.md)). Las pruebas usan un doble con ofertas ficticias. Una oferta que cruza con el negocio se muestra como "posible", con sus motivos, y la entidad confirma antes de avisar.
 8. Don Dato no crea, cambia ni anula datos. Puede proponer ir a otra pantalla con un botón que la persona toca.
 
 ## Alternativas consideradas
@@ -33,13 +33,12 @@ Las reglas del proyecto pesan sobre esa ayuda: ningún modelo recibe documento, 
 ### Positivas
 - Ninguna pregunta sale de TRAZA salvo la nota de voz, y esa con aviso y por decisión de la persona.
 - Cada respuesta se puede auditar contra el texto curado de su pantalla.
-- El cambio del doble de ofertas al contrato real es una línea en el arranque del módulo.
+- Las ofertas llegan solo por el contrato del módulo de ofertas; las pruebas lo reemplazan con un doble.
 
 ### Negativas / Trade-offs
 - Las preguntas fuera de lo curado no tienen respuesta; hay que mantener los textos cuando cambia una pantalla.
 - La calidad de la voz depende del navegador y del equipo de cada persona; sin voces locales, las respuestas privadas quedan solo escritas.
 
 ### Riesgos o acciones de seguimiento
-- Cuando `oferta` llegue a `main`, conectar el puerto al contrato real y retirar el doble.
 - Cuando se fusione el adaptador de Telegram, evaluar si Don Dato atiende también por ese canal.
 - Contar las preguntas sin respuesta por pantalla, sin guardar su texto, para ampliar las ayudas.

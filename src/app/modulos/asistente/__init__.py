@@ -4,11 +4,12 @@ from __future__ import annotations
 
 
 def iniciar() -> None:
-    """Conecta la fuente de ofertas al arrancar la API.
+    """Conecta la fuente de ofertas al arrancar la API: el contrato del módulo `oferta` (ADR 0016).
 
-    Mientras el módulo `oferta` no esté en `main`, Don Dato usa el doble de prueba con la misma
-    firma de su contrato. Cuando llegue, esta función registra `oferta.contrato` y el doble se retira.
+    `oferta.contrato` expone `listar_ofertas(sesion, filtros)` y `ofertas_posibles_para(sesion,
+    negocio_id)`, la misma firma del puerto. Las pruebas pueden fijar `ofertas.OfertasDePrueba()`.
     """
+    from ..oferta import contrato as oferta
     from . import ofertas
 
-    ofertas.fijar(ofertas.OfertasDePrueba())
+    ofertas.fijar(oferta)
