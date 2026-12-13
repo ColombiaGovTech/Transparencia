@@ -52,6 +52,15 @@ cd src && ~/.venvs/traza/bin/python -m pytest tests/test_guion_demo.py -s
 
 Con `-s` la prueba imprime el nivel que corrió cada paso. Hoy todos salen como `SIMULADO hasta ...`; el guion está listo cuando ninguno de los pasos 1 a 6, 8 y 9 lo dice.
 
+En modo simulado las reglas del paso (un QR ajeno se rechaza, una entrega no se confirma dos veces) se comprueban contra la simulación y no prueban nada del sistema. Dos controles evitan que eso pase inadvertido:
+
+- `ETAPAS_SIMULADAS`, al inicio de la prueba, lista cada etapa que hoy puede correr simulada con el issue que la hace real. Quien cierra el issue quita la etapa de la lista en el mismo PR; desde entonces la prueba falla si esa etapa vuelve a correr simulada. Si una etapa ya corre real y sigue en la lista, la prueba emite un aviso para quitarla.
+- Con `TRAZA_GUION_ESTRICTO=1` la prueba falla si queda cualquier etapa simulada y nombra cada una con su issue. Es la comprobación del criterio de terminado del MVP: el guion corre sin pasos simulados en la parte imprescindible.
+
+```bash
+cd src && TRAZA_GUION_ESTRICTO=1 ~/.venvs/traza/bin/python -m pytest tests/test_guion_demo.py
+```
+
 Cuando un carril reemplaza su simulación y la prueba falla, la falla señala un desajuste entre su implementación y lo que el guion necesita: se corrige la implementación o se acuerda el cambio de contrato en el issue 03, no se ajusta la prueba para que pase.
 
 ## Pasos de lectura contra staging
