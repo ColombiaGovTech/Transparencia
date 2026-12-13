@@ -109,8 +109,8 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | conversacion | `procesar_mensaje`, `obtener_conversacion` | sin implementar | #23 |
 | ingesta | `importar_archivo`, `registros_de_ayuda_de` | simulada | #15 |
 | ingesta | `previsualizar_archivo`, `resumen_importacion`, `registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` (agregadas) | simulada | #15 |
-| conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | simulada | #16 |
-| conciliacion | `coincidencias_de`, `senales_de_registro_ciudadano` (agregadas) | simulada | #16 |
+| conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | motor real, estado en memoria | #16 (tablas `coincidencia` y `umbral_conciliacion`, pedidas al carril 1 en el #12) |
+| conciliacion | `coincidencias_de`, `senales_de_registro_ciudadano`, `detalle_de_coincidencia`, `umbrales_vigentes`, `cambiar_umbrales` (agregadas) | motor real, estado en memoria | #16 |
 | puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | simulada | #17 |
 | puntaje | `puntajes_ordenados` (agregada) | simulada | #17 |
 | entregas | `crear_programa`, `crear_jornada`, `asignar_entregador`, `asignar_entregador_a_varias`, `quitar_de_jornada`, `cancelar_jornada`, `candidatos_de_jornada`, `incluir_en_jornada`, `mis_entregas` | real | #18 (estado de la jornada, varias celdas e historial en tabla, pedidos al carril 1 en el #12) |
@@ -131,12 +131,12 @@ El mapa operativo (#21) y el portal de la entidad (#14) no son funciones de cont
 | identidad | Guarda el seudónimo del documento y el contacto cifrado. El QR sale de un identificador y una versión, con una etiqueta que impide inventarlo, y emitir uno nuevo invalida el anterior. Quien se registra por su cuenta recibe su membresía de comerciante en el registro ciudadano; tomar un registro la pasa a la entidad. | El QR de otra organización no resuelve; un QR alterado o inventado no resuelve. El QR simulado trae el identificador dentro del código (en minúsculas, para que el azar no forme un tipo de documento); el real es opaco (regla 2). Una entidad no ve un registro ciudadano que no tomó. |
 | registro | `registrar_comerciante` hace el registro propio en una transacción; `negocios_de_zona` lista los negocios que la sesión ve. La zona la asigna `registrar_negocio`, que ya es real (#39). | Un punto fuera de la malla queda sin zona; cinco negocios de una persona cuentan una. |
 | ingesta | Lee CSV (coma o punto y coma, UTF-8 o Windows-1252) y XLSX con título antes de los encabezados, propone el mapeo por nombre de columna y valida fila por fila. | Una columna dudosa queda sin mapear; una fila con problema no se guarda y sale con su motivo; repetir la importación no duplica; la certeza de la fuente se topa en 0,90. |
-| conciliacion | Propone por igualdad exacta del seudónimo: banda muy alta, puntaje 1. Señala los registros ciudadanos que podrían ser los de personas que la entidad ya conoce. | Ninguna vinculación se crea sin que una persona identificada la confirme; el cruce entre entidades devuelve solo "posible duplicado" o "posible complemento"; la señal del registro ciudadano no lleva datos personales. |
+| conciliacion | Usa el motor de `conciliacion/motor.py` (ADR 0006): documento y teléfono exactos, nombre, representante y dirección con comparación difusa, ubicación e identificador de la fuente como apoyo, puntaje con motivos y tres bandas con umbrales por organización. Lo que no tiene tabla (resoluciones y umbrales) vive en memoria. Señala los registros ciudadanos que podrían ser los de personas que la entidad ya conoce. | Ninguna vinculación se crea sin que una persona identificada la confirme; un teléfono compartido solo llega a la banda media; el cruce entre entidades devuelve solo "posible duplicado" o "posible complemento"; la señal del registro ciudadano no lleva datos personales. |
 | puntaje | Aplica la fórmula del ADR 0007 (`1 - producto de (1 - peso x certeza)`) sobre entregas, ayudas vinculadas y coincidencias sin resolver, más lo que suman otras entidades. | Repetir el cálculo da lo mismo; una evidencia nueva no baja el valor; la evidencia ajena es una sola línea sin detalle; un entregador o un comerciante recibe `Prohibido`. |
 | entregas | Valida las transiciones del diagrama de estados, guarda el historial en memoria y confirma solo con un QR vigente de esa entrega. | Ningún estado salta a confirmada sin QR; repetir con la misma clave de idempotencia no agrega un evento. |
 | observatorio | Calcula cifras por zona y ciudad con k de 5 personas distintas, supresión secundaria y la prueba de reidentificación por diferencia. | Una cifra de 1 a 4 sale como "menos de 5"; el cero se publica; si la prueba falla, no se publica. |
 
-Lo que no tiene tabla vive en memoria del proceso (`nucleo/simulacion.py`): QR emitidos y revocados, coincidencias rechazadas, historial de entregas, resumen de importaciones, claves de idempotencia y el último corte. Se pierde al reiniciar y las pruebas lo limpian en cada caso. Los registros, las entregas y los demás datos sí pasan por el repositorio, así que respetan las políticas, la anulación y la auditoría.
+Lo que no tiene tabla vive en memoria del proceso (`nucleo/simulacion.py`): QR emitidos y revocados, resoluciones de coincidencias y umbrales de conciliación, historial de entregas, resumen de importaciones, claves de idempotencia y el último corte. Se pierde al reiniciar y las pruebas lo limpian en cada caso. Los registros, las entregas y los demás datos sí pasan por el repositorio, así que respetan las políticas, la anulación y la auditoría.
 
 ### Funciones agregadas a los contratos
 
@@ -153,6 +153,7 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `ingesta.registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` | conciliación y puntaje |
 | `conciliacion.coincidencias_de` | puntaje |
 | `conciliacion.senales_de_registro_ciudadano` | la entidad que debe saber que hay un registro por tomar |
+| `conciliacion.detalle_de_coincidencia`, `umbrales_vigentes`, `cambiar_umbrales` | la pantalla de revisión de coincidencias (CA-7 y CA-8) |
 | `puntaje.puntajes_ordenados` | la lista de candidatos con su probabilidad |
 | `entregas.listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` | puntaje, conciliación, observatorio |
 | `entregas.lista_de_jornada`, `candidatos_de_jornada`, `incluir_en_jornada` | flujo C, paso 1 |
@@ -170,6 +171,8 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `puntaje.puntaje_de`, `recalcular` | Las columnas quedan fijadas en `puntaje.contrato.COLUMNAS`. El valor se llama `probabilidad`. |
 | `observatorio.cifras_por_zona` | Una fila por zona con una cifra por métrica: el número, "menos de 5" o "reservado". |
 | `conciliacion` | La banda se llama "muy alta", "media" o "baja", como en el ADR 0006. |
+| `conciliacion.buscar_coincidencias`, `coincidencias_de` | Ya no hay una sola coincidencia por documento con puntaje 1: un registro puede tener varias, de cualquier banda, y trae las de cualquier estado. El puntaje del documento exacto sigue siendo 1, pero un teléfono compartido o un nombre parecido producen coincidencias de banda media con otra persona del padrón. Quien las consume (puntaje, entregas) no debe suponer una coincidencia por registro ni puntaje 1. Cada fila agrega `accion`, `umbrales`, `limitada_a_baja`, `version_de_parametros`, `resuelta_por` y `resuelta_en`, y cada motivo agrega `similitud` y `aporte` (`distancia_m` en la ubicación). |
+| `conciliacion.resolver_coincidencia` | Una coincidencia de banda baja no se resuelve (`Conflicto`). Repetir la misma resolución devuelve la primera, con su autor; resolver al revés es `Conflicto`. Un rechazo se recuerda por los valores comparados: mientras no cambie alguno, la misma pareja no se vuelve a proponer. |
 
 ### Errores de `confirmar_con_qr`
 
@@ -183,6 +186,22 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | Entrega ya confirmada, con otra clave o sin clave | `Conflicto` | 409 |
 | Misma clave de idempotencia que la primera petición | resultado de la primera, sin evento nuevo | 200 |
 | `aceptacion_beneficiario=False` | la entrega pasa a observada y no se confirma | 200 |
+
+### Lo que devuelve la conciliación (#16)
+
+Las funciones usan el motor de `conciliacion/motor.py` sobre los registros de ayuda y el padrón de la organización, sin modelo de lenguaje y sin red. El padrón es el que la sesión ve: los beneficiarios de la entidad y los registros ciudadanos que tomó. Cada coincidencia es un par (registro de ayuda, beneficiario) con un identificador estable, su puntaje de 0 a 1, su banda, su acción, sus motivos y su estado.
+
+| Banda | Cuándo | Acción |
+| --- | --- | --- |
+| muy alta | puntaje desde el umbral de la organización, con documento exacto o un nombre claramente igual | `proponer_vinculacion`; si el registro tiene dos coincidencias muy altas, o la persona dos registros, `revision_humana` (CL-5) |
+| media | puntaje entre los dos umbrales, o un teléfono compartido sin más evidencia fuerte | `revision_humana` |
+| baja | por debajo del umbral medio | `mantener_separados`: no está en la cola y no se resuelve |
+
+Los umbrales son por organización, empiezan en 0,85 y 0,60 (sin calibrar) y los cambia quien opera la entidad con `cambiar_umbrales`, que deja `umbral.cambiar` en la auditoría con los valores de antes y de después. Los pesos son del sistema y llevan versión (`version_de_parametros`): documento 1, teléfono 0,50, nombre del negocio 0,55, representante 0,45, dirección 0,30, ubicación y identificador de la fuente 0,25. El documento exacto vale 1 para que una coincidencia por documento exacto, aún sin resolver, siga contando como certeza 1 en el puntaje (ADR 0007).
+
+Una coincidencia trae los motivos con la similitud y el aporte de cada campo. La lista (`buscar_coincidencias`, `coincidencias_de`) no lleva valores personales. `detalle_de_coincidencia` agrega, solo para nombre del negocio, representante y dirección, el valor de cada lado, que son datos de la propia entidad; del documento y el teléfono muestra únicamente si coinciden, y de la ubicación la distancia en metros, nunca las coordenadas. Todas son solo para entidades: el rol consulta lee y no resuelve.
+
+Dos cosas siguen simuladas y por eso las funciones conservan la marca `# SIMULADO`. Las coincidencias se recalculan al consultar, porque no hay tabla `coincidencia`. Y las resoluciones y los umbrales viven en memoria del proceso (`conciliacion/estado.py`): no viajan con la transacción de la sesión, de modo que si la sesión se revierte después de que la función devolvió, el rechazo o el umbral quedan vigentes sin su asiento de auditoría, y cada proceso del servidor tiene los suyos. Las tablas `coincidencia` y `umbral_conciliacion`, con su evento de coincidencia propuesta, las pide el carril de conciliación al de identidad y núcleo en el #12.
 
 ### Registro ciudadano, toma y permisos nuevos
 
