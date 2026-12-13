@@ -34,29 +34,56 @@ CREATE POLICY identificador_qr_ver ON traza.identificador_qr FOR SELECT TO traza
     USING (traza.claim_rol() = 'comerciante' AND EXISTS (
         SELECT 1 FROM traza.beneficiario b
         WHERE b.id = beneficiario_id AND b.usuario_id = traza.claim_usuario()));
+-- Las columnas van calificadas con el nombre de la tabla: sin calificar, `organizacion_id`
+-- dentro de la subconsulta sería la de beneficiario y la condición siempre se cumpliría.
 CREATE POLICY identificador_qr_insertar ON traza.identificador_qr FOR INSERT TO traza_aplicacion
-    WITH CHECK (traza.claim_rol() = 'comerciante' AND EXISTS (
+    WITH CHECK (traza.claim_rol() = 'comerciante' AND identificador_qr.anulado_en IS NULL AND EXISTS (
         SELECT 1 FROM traza.beneficiario b
-        WHERE b.id = beneficiario_id AND b.usuario_id = traza.claim_usuario()
-          AND b.organizacion_id = organizacion_id AND b.anulado_en IS NULL));
+        WHERE b.id = identificador_qr.beneficiario_id AND b.usuario_id = traza.claim_usuario()
+          AND b.organizacion_id = identificador_qr.organizacion_id AND b.anulado_en IS NULL));
+-- Revocar: el comerciante anula su QR a su nombre. Qué cambia de la fila lo acota el disparador.
 CREATE POLICY identificador_qr_actualizar ON traza.identificador_qr FOR UPDATE TO traza_aplicacion
     USING (traza.claim_rol() = 'comerciante' AND EXISTS (
         SELECT 1 FROM traza.beneficiario b
-        WHERE b.id = beneficiario_id AND b.usuario_id = traza.claim_usuario()))
-    WITH CHECK (traza.claim_rol() = 'comerciante' AND EXISTS (
+        WHERE b.id = identificador_qr.beneficiario_id AND b.usuario_id = traza.claim_usuario()))
+    WITH CHECK (traza.claim_rol() = 'comerciante'
+                AND (identificador_qr.anulado_por IS NULL OR identificador_qr.anulado_por = traza.claim_usuario())
+                AND EXISTS (
         SELECT 1 FROM traza.beneficiario b
-        WHERE b.id = beneficiario_id AND b.usuario_id = traza.claim_usuario()));
+        WHERE b.id = identificador_qr.beneficiario_id AND b.usuario_id = traza.claim_usuario()));
+
+-- De un QR solo cambian las marcas de anulación: no se rota en el sitio ni se reasigna. Un
+-- código nuevo es una fila nueva, y el anterior queda revocado como rastro (#24 CA-6, CA-11).
+CREATE OR REPLACE FUNCTION traza.identificador_qr_solo_anula() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF (to_jsonb(NEW) - 'anulado_en' - 'anulado_por' - 'anulado_motivo')
+       IS DISTINCT FROM (to_jsonb(OLD) - 'anulado_en' - 'anulado_por' - 'anulado_motivo') THEN
+        RAISE EXCEPTION 'De un QR solo cambian las marcas de anulación.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION traza.identificador_qr_solo_anula() FROM PUBLIC;
+CREATE TRIGGER trg_identificador_qr_solo_anula BEFORE UPDATE ON traza.identificador_qr
+    FOR EACH ROW EXECUTE FUNCTION traza.identificador_qr_solo_anula();
 
 -- El dueño (quien migra) opera la tabla desde las funciones de abajo; RLS forzado lo alcanza.
 DO $$
 BEGIN
     EXECUTE format('CREATE POLICY identificador_qr_dueno ON traza.identificador_qr FOR ALL TO %I '
                    'USING (true) WITH CHECK (true)', current_user);
+    -- El disparador de abajo deja en la auditoría la anulación en cascada del QR.
+    EXECUTE format('CREATE POLICY auditoria_dueno_insertar ON traza.auditoria FOR INSERT TO %I '
+                   'WITH CHECK (true)', current_user);
 END
 $$;
 
 -- Resolución con permisos propios: solo un entregador, solo el id del beneficiario de un QR
--- vigente. Revocado, inexistente o sin permiso: NULL, la misma respuesta (#24 CL-2). Si ese
+-- vigente, y solo si el QR es de su organización o de un registro ciudadano que su organización
+-- tomó. Revocado, inexistente o sin permiso: NULL, la misma respuesta (#24 CL-2). Si ese
 -- entregador puede usar el QR en una entrega concreta lo valida el escaneo (#19).
 CREATE OR REPLACE FUNCTION traza.resolver_qr(p_huellas bytea[])
 RETURNS uuid
@@ -67,6 +94,10 @@ AS $$
     WHERE q.codigo_hmac = ANY (p_huellas) AND q.anulado_en IS NULL
       AND traza.claim_rol() = 'entregador'
       AND traza.claim_organizacion() IS NOT NULL AND traza.claim_usuario() IS NOT NULL
+      AND (q.organizacion_id = traza.claim_organizacion()
+           OR EXISTS (SELECT 1 FROM traza.toma_registro t
+                      WHERE t.beneficiario_id = q.beneficiario_id
+                        AND t.organizacion_id = traza.claim_organizacion() AND t.anulado_en IS NULL))
     LIMIT 1
 $$;
 REVOKE ALL ON FUNCTION traza.resolver_qr(bytea[]) FROM PUBLIC;
@@ -79,6 +110,11 @@ CREATE OR REPLACE FUNCTION traza.anular_qr_del_beneficiario() RETURNS trigger
 AS $$
 BEGIN
     IF OLD.anulado_en IS NULL AND NEW.anulado_en IS NOT NULL THEN
+        INSERT INTO traza.auditoria (accion, entidad, entidad_id, detalle)
+        SELECT 'identificador_qr.anular', 'identificador_qr', q.id::text,
+               jsonb_build_object('motivo', 'se anuló el registro del beneficiario', 'beneficiario_id', NEW.id::text)
+          FROM traza.identificador_qr q
+         WHERE q.beneficiario_id = NEW.id AND q.anulado_en IS NULL;
         UPDATE traza.identificador_qr q
            SET anulado_en = NEW.anulado_en, anulado_por = NEW.anulado_por,
                anulado_motivo = 'se anuló el registro del beneficiario'

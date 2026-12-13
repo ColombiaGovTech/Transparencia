@@ -206,6 +206,7 @@ class SesionJson(SesionBase):
             es_registro_ciudadano=self._es_registro_ciudadano,
             registros_tomados=self._registros_tomados,
             es_beneficiario_ciudadano=self._es_beneficiario_ciudadano,
+            organizacion_del_beneficiario_vigente=self._organizacion_del_beneficiario_vigente,
         )
 
     def acceso(self) -> AccesoJson:
@@ -249,6 +250,10 @@ class SesionJson(SesionBase):
             if f["organizacion_id"] == organizacion_id and f["anulado_en"] is None
         }
 
+    def _organizacion_del_beneficiario_vigente(self, beneficiario_id: str | None) -> str | None:
+        fila = self._a._tablas["beneficiario"].get(beneficiario_id) if beneficiario_id else None
+        return None if fila is None or fila["anulado_en"] is not None else fila["organizacion_id"]
+
     def _es_beneficiario_ciudadano(self, beneficiario_id: str | None) -> bool:
         fila = self._a._tablas["beneficiario"].get(beneficiario_id) if beneficiario_id else None
         return fila is not None and self._es_registro_ciudadano(fila["organizacion_id"])
@@ -259,9 +264,12 @@ class SesionJson(SesionBase):
         c = self.claims
         if c.rol != ROL_ENTREGADOR or c.organizacion_id is None or c.usuario_id is None:
             return None
+        org = str(c.organizacion_id)
         for q in self._a._tablas["identificador_qr"].values():
             if q["anulado_en"] is None and q["codigo_hmac"] in buscadas:
-                return str(q["beneficiario_id"])
+                if q["organizacion_id"] == org or q["beneficiario_id"] in self._registros_tomados(org):
+                    return str(q["beneficiario_id"])
+                return None
         return None
 
     def organizacion_ciudadana(self) -> str | None:
@@ -339,6 +347,9 @@ class SesionJson(SesionBase):
         for pk, q in self._a._tablas["identificador_qr"].items():
             if q["beneficiario_id"] == beneficiario_id and q["anulado_en"] is None:
                 self._antes_de_mutar("identificador_qr")
+                self.insertar_auditoria("identificador_qr.anular", "identificador_qr", pk, {
+                    "motivo": "se anuló el registro del beneficiario", "beneficiario_id": beneficiario_id,
+                })
                 self._a._tablas["identificador_qr"][pk] = {
                     **q, "anulado_en": marcas["anulado_en"], "anulado_por": marcas["anulado_por"],
                     "anulado_motivo": "se anuló el registro del beneficiario",

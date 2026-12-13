@@ -194,3 +194,94 @@ def test_la_aplicacion_no_lee_la_tabla_saltandose_la_politica(base_pg):
         conn.execute("SET ROLE traza_aplicacion")
         conn.execute("SELECT set_config('traza.rol', 'entregador', false)")
         assert conn.execute("SELECT count(*) FROM traza.identificador_qr").fetchone()[0] == 0
+
+
+# ------------------------------------------------ revisión de seguridad del PR #57
+
+def _fila_qr(org: str, beneficiario: str) -> dict:
+    codigo = qr.nuevo_codigo()
+    fila_id = str(uuid.uuid4())
+    huella, version = qr.huella(codigo)
+    return {
+        "id": fila_id, "organizacion_id": org, "beneficiario_id": beneficiario,
+        "codigo_hmac": base64.b64encode(huella).decode(), "version_llave": version,
+        "codigo_cifrado": base64.b64encode(qr.cifrar_codigo(codigo, fila_id)).decode(),
+    }
+
+
+def test_el_comerciante_no_crea_su_qr_en_otra_organizacion(almacen, personas, ids):
+    """Hallazgo 1 (alta): la política comparaba la organización del beneficiario consigo misma."""
+    with almacen.sesion(personas["comerciante_a"]) as s:
+        for v in s.repo("registro").listar("identificador_qr"):
+            s.repo("registro").anular("identificador_qr", v["id"], "para la prueba")
+    with pytest.raises(Prohibido):
+        with almacen.sesion(personas["comerciante_a"]) as s:
+            s.repo("registro").insertar("identificador_qr", _fila_qr(ids.org_b, _juan(ids)))
+
+
+@pytest.mark.parametrize("columna", ["codigo_hmac", "codigo_cifrado", "version_llave", "beneficiario_id", "organizacion_id"])
+def test_un_qr_no_se_rota_ni_se_reasigna_en_el_sitio(almacen, personas, ids, columna):
+    """Hallazgo 2: un código nuevo es una fila nueva; el anterior queda revocado como rastro."""
+    codigo, fila = emitir(almacen, personas["comerciante_a"], _juan(ids), ids.org_a)
+    otra = _fila_qr(ids.org_b, ids.marta)
+    otra["version_llave"] = 2
+    from app.nucleo.datos.protocolo import ValorInvalido
+
+    with pytest.raises((ValorInvalido, Prohibido)):
+        with almacen.sesion(personas["comerciante_a"]) as s:
+            s.repo("registro").actualizar("identificador_qr", fila, {columna: otra[columna]})
+    assert resolver(almacen, personas["entregador_a"], codigo) == _juan(ids)
+
+
+@pytest.mark.postgres
+def test_con_sql_directo_el_comerciante_no_cambia_columnas_ni_suplanta_al_autor(base_pg, personas, ids):
+    """Hallazgo 3: la regla vive en la base, no solo en el repositorio."""
+    almacen = AlmacenPostgres(pool=base_pg.pool)
+    datos.reiniciar(almacen)
+    _, fila = emitir(almacen, personas["comerciante_a"], _juan(ids), ids.org_a)
+    from app.nucleo import db
+
+    c = personas["comerciante_a"]
+    with pytest.raises(errors.InsufficientPrivilege):
+        with db.transaccion(c, pool=base_pg.pool) as conn:
+            conn.execute("UPDATE traza.identificador_qr SET organizacion_id = %s WHERE id = %s", (ids.org_b, fila))
+    with pytest.raises(errors.InsufficientPrivilege):  # anular a nombre de otro
+        with db.transaccion(c, pool=base_pg.pool) as conn:
+            conn.execute(
+                "UPDATE traza.identificador_qr SET anulado_en = now(), anulado_por = %s, anulado_motivo = 'x'"
+                " WHERE id = %s", (str(uuid.uuid4()), fila))
+    with db.transaccion(c, pool=base_pg.pool) as conn:  # a su nombre, sí
+        conn.execute(
+            "UPDATE traza.identificador_qr SET anulado_en = now(), anulado_por = %s, anulado_motivo = 'lo perdí'"
+            " WHERE id = %s", (str(c.usuario_id), fila))
+
+
+def test_un_entregador_de_otra_organizacion_no_resuelve(almacen, personas, ids, semilla):
+    """Hallazgo 4: solo el entregador de la organización del QR o de una que tomó el registro."""
+    codigo, _ = emitir(almacen, personas["comerciante_a"], _juan(ids), ids.org_a)
+    fila_b = next(f for f in semilla["usuario_organizacion"]
+                  if f["rol"] == "entregador" and f["organizacion_id"] == ids.org_b)
+    entregador_b = Claims(uuid.UUID(fila_b["usuario_id"]), uuid.UUID(ids.org_b), "entregador")
+    assert resolver(almacen, entregador_b, codigo) is None
+    assert resolver(almacen, personas["entregador_a"], codigo) == _juan(ids)
+
+
+def test_no_se_crea_qr_para_un_beneficiario_anulado(almacen, personas, ids):
+    """Hallazgo 5: JSON y PostgreSQL responden igual."""
+    with almacen.sesion(personas["entidad_a"]) as s:
+        s.repo("identidad").anular("beneficiario", _juan(ids), "registro duplicado")
+    with pytest.raises(Prohibido):
+        with almacen.sesion(personas["comerciante_a"]) as s:
+            s.repo("registro").insertar("identificador_qr", _fila_qr(ids.org_a, _juan(ids)))
+
+
+def test_la_anulacion_en_cascada_queda_en_la_auditoria(almacen, personas, ids):
+    """Hallazgo 6: cada revocación del QR deja su entrada, también la que causa anular el registro."""
+    _, fila = emitir(almacen, personas["comerciante_a"], _juan(ids), ids.org_a)
+    with almacen.sesion(personas["entidad_a"]) as s:
+        s.repo("identidad").anular("beneficiario", _juan(ids), "registro duplicado")
+    with almacen.sesion(personas["admin_a"]) as s:
+        entradas = [f for f in s.repo("auditoria").listar_auditoria()
+                    if f["accion"] == "identificador_qr.anular" and f["entidad_id"] == fila]
+    assert len(entradas) == 1
+    assert entradas[0]["usuario_id"] == str(personas["entidad_a"].usuario_id)

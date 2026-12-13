@@ -43,6 +43,8 @@ class Contexto:
     # Si el beneficiario existe y pertenece a la organización de registro ciudadano. La entidad
     # que toma no puede leerlo todavía: en PostgreSQL es una función con permisos propios.
     es_beneficiario_ciudadano: Callable[[str | None], bool]
+    # Organización de un beneficiario vigente (sin anular), o None.
+    organizacion_del_beneficiario_vigente: Callable[[str | None], str | None]
 
 
 Regla = Callable[[Claims, Fila, Contexto], bool]
@@ -95,11 +97,16 @@ def _del_comerciante(c: Claims, f: Fila, x: Contexto) -> bool:
 
 
 def _qr_del_comerciante(c: Claims, f: Fila, x: Contexto) -> bool:
-    """El QR del beneficiario del comerciante de la sesión. Nadie más lo ve ni lo escribe (#12 CA-18, #24 CA-8)."""
+    """El QR del beneficiario del comerciante de la sesión. Nadie más lo ve (#12 CA-18, #24 CA-8)."""
     return (
         c.rol == ROL_COMERCIANTE and c.usuario_id is not None
         and f.get("beneficiario_id") in x.beneficiarios_del_usuario(str(c.usuario_id))
     )
+
+
+def _qr_lo_escribe_el_comerciante(c: Claims, f: Fila, x: Contexto) -> bool:
+    """Lo crea o lo revoca el comerciante, y una anulación queda a su nombre (identificador_qr_actualizar)."""
+    return _qr_del_comerciante(c, f, x) and f.get("anulado_por") in (None, str(c.usuario_id))
 
 
 def _admin_de_la_organizacion(c: Claims, f: Fila, x: Contexto) -> bool:
@@ -139,7 +146,7 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
         _de_entidad,
     ),
     "zona": (lambda c, f, x: c.rol is not None, None),
-    "identificador_qr": (_qr_del_comerciante, _qr_del_comerciante),
+    "identificador_qr": (_qr_del_comerciante, _qr_lo_escribe_el_comerciante),
 }
 
 
@@ -162,6 +169,11 @@ EXIGIR_AL_INSERTAR: dict[str, Regla] = {
     "toma_registro": lambda c, f, x: (
         c.usuario_id is not None and f.get("tomado_por") == str(c.usuario_id)
         and f.get("anulado_por") is None and x.es_beneficiario_ciudadano(f.get("beneficiario_id"))
+    ),
+    # Un QR nace vigente, para un beneficiario vigente y en la organización de ese beneficiario.
+    "identificador_qr": lambda c, f, x: (
+        f.get("anulado_en") is None
+        and x.organizacion_del_beneficiario_vigente(f.get("beneficiario_id")) == f.get("organizacion_id")
     ),
 }
 

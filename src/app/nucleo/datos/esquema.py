@@ -276,6 +276,8 @@ INMUTABLES = ("creado_en", "anulado_en", "anulado_por", "anulado_motivo", "organ
 # quién la hizo y por qué, y solo se anula.
 INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
     "toma_registro": ("beneficiario_id", "tomado_por", "motivo"),
+    # Un QR no se rota ni se reasigna en el sitio: se revoca y se crea otro (#24 CA-6).
+    "identificador_qr": ("organizacion_id", "beneficiario_id", "codigo_hmac", "version_llave", "codigo_cifrado"),
 }
 
 # Combinaciones de columnas que no se repiten entre las filas vigentes (sin anular). En SQL es un
