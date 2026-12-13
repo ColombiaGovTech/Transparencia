@@ -38,12 +38,15 @@ def test_telegram_pide_el_documento_y_lo_recibe_en_un_solo_mensaje(monkeypatch: 
         enviar(indice, texto)
     pregunta = enviar(11009, "987654321")
     assert "tipo de documento" in pregunta.lower()
-    resumen = enviar(11010, "CC 987654321")
+    pregunta = enviar(11010, "CC 987654321")
+    assert "clave de 6 dígitos" in pregunta.lower()
+    enviar(11011, "482913")
+    resumen = enviar(11012, "482913")
     assert "Tipo de documento: CC" in resumen
     assert "Número de documento: terminado en 321" in resumen
     assert "resumen" in resumen.lower()
-    enviar(11011, "sí")
-    cierre = enviar(11012, "sí")
+    enviar(11013, "sí")
+    cierre = enviar(11014, "sí")
     assert "registro" in cierre.lower()
     assert "número de solicitud" in cierre.lower()
     assert "código QR es" in cierre
@@ -73,11 +76,11 @@ def test_telegram_no_duplica_si_cambia_el_nombre_pero_no_el_documento(monkeypatc
         enviar(base, chat, "/start")
         respuestas = [
             nombre, "Panadería La Niña", "Cali", "San Pedro (Centro)", "Calle 1 # 2-3",
-            "local destruido", "3001112233", "CC 555000111", "sí",
+            "local destruido", "3001112233", "CC 555000111", "482913", "482913", "sí",
         ]
         for indice, texto in enumerate(respuestas, start=base + 1):
             enviar(indice, chat, texto)
-        return enviar(base + 11, chat, "sí")
+        return enviar(base + 12, chat, "sí")
 
     recorrer(12001, 100200, "Ana Ficticia")
     cierre = recorrer(12021, 100201, "Otra Persona Distinta")
