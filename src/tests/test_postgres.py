@@ -22,6 +22,7 @@ from app.nucleo.claims import Claims
 from app.nucleo.datos import esquema
 from app.nucleo.datos.json_store import AlmacenJson
 from app.nucleo.datos.postgres_store import AlmacenPostgres, cargar_semilla, sin_rls_para_semilla
+from app.nucleo.datos.semilla import leer_semilla
 from app.nucleo.migrar import MigracionInvalida, descubrir, estado, migrar
 
 from .conftest import CLAVE_CONEXION, SRC
@@ -105,7 +106,11 @@ def test_con_set_role_pero_sin_claims_no_se_ve_ninguna_fila(base_pg):
 
 def test_las_organizaciones_para_simulacion_devuelven_solo_ids(base_pg, ids):
     almacen = AlmacenPostgres(pool=base_pg.pool)
-    assert almacen.ids_de_organizaciones() == sorted([ids.org_a, ids.org_b, ids.org_ciudadana])
+    # Todas las organizaciones vigentes de la semilla: las tres originales y las secretarías
+    # ficticias de Pereira y Manizales que trajo el observatorio de tres ciudades (#133).
+    vigentes = sorted(str(f["id"]) for f in leer_semilla()["organizacion"] if not f.get("anulado_en"))
+    assert {ids.org_a, ids.org_b, ids.org_ciudadana} <= set(vigentes)
+    assert almacen.ids_de_organizaciones() == vigentes
 
 
 def test_la_semilla_carga_con_un_dueno_sin_bypassrls_y_restaura_force(base_pg):
