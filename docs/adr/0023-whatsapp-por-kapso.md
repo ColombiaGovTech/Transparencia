@@ -25,6 +25,9 @@ Datos de Kapso que fija este ADR (documentación consultada el 2026-12-13):
 5. **Credenciales como secrets.** `KAPSO_API_KEY`, `KAPSO_PHONE_NUMBER_ID` y `KAPSO_WEBHOOK_SECRET` van como secrets del Environment y entran a `conversacion.kapso` ([ADR 0003](./0003-configuracion-y-secretos.md)); en local se leen de `.env.local`. Sin llave, número o secreto, el canal queda apagado.
 6. **Audio solo en memoria, verificado.** La nota de voz se descarga en memoria ([ADR 0005](./0005-transcripcion-de-audio.md)) y se rechaza si su tamaño o su SHA-256 no coinciden con lo que declara Kapso. La transcripción que ofrece Kapso no se usa: la hace Azure AI Speech, como en los otros canales.
 
+7. **Por WhatsApp atiende Don Dato.** Cada mensaje se responde con las ayudas curadas públicas de todas las pantallas ([ADR 0015](./0015-don-dato.md)); si ninguna aplica, el modelo de lenguaje responde con esas ayudas como único contexto, trata de usted, escribe texto plano y dice que no sabe cuando la información no está. Con REGISTRARME la persona pasa al registro por chat y con SALIR vuelve a las preguntas.
+8. **Se responde como se pregunta.** Un texto se contesta por escrito. Una nota de voz se transcribe ([ADR 0005](./0005-transcripcion-de-audio.md)) y se contesta por escrito y con la voz de Don Dato (MP3 de Azure AI Speech, subido a WhatsApp por `POST /{phone_number_id}/media`). En el registro las respuestas van solo por escrito, porque pueden llevar datos de la persona. El audio no se guarda en TRAZA.
+
 ## Alternativas consideradas
 
 - **Esperar la aprobación del número propio en Meta:** deja el registro por WhatsApp sin fecha.
@@ -42,5 +45,7 @@ Datos de Kapso que fija este ADR (documentación consultada el 2026-12-13):
 - La idempotencia y las sesiones de chat siguen en memoria del proceso, como en Telegram; un reinicio de la API las pierde.
 
 ### Riesgos o acciones de seguimiento
+- El 2026-12-13 Cloudflare devolvió 403 a todas las entregas de Kapso hacia `api.arkoiot.com`, también hacia una ruta inexistente, mientras la misma petición desde un equipo de escritorio llegaba a la API. El canal solo funciona en un Environment cuando Cloudflare deja pasar a Kapso en `/api/conversacion/kapso/webhook`.
+- Staging y production comparten `api.arkoiot.com` y Nginx elige staging por el encabezado `Origin`; el webhook de staging se registra en Kapso con `headers: {"Origin": "https://staging.transparencia-1ih.pages.dev"}`.
 - Para encender el canal en un Environment hay que cargar los tres secrets, incluir `whatsapp` en `CANAL_MENSAJERIA` (solo o con `telegram`) y registrar el webhook con `python -m app.modulos.conversacion.kapso_webhook --url` seguido de la URL HTTPS de la API. Kapso admite varios webhooks por número; el que ya exista debe revisarse antes.
 - Para escribirle primero a una persona, fuera de la ventana de 24 horas, se necesita una plantilla aprobada; este ADR solo cubre responder a quien escribe.

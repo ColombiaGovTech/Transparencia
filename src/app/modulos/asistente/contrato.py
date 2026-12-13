@@ -34,6 +34,7 @@ NO_ENTENDI = "No tengo una respuesta para eso en esta pantalla. Pruebe con una d
 AVISO_RETIRADO = "Retiré de su mensaje un número que parecía un documento, un celular o una clave. No hace falta que me los diga."
 
 
+NO_ENTENDI_CANAL = "No tengo una respuesta para eso. Pruebe con una de estas preguntas o escríbala de otra forma."
 NO_ATIENDE = "Don Dato atiende al negocio afectado y a la ciudadanía. En las pantallas de trabajo no está disponible."
 ESTADOS_LEGIBLES = {  # los mismos nombres de la interfaz (frontend/src/comun/estados-entrega.js)
     "programada": "Programada", "asignada": "Asignada", "en_camino": "En camino",
@@ -160,7 +161,7 @@ def responder(sesion: Sesion, *, pantalla: str | None, texto: str, publico: bool
     }
     if tema is None:
         libre = conversacion.responder_don_dato(
-            limpio, contexto=f"Pantalla: {p.nombre}. Rol: {rol}."
+            limpio, contexto=_conocimiento(rol, f"Pantalla: {p.nombre}. Rol: {rol}.")
         )
         if libre:
             respuesta.update(
@@ -181,6 +182,59 @@ def responder(sesion: Sesion, *, pantalla: str | None, texto: str, publico: bool
         lista, extra, fuente = _ofertas_posibles(sesion)
         respuesta.update(ofertas=lista, fuente=fuente, privada=True, parrafos=[*avisos, *(extra or tema.parrafos)])
     return respuesta
+
+
+def responder_en_canal(sesion: Sesion, *, texto: str) -> Fila:
+    """Respuesta para un canal sin pantallas (WhatsApp): busca en las ayudas públicas de todas las pantallas.
+
+    Primero la ayuda general; si no hay tema, la primera pantalla pública cuya ayuda curada lo
+    tenga; si ninguna, el modelo de lenguaje (si hay llave) con todas las ayudas públicas como
+    contexto, para que responda con la información de la página y no con suposiciones.
+    """
+    crudo = (texto or "").strip()
+    limpio = conversacion.retirar_sensibles(crudo)
+    if ayudas.elegir(ayudas.GENERAL, ayudas.PUBLICO, limpio) is not None:
+        return responder(sesion, pantalla=None, texto=texto, publico=True)
+    for p in ayudas.PANTALLAS:
+        if ayudas.PUBLICO in p.roles and ayudas.elegir(p, ayudas.PUBLICO, limpio) is not None:
+            return responder(sesion, pantalla=p.ruta, texto=texto, publico=True)
+    libre = conversacion.responder_don_dato(limpio, contexto=_conocimiento_publico())
+    base = {
+        "pantalla": ayudas.GENERAL.ruta, "nombre_pantalla": ayudas.GENERAL.nombre, "ofertas": [], "entregas": [],
+        "ir_a": None, "privada": False, "sugerencias": ayudas.sugeridas(ayudas.GENERAL, ayudas.PUBLICO),
+    }
+    avisos = [AVISO_RETIRADO] if limpio != crudo else []
+    if libre:
+        return {**base, "tema": "libre", "entendida": True, "titulo": "Le ayudo con eso",
+                "parrafos": [*avisos, libre], "fuente": "Don Dato"}
+    return {**base, "tema": None, "entendida": False, "titulo": "No encontré esa respuesta",
+            "parrafos": [*avisos, NO_ENTENDI_CANAL], "fuente": "Ayuda de TRAZA"}
+
+
+def _conocimiento(rol: str, encabezado: str) -> str:
+    """Las ayudas curadas del rol en todas las pantallas, como contexto del modelo de lenguaje.
+
+    El modelo responde solo con esto: así dice lo que la página dice y no lo que supone.
+    """
+    vistos: set[str] = set()
+    lineas = [encabezado, "Información de TRAZA (ayudas de la página):"]
+    for p in (ayudas.GENERAL, *ayudas.PANTALLAS):
+        if rol not in p.roles:
+            continue
+        for t in ayudas.temas_de(p, rol):
+            if t.id in vistos:
+                continue
+            vistos.add(t.id)
+            lineas.append(f"- {t.titulo}: {' '.join(t.parrafos)}")
+    return "\n".join(lineas)
+
+
+def _conocimiento_publico() -> str:
+    return _conocimiento(
+        ayudas.PUBLICO,
+        "Canal: WhatsApp, sin pantallas; no menciones botones, mapas ni el cursor. Rol: público. "
+        "Para inscribirse por WhatsApp la persona escribe REGISTRARME.",
+    )
 
 
 def transcribir_pregunta(sesion: Sesion, *, audio: bytes, tipo_mime: str | None, publico: bool = False) -> Fila:
