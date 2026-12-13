@@ -28,7 +28,9 @@ def cifras(response: Response) -> dict[str, Any]:
         filas = contrato.cifras_por_zona(s)
     response.headers["cache-control"] = f"public, max-age={INTERVALO_SEGUNDOS}"
     ciudades = [
-        {"ciudad": c["ciudad"], **{m: (v["valor"] if v["valor"] is not None else v["etiqueta"]) for m, v in c["cifras"].items()}}
+        {"ciudad": c["ciudad"], **{m: (v["valor"] if v["valor"] is not None else v["etiqueta"]) for m, v in c["cifras"].items()},
+         "desgloses": {d: [{"categoria": f["categoria"], "valor": f["valor"] if f["valor"] is not None else f["etiqueta"]} for f in filas]
+                       for d, filas in c.get("desgloses", {}).items()}}
         for c in corte.get("ciudades", [])
     ]
     return {

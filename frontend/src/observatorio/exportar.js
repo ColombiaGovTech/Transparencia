@@ -1,7 +1,7 @@
 // Exportación de lo que se está viendo: CSV de la ciudad elegida, del mismo corte y con la misma
 // supresión que la pantalla (paso C7). Solo copia lo que la API ya publicó y la capa pública de
 // prioridad; no suma celdas ni deduce cifras protegidas. Sin React, para probarlo en Node.
-import { METRICAS, PASOS_DEL_EMBUDO, textoDeCifra } from "./cifras-datos.js";
+import { DIMENSIONES, METRICAS, PASOS_DEL_EMBUDO, rotuloDeCategoria, textoDeCifra } from "./cifras-datos.js";
 
 const SEPARADOR = ";"; // el que abre bien la hoja de cálculo en español
 
@@ -30,6 +30,12 @@ export function csvDeLaVista({ corte, ciudad, total, zonas, prioridad, fichaPrio
     fila(["Embudo de la ciudad (personas distintas)"]),
     fila(["Paso", "Valor"]),
     ...PASOS_DEL_EMBUDO.map((p) => fila([p.titulo, p.clave ? valorDe(total?.[p.clave]) : "sin dato"])),
+    ...DIMENSIONES.flatMap((d) => [
+      "",
+      fila([`${d.pregunta}: ${d.detalle.toLowerCase()}`]),
+      fila(["Categoría", "Entregas"]),
+      ...(total?.desgloses?.[d.clave] ?? []).map((f) => fila([rotuloDeCategoria(d.clave, f.categoria), valorDe(f.valor)])),
+    ]),
     "",
     fila(["Cifras por zona"]),
     fila(["Zona", ...METRICAS.map((m) => m.titulo)]),

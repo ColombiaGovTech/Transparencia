@@ -17,6 +17,7 @@ import {
 import versionGeometria from "../zonas/version.json";
 import { Embudo } from "./embudo.jsx";
 import { Comparacion } from "./comparacion.jsx";
+import { Preguntas } from "./preguntas.jsx";
 import { csvDeLaVista, nombreDeArchivo } from "./exportar.js";
 import { Prioridad, usarPrioridad } from "./prioridad.jsx";
 import fichaPrioridad from "../zonas/prioridad/ficha.json";
@@ -225,11 +226,13 @@ export default function Cifras() {
 
           <Tira total={total} ciudad={ciudadActiva} />
 
+          <Preguntas total={total} ciudad={ciudadActiva} />
+
           <Embudo total={total} ciudad={ciudadActiva} k={corte.k} />
 
           <Comparacion ciudades={corte.ciudades} actual={ciudadActiva} />
 
-          <div className="mt-6">
+          <div className="mt-6" id="mapa-zonas">
             {geometria.error ? (
               <Aviso titulo={geometria.error} />
             ) : geometria.geojson ? (

@@ -185,3 +185,11 @@ test("prioridad: resumen por prioridad y afectación, y titular que concluye", a
     }
   }
 });
+
+test("cinco preguntas: barras por desglose, semana legible y cifra protegida sin barra", () => {
+  const total = { desgloses: { cuando: [{ categoria: "Semana del 2026-12-07", valor: 18 }, { categoria: "Semana del 2026-11-30", valor: "reservado" }] } };
+  const filas = d.barrasDe(total, "cuando");
+  assert.deepEqual(filas.map((f) => f.rotulo), ["Semana del 07/12/2026", "Semana del 30/11/2026"]);
+  assert.deepEqual(filas.map((f) => f.ancho), [100, null]);
+  assert.deepEqual(d.barrasDe({}, "que"), []);
+});

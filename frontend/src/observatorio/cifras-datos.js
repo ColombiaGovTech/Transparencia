@@ -131,3 +131,28 @@ export function proporciones(ciudades) {
     return { ciudad: c.ciudad, reg, conf, porcentaje: ok ? Math.round((conf / reg) * 100) : null };
   });
 }
+
+// Las cinco preguntas por ciudad (portada I1 y paso C2): qué, quién entrega y cuándo llegan de la API
+// como desgloses de las entregas hechas (reportadas o confirmadas), ya suprimidos.
+export const DIMENSIONES = [
+  { clave: "que", pregunta: "Qué se entrega", detalle: "Entregas hechas por tipo de apoyo" },
+  { clave: "quien_entrega", pregunta: "Quién entrega", detalle: "Entregas hechas por tipo de entidad" },
+  { clave: "cuando", pregunta: "Cuándo", detalle: "Entregas hechas por semana de la jornada" },
+];
+
+export function rotuloDeCategoria(dimension, categoria) {
+  const semana = /^Semana del (\d{4})-(\d{2})-(\d{2})$/.exec(categoria);
+  if (dimension === "cuando" && semana) return `Semana del ${semana[3]}/${semana[2]}/${semana[1]}`;
+  return categoria.charAt(0).toUpperCase() + categoria.slice(1);
+}
+
+// Filas con su ancho en porcentaje de la mayor cifra publicada de la misma dimensión.
+export function barrasDe(total, dimension) {
+  const filas = total?.desgloses?.[dimension] ?? [];
+  const maximo = Math.max(0, ...filas.map((f) => (esNumero(f.valor) ? f.valor : 0)));
+  return filas.map((f) => ({
+    ...f,
+    rotulo: rotuloDeCategoria(dimension, f.categoria),
+    ancho: esNumero(f.valor) && maximo > 0 ? Math.round((f.valor / maximo) * 100) : null,
+  }));
+}

@@ -369,5 +369,35 @@ def test_ningun_corte_al_azar_deja_deducir_un_grupo_chico(semilla):
                 entrega.add(persona)
             if estado == "c":
                 atendidas.add(persona)
-    c = _calculo.calcular(zonas, negocios, atendidas, entregas_, 5, con_apoyo=apoyo, con_entrega=entrega)
+    desgloses = [("X", dim, azar.choice(["a", "b", "c"]), p, g) for z, g, p in entregas_ if g != "entregas_programadas"
+                 for dim in _calculo.DESGLOSES]
+    c = _calculo.calcular(zonas, negocios, atendidas, entregas_, 5, con_apoyo=apoyo, con_entrega=entrega, desgloses=desgloses)
     assert _calculo.verificar(c) == []
+
+
+def test_el_desglose_de_entregas_cuida_k_y_no_deja_restar_contra_el_total():
+    hechos = ([("X", "que", "kit", f"a{i}", "entregas_confirmadas") for i in range(8)]
+              + [("X", "que", "bono", f"b{i}", "entregas_confirmadas") for i in range(3)])
+    d = _calculo.desglosar(hechos, {"X": 11}, 5)["X"]["que"]
+    por = {f["categoria"]: f for f in d}
+    assert por["bono"]["etiqueta"] == "menos de 5"
+    assert por["kit"]["valor"] is None, "11 menos 8 dejaría 3: se oculta también la más pequeña publicada"
+
+
+def test_el_corte_de_la_semilla_responde_que_quien_y_cuando_sin_nombres(personas):
+    with datos.sesion(personas["entidad_a"]) as s:
+        resultado = observatorio.publicar_corte(s)
+    assert resultado["publicado"] and resultado["problemas"] == []
+    pereira = next(c for c in resultado["corte"]["ciudades"] if c["ciudad"] == "Pereira")
+    assert set(pereira["desgloses"]) == set(_calculo.DESGLOSES)
+    assert [f["categoria"] for f in pereira["desgloses"]["quien_entrega"]] == ["Alcaldía o secretaría municipal"]
+    assert "FICTICIO" not in json.dumps(resultado["corte"], ensure_ascii=False)
+
+
+def test_sin_total_en_la_tira_ninguna_dimension_sale_completa():
+    """Cali, 13-dic: "qué" sumaba 28 y dejaba deducir 3 reportadas que la tira mostraba como "menos de 5"."""
+    hechos = ([("X", "que", "bono", f"a{i}", "c") for i in range(12)] + [("X", "que", "kit", f"b{i}", "c") for i in range(10)]
+              + [("X", "quien_entrega", "Alcaldía", f"a{i}", "c") for i in range(22)])
+    d = _calculo.desglosar(hechos, {"X": None}, 5)["X"]
+    for dim in ("que", "quien_entrega"):
+        assert any(f["valor"] is None for f in d[dim] if f["etiqueta"] != "0")

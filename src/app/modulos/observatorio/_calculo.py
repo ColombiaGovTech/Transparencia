@@ -84,6 +84,51 @@ def fugas_del_embudo(v: dict[str, int | None], reservados: set[str], k: int) -> 
     return fugas
 
 
+# Desgloses de las entregas hechas (reportadas o confirmadas) por ciudad: qué se entrega, quién
+# entrega y cuándo. Cada categoría cuenta entregas y se publica solo con k personas distintas.
+DESGLOSES = ("que", "quien_entrega", "cuando")
+
+
+def desglosar(hechos: list[tuple[str, str, str, str, str]], totales: dict[str, int | None], k: int) -> dict[str, dict[str, list[dict[str, Any]]]]:
+    """`hechos`: (ciudad, dimensión, categoría, persona, grupo) por entrega hecha. `totales`: entregas hechas
+    de cada ciudad que un lector ya conoce por la tira (reportadas más confirmadas), o None.
+
+    Cada categoría con 1 a k-1 personas sale "menos de k". Si el total conocido menos lo publicado de una
+    dimensión deja entre 1 y k-1, se oculta además la categoría publicada más pequeña.
+    """
+    cuentas: dict[tuple[str, str, str], list] = {}
+    for ciudad, dim, cat, persona, _ in hechos:
+        c = cuentas.setdefault((ciudad, dim, cat), [0, set()])
+        c[0] += 1
+        c[1].add(persona)
+    salida: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for ciudad in sorted({c for c, *_ in cuentas} | set(totales)):
+        salida[ciudad] = {}
+        for dim in DESGLOSES:
+            filas = [{"categoria": cat, "n": n, "suprimida": PRIMARIA if 0 < len(ps) < k else None}
+                     for (c, d, cat), (n, ps) in sorted(cuentas.items()) if c == ciudad and d == dim]
+            total = totales.get(ciudad)
+            publicadas = [f for f in filas if f["suprimida"] is None and f["n"] > 0]
+            if total is None and publicadas and len(publicadas) == sum(1 for f in filas if f["n"] > 0):
+                # Sin total en la tira, una dimensión completa lo revelaría y dejaría restar contra ella.
+                min(publicadas, key=lambda f: (f["n"], f["categoria"]))["suprimida"] = SECUNDARIA
+            while total is not None:
+                residuo = total - sum(f["n"] for f in filas if f["suprimida"] is None)
+                if not 1 <= residuo < k:
+                    break
+                candidatas = sorted((f["n"], f["categoria"]) for f in filas if f["suprimida"] is None and f["n"] > 0)
+                if not candidatas:
+                    break
+                next(f for f in filas if f["categoria"] == candidatas[0][1])["suprimida"] = SECUNDARIA
+            salida[ciudad][dim] = [
+                {"categoria": f["categoria"], "valor": f["n"] if f["suprimida"] is None else None,
+                 "etiqueta": str(f["n"]) if f["suprimida"] is None else (f"menos de {k}" if f["suprimida"] == PRIMARIA else "reservado"),
+                 "suprimida": f["suprimida"]}
+                for f in filas
+            ]
+    return salida
+
+
 def calcular(
     zonas: dict[str, str],
     negocios: list[tuple[str, str]],
@@ -92,6 +137,7 @@ def calcular(
     k: int = K_MINIMO,
     con_apoyo: set[tuple[str, str]] | None = None,
     con_entrega: set[tuple[str, str]] | None = None,
+    desgloses: list[tuple[str, str, str, str, str]] | None = None,
 ) -> dict[str, Any]:
     """`zonas`: código a ciudad. `negocios`: (zona, persona) por negocio. `atendidas`: (zona, persona) de quien
     tiene negocio en la zona y una entrega confirmada. `entregas`: (zona, grupo, persona) por entrega.
@@ -208,6 +254,12 @@ def calcular(
         if not cambio:
             break
 
+    hechas = {}
+    for ciudad in por_ciudad:
+        rep_c, conf_c = conocido(ciudad, "entregas_reportadas"), conocido(ciudad, "entregas_confirmadas")
+        hechas[ciudad] = None if rep_c is None or conf_c is None else rep_c + conf_c
+    por_desglose = desglosar([h for h in (desgloses or []) if h[0] in por_ciudad], hechas, k)
+
     def celda(c: dict[str, Any]) -> dict[str, Any]:
         if publicada(c):
             return {"valor": c["n"], "etiqueta": str(c["n"]), "suprimida": None}
@@ -220,7 +272,8 @@ def calcular(
             for z in sorted(zonas)
         ],
         "ciudades": [
-            {"ciudad": c, "cifras": {m: celda(celdas[(f"ciudad:{c}", m)]) for m in METRICAS + SOLO_CIUDAD}}
+            {"ciudad": c, "cifras": {m: celda(celdas[(f"ciudad:{c}", m)]) for m in METRICAS + SOLO_CIUDAD},
+             "desgloses": por_desglose.get(c, {d: [] for d in DESGLOSES})}
             for c in sorted(por_ciudad)
         ],
     }
@@ -269,6 +322,17 @@ def verificar(corte: dict[str, Any]) -> list[str]:
                 if 1 <= abs(alto - bajo) < k:
                     problemas.append(f"{ciudad['ciudad']}: {m_alto} menos {m_bajo} deja {alto - bajo}")
         reservados = {m for m in SOLO_CIUDAD if m in ciudad["cifras"] and ciudad["cifras"][m]["suprimida"] in (SECUNDARIA, COMPLEMENTO)}
+        hechas = None if None in (conocidos.get("entregas_reportadas"), conocidos.get("entregas_confirmadas")) else conocidos["entregas_reportadas"] + conocidos["entregas_confirmadas"]
+        for dim, filas in ciudad.get("desgloses", {}).items():
+            for f in filas:
+                if f["valor"] is not None and 1 <= f["valor"] < k:
+                    problemas.append(f"{ciudad['ciudad']}: {dim} {f['categoria']} publica {f['valor']}")
+            if hechas is not None and filas:
+                residuo = hechas - sum(f["valor"] or 0 for f in filas)
+                if 1 <= residuo < k:
+                    problemas.append(f"{ciudad['ciudad']}: el total de entregas menos {dim} deja {residuo}")
+            if hechas is None and any(f["valor"] for f in filas) and all(f["valor"] is not None for f in filas):
+                problemas.append(f"{ciudad['ciudad']}: {dim} completo revela el total de entregas que la tira oculta")
         if any(m in ciudad["cifras"] for m in SOLO_CIUDAD):
             problemas += [f"{ciudad['ciudad']}: {f}" for f in fugas_del_embudo(conocidos, reservados, k)]
     for z in corte["zonas"]:

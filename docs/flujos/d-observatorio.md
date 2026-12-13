@@ -20,6 +20,10 @@ Registrados y confirmados son las mismas celdas de la tira de la ciudad, así qu
 
 Además, los dos pasos del medio se ocultan juntos, para que uno solo no diga cuál diferencia es la chica. Antes de publicar, la prueba acota cada paso oculto con la cadena y con los conteos de entregas, que nunca son menos que las personas con entrega; si así se deduce el valor exacto de un grupo de 1 a 4 personas, se oculta un conteo más. Un total de ciudad oculto tampoco puede quedar a la vista sumando sus zonas: si todas están publicadas, se oculta también la más pequeña.
 
+## Las cinco preguntas por ciudad
+
+Debajo de la tira, la página responde las cinco preguntas con cifras agrupadas del mismo corte. Quién recibe remite al embudo y dónde, al mapa por zona. Qué se entrega (tipo de apoyo del programa), quién entrega (tipo de entidad, sin su nombre: el corte público no lleva textos de los registros) y cuándo (semana de la jornada) cuentan entregas hechas, es decir, reportadas o confirmadas. Cada categoría se publica solo con al menos 5 personas distintas. Si la tira deja conocer el total de entregas hechas, el total menos lo publicado de una dimensión no puede quedar entre 1 y 4; si no lo deja conocer, ninguna dimensión sale completa, para que no lo revele.
+
 ## Comparación entre ciudades
 
 Por ciudad, la proporción de personas registradas que confirmaron con su QR que recibieron el apoyo, con las dos cifras publicadas en el mismo corte. Si una de las dos está protegida, no hay proporción y se dice por qué.
