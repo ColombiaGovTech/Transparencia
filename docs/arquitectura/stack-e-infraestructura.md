@@ -108,11 +108,11 @@ Endpoints actuales de demostración: `/api/health` y `/api/hello`. El resto de m
 |---|---|
 | DNS | Zona `arkoiot.com` |
 | Pages (observatorio) | `transparencia-1ih.pages.dev` (production) y `staging.transparencia-1ih.pages.dev` (staging) |
-| Host de la API | `api.arkoiot.com` |
-| Alias de `server_name` | `hackathon.arkoiot.com` (hoy el DNS de ese host apunta a Pages, no a la API) |
-| Entrada a la VPS | Cloudflare Tunnel (`cloudflared`) → `http://localhost:8000` |
-| TLS | Terminado en Cloudflare; en la VPS Nginx aún escucha HTTP en `8000` |
-| Firewall de origen | El puerto 8000 no es público; el túnel conecta hacia afuera |
+| Host de la API | `api.arkoiot.com` (staging y production; el `Origin` elige la API) |
+| Alias de `server_name` | `hackathon.arkoiot.com` |
+| Entrada a la VPS | Cloudflare Tunnel (`cloudflared`) → `https://127.0.0.1:443`, o proxy directo al 443 |
+| TLS | Cloudflare Full (strict) + certificado de origen en Nginx (`/etc/nginx/tls/origin.crt`) |
+| Firewall de origen | 443 solo desde rangos de Cloudflare; 80, 8000 y 5432 cerrados |
 
 ### VPS
 
@@ -125,7 +125,7 @@ Datos observados el 12 de diciembre de 2026:
 | Sistema | Ubuntu 26.04.1 LTS |
 | Arquitectura | `aarch64` |
 | Memoria / disco | 3.8 GB / 38 GB |
-| Proxy | Nginx 1.28.3, puerto `8000` |
+| Proxy | Nginx 1.28.3, puerto `443` con certificado de origen |
 | Túnel | `cloudflared` activo |
 | Python | 3.14.4 |
 
@@ -150,21 +150,30 @@ Layout por entorno:
 
 ### Nginx y enrutamiento
 
-Un solo sitio en `:8000` con `server_name api.arkoiot.com hackathon.arkoiot.com`:
+Un solo `server` TLS en `:443` con el host de la API y el `Origin` de la UI como selector:
+
+| `Origin` | Upstream |
+|---|---|
+| `https://staging.transparencia-1ih.pages.dev` | `127.0.0.1:5001` (staging) |
+| `https://hackathon.arkoiot.com`, `https://transparencia-1ih.pages.dev`, sin `Origin` u otro | `127.0.0.1:3001` (production) |
 
 ```nginx
 map $http_origin $transparencia_api_upstream {
     default                                       http://127.0.0.1:3001;
-    "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
-    "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
     "https://staging.transparencia-1ih.pages.dev" http://127.0.0.1:5001;
-    "http://localhost:5173"                       http://127.0.0.1:3001;
+}
+server {
+    listen 443 ssl http2;
+    server_name api.arkoiot.com hackathon.arkoiot.com;
+    ssl_certificate /etc/nginx/tls/origin.crt;
+    ssl_certificate_key /etc/nginx/tls/origin.key;
+    location / { proxy_pass $transparencia_api_upstream; }
 }
 ```
 
-- El `Origin` lo envía el navegador; clientes sin `Origin` van a production.
-- El `Origin` es controlado por el cliente: esto separa entornos para la demo, **no es una barrera de seguridad**. El estado objetivo es un nombre de host por entorno ([despliegue](./despliegue.md#tls-de-origen-y-firewall)).
-- Las APIs escuchan solo en `127.0.0.1`; Nginx escucha en `0.0.0.0:8000`, pero el firewall de Hetzner no publica ese puerto: solo el túnel lo alcanza desde `localhost`.
+- Staging y production comparten `api.arkoiot.com`; el `Origin` de la UI decide la API.
+- Un sitio por defecto responde 444 a cualquier otro nombre de host.
+- Las APIs escuchan solo en `127.0.0.1`; Nginx escucha en `0.0.0.0:443` y el firewall acepta el 443 solo desde Cloudflare.
 
 ### PostgreSQL
 
@@ -188,7 +197,7 @@ map $http_origin $transparencia_api_upstream {
 - `GIT_DEFAULT_HASH: sha256` porque el repositorio es SHA-256.
 - Entornos de GitHub: `staging` y `production`, con variables y secrets propios.
 - Variables de entorno: `CORS_ALLOWED_ORIGINS`, `NGINX_SERVER_NAME`, `NGINX_LISTEN_PORT`, `GREETING`, `FEATURES__DEBUG`, `APPNAME`, entre otras.
-- Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DATABASE_URL`, `TRAZA_ADMIN_DATABASE_URL`, `TRAZA_RESPALDO_DATABASE_URL`, `TRAZA_RESPALDO_PUBLICA`, `TRAZA_RESPALDO_PRIVADA` y, si se usa, `TRAZA_RESPALDO_DESTINO` (según el entorno).
+- Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DATABASE_URL`, `TRAZA_SEUDONIMO_LLAVE_V1`, `TRAZA_CIFRADO_LLAVE_V1`, `TRAZA_INDICE_CIEGO_LLAVE_V1`, `TRAZA_SESION_LLAVE_V1`, `TRAZA_ADMIN_DATABASE_URL`, `TRAZA_RESPALDO_DATABASE_URL`, `TRAZA_RESPALDO_PUBLICA`, `TRAZA_RESPALDO_PRIVADA` y, si se usa, `TRAZA_RESPALDO_DESTINO` (según el entorno).
 - `main` exige PR y usa **merge queue**; las ramas se borran al fusionar.
 - Staging de la API es automático al terminar el CI; production es manual y exige aprobación del Environment ([despliegue](./despliegue.md#ramas-entornos-y-aprobaciones)).
 
@@ -197,14 +206,14 @@ map $http_origin $transparencia_api_upstream {
 ```mermaid
 flowchart LR
   UI["Interfaz: observatorio y áreas con sesión<br/>Vite · Cloudflare Pages"]
-  CF["Cloudflare<br/>DNS · TLS · Tunnel"]
-  NGX["Nginx :8000<br/>Origin map"]
+  CF["Cloudflare<br/>DNS · TLS Full strict · Tunnel"]
+  NGX["Nginx :443<br/>certificado de origen"]
   PROD["FastAPI production<br/>127.0.0.1:3001"]
   STG["FastAPI staging<br/>127.0.0.1:5001"]
   DB[("PostgreSQL 18 + PostGIS 3.7<br/>VPS, sin puerto público")]
 
   UI -->|"HTTPS api.arkoiot.com"| CF
-  CF -->|"túnel"| NGX
+  CF -->|"túnel / 443"| NGX
   NGX -->|"Origin staging"| STG
   NGX -->|"resto / sin Origin"| PROD
   PROD -.-> DB
@@ -215,13 +224,12 @@ flowchart LR
 
 | Pendiente | Documento |
 |---|---|
-| Dominio propio de staging bajo `arkoiot.com` o una sesión que no dependa de cookies entre sitios | [ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) |
-| Respaldo diario cifrado, restauración de prueba y separación estricta de credenciales por entorno | [despliegue](./despliegue.md#postgresql) · [deploy/postgres](../../deploy/postgres/README.md) |
-| Nginx en `443` con certificado de origen y Cloudflare Full (strict) | [despliegue](./despliegue.md#tls-de-origen-y-firewall) |
-| Firewall restringido a rangos de Cloudflare y cierre del 8000 | [despliegue](./despliegue.md#tls-de-origen-y-firewall) |
+| Certificado de origen para `api.arkoiot.com` y `hackathon.arkoiot.com` | [deploy/vps](../../deploy/vps/README.md) |
+| Aplicar el firewall de Cloudflare en la VPS y en el panel de Hetzner | [deploy/vps](../../deploy/vps/README.md) |
+| Verificar en Cloudflare el modo Full (strict) para `api.arkoiot.com` | [despliegue](./despliegue.md#tls-de-origen-y-firewall) |
+| Respaldo diario cifrado (el respaldo por migración ya existe) | [deploy/postgres](../../deploy/postgres/README.md) |
 | Proceso trabajador en una segunda unidad systemd | [vista-general](./vista-general.md) |
 | Regla de caché del corte público en Cloudflare | [despliegue](./despliegue.md#regla-de-caché-del-corte-público) |
-| Staging automático y production con aprobación | [despliegue](./despliegue.md#ramas-entornos-y-aprobaciones) |
 | Observatorio completo: Leaflet, Chartist, GeoJSON y `_headers` | [ADR 0009](../adr/0009-mapas-y-graficas.md) |
 
 ## Referencias

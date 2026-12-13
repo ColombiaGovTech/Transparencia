@@ -1,6 +1,6 @@
 # Despliegue
 
-Estado real del despliegue en `main` (commit 0273438, PR #8), estado objetivo de TRAZA y cambios que este exige a los pipelines del repositorio. Las decisiones están en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md), [0003](../adr/0003-configuracion-y-secretos.md), [0010](../adr/0010-actualizacion-en-vivo.md) y [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md), aceptados el 12 de diciembre de 2026; el [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md) agrega la llave del modelo de lenguaje.
+Estado real del despliegue en `main` (diciembre de 2026), estado objetivo de TRAZA y cambios que este exige a los pipelines del repositorio. Las decisiones están en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md), [0003](../adr/0003-configuracion-y-secretos.md), [0010](../adr/0010-actualizacion-en-vivo.md) y [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md), aceptados el 12 de diciembre de 2026; el [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md) agrega la llave del modelo de lenguaje.
 
 ## Estado objetivo
 
@@ -8,9 +8,9 @@ Estado real del despliegue en `main` (commit 0273438, PR #8), estado objetivo de
 |---|---|---|
 | Interfaz: observatorio público y áreas con sesión | Cloudflare Pages, rama `main` para production y rama `staging` para staging | `ci-frontend.yml` y `cd-frontend.yml`; el GeoJSON de las zonas y `public/_headers` viajan en el build. Interfaz y API se publican por separado: la API acepta como origen la interfaz de su entorno |
 | API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` (PostGIS, pruebas, lint, tipos, auditoría y gitleaks) y `cd-api.yml` (staging automático y production manual) |
-| Proceso trabajador | VPS: segunda unidad de systemd por entorno, con el mismo código | Lo instala `transparencia-deploy` junto con la unidad de la API |
+| Proceso trabajador | VPS: segunda unidad de systemd por entorno, con el mismo código | Pendiente en #49; el wrapper actual solo instala la API |
 | PostgreSQL con PostGIS | VPS: un clúster con una base por entorno, sin puerto público | Aprovisionamiento una sola vez; migraciones en el CD |
-| Nginx | VPS: puerto 443 con certificado de origen de Cloudflare; enruta por `server_name` | `transparencia-deploy` |
+| Nginx | VPS: puerto 443 con certificado de origen de Cloudflare; enruta por el `Origin` de la UI | `transparencia-deploy` |
 | Regla de caché del corte público | Cloudflare, sobre la ruta pública de la API | Panel de Cloudflare; se describe más abajo |
 | Respaldos | VPS y fuera de la VPS | `migrar-remoto.sh` cifra y publica el respaldo en cada migración; la tarea diaria está pendiente |
 
@@ -47,11 +47,11 @@ Leído del repositorio en `main` (diciembre de 2026).
 Otros hechos del repositorio que el cambio toca:
 
 - `src/requirements.txt` fija `fastapi==0.168.0` y `uvicorn==0.56.0`, sin archivo de bloqueo.
-- `cd-api.yml` descarga el artefacto, genera `appsettings.json`, copia `src/` con `rsync --delete` a `/opt/transparencia-api-staging/src` o `/opt/transparencia-api-production/src` (excluye `venv`, `.venv` y cachés), crea o actualiza con `python3 -m venv` un entorno virtual por entorno, instala `requirements.txt`, ejecuta `transparencia-deploy` con `sudo` y consulta `/api/health` hasta 15 veces.
-- `transparencia-deploy.sh` escribe la unidad de systemd de la API (`uvicorn app.main:app --host 127.0.0.1`) y, cuando existe `src/app/trabajador.py`, la unidad independiente `transparencia-worker-<entorno>` (`python -m app.trabajador`), ambas con `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectHome` y `APPSETTINGS_PATH`.
-- Nginx crea un sitio por entorno (`/etc/nginx/sites-available/transparencia-api-<entorno>.conf`) enrutado por `server_name` (`staging-api.arkoiot.com` en staging y `api.arkoiot.com` en production por defecto, sin depender del encabezado `Origin`), conserva `/api` hacia `127.0.0.1:<puerto>` con `proxy_buffering off`, `Connection ""` y `proxy_read_timeout 90s` para SSE (ADR 0010), aplica `limit_conn` por IP (#43) y responde un marcador JSON en `/` consistente con ADR 0012.
-- `bootstrap-vps.sh` instala `python3`, `python3-venv`, `python3-pip` y Nginx (ya no instala Node.js), crea el usuario de despliegue y abre 80 y 443 solo si ufw está activo.
-- Solo `DATABASE_URL` sale de un secret hacia `appsettings.json`; el resto de la configuración sale de las variables del Environment, que ganan sobre los secrets cuando una clave existe en ambos. `APPSETTINGS_OVERRIDES` admite cualquier clave. El archivo queda con permisos 600 y el paso que lo genera imprime solo los nombres de sus claves.
+- `cd-api.yml` descarga el artefacto, genera `appsettings.json`, copia `src/` con `rsync --delete` a `/opt/transparencia-api-staging/src` o `/opt/transparencia-api-production/src` (excluye `venv`, `.venv` y cachés), crea o actualiza con `python3 -m venv` un entorno virtual por entorno, instala `requirements.txt`, ejecuta `transparencia-deploy` con `sudo` y consulta `/api/health` en `127.0.0.1` hasta 15 veces.
+- `transparencia-deploy.sh` escribe la unidad de systemd con `uvicorn app.main:app --host 127.0.0.1` y el puerto local del entorno (3001 en production, 5001 en staging), con `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectHome` y `APPSETTINGS_PATH`.
+- Nginx escucha en el puerto **443** con el certificado de origen y un solo site con `map $http_origin`: staging (`https://staging.transparencia-1ih.pages.dev`) va al 5001 y el resto al 3001. El sitio por defecto responde 444. El CD exige la versión 2 del wrapper, que valida el certificado, la llave y los nombres, y ejecuta `nginx -t` antes de reiniciar la API.
+- `bootstrap-vps.sh` instala `python3`, `python3-venv`, `python3-pip`, Nginx y ufw, crea `/etc/nginx/tls`, instala el wrapper y el script de firewall, y aplica las reglas de Cloudflare.
+- `DATABASE_URL` y las cuatro llaves (`TRAZA_SEUDONIMO_LLAVE_V1`, `TRAZA_CIFRADO_LLAVE_V1`, `TRAZA_INDICE_CIEGO_LLAVE_V1`, `TRAZA_SESION_LLAVE_V1`) salen de secrets; el resto de la configuración sale de variables no secretas. El CD falla si una clave secreta llega como variable o por `APPSETTINGS_OVERRIDES`. El archivo queda con permisos 600 y el paso que lo genera imprime solo los nombres de sus claves.
 - `src/app/config.py` relee `appsettings.json` en cada petición si cambia su fecha de modificación.
 - Ambos CI conservan los artefactos 7 días (`retention-days: 7`) y definen `GIT_DEFAULT_HASH: sha256`.
 
@@ -100,33 +100,33 @@ La regla vive fuera del repositorio. Si falta o se escribe mal, la VPS atiende c
 
 ## TLS de origen y firewall
 
-| Hoy | Riesgo | Estado objetivo |
-|---|---|---|
-| Nginx escucha en el puerto 8000 sin TLS | Si el modo de Cloudflare es Flexible, el tramo entre Cloudflare y la VPS va sin cifrar: Cloudflare documenta que en ese modo conecta al origen por HTTP | Certificado de origen de Cloudflare en Nginx, puerto 443 y modo Full (strict) |
-| El puerto 8000 no está entre los puertos que Cloudflare reenvía por defecto | Para llegar a él hace falta una Origin Rule que cambie el puerto de destino, o un registro sin proxy | Con el 443 no hace falta ninguna regla de puerto |
-| El README indica que el puerto 8000 se abre en el firewall de Hetzner Cloud; no consta desde qué orígenes | Si está abierto a todo Internet, cualquiera que conozca la IP llega al origen sin pasar por Cloudflare | Firewall abierto solo a los rangos de IP de Cloudflare |
+Estado en el repositorio (issue #11), con la parte de Cloudflare y la VPS pendiente de aplicar en el panel y en la máquina:
 
-El estado objetivo, paso por paso:
+- `transparencia-deploy.sh` escribe un solo site TLS en `/etc/nginx/sites-available/transparencia-api-tls.conf`, escucha en **443** con el certificado de origen (`/etc/nginx/tls/origin.crt` y `.key`, 600 de root) y enruta por el `Origin` de la UI al puerto local 3001/5001.
+- Antes de reiniciar nada, el wrapper comprueba que el certificado no esté vencido, que la llave corresponda, que cubra cada nombre de host (SAN o CN) y que `nginx -t` acepte la configuración. Si algo falla, no reinicia la API ni recarga Nginx.
+- Un sitio por defecto responde 444 a cualquier otro nombre de host. El puerto 8000 y el `map $http_origin` anterior dejan de existir; el CD exige la versión 2 del wrapper y falla si la VPS todavía tiene el viejo.
+- `deploy/vps/actualizar-firewall-cloudflare.sh` descarga los rangos publicados por Cloudflare, valida que sean CIDR y reemplaza las reglas del 443. Cierra 80, 8000 y 5432 y conserva SSH. Si la descarga o la validación fallan, no toca el firewall. El firewall de Hetzner Cloud se ajusta en su panel con la misma lista.
+- `bootstrap-vps.sh` instala `ufw`, crea `/etc/nginx/tls`, instala el wrapper y el script de firewall, y aplica las reglas de Cloudflare.
 
-1. Quien administra la VPS genera en el panel de Cloudflare un certificado de origen (Origin CA) que cubre los nombres de host de production y staging. El certificado admite hasta 200 nombres y comodines de un solo nivel. La llave privada se muestra una sola vez; se instala en la VPS con permisos 600 para root y no pasa por el repositorio ni por el CD.
-2. Nginx escucha en el 443 con ese certificado. El valor por defecto de `NGINX_LISTEN_PORT` pasa de 8000 a 443 en `cd-api.yml` y en `transparencia-deploy.sh`, y el puerto 8000 queda cerrado.
-3. El modo de cifrado de Cloudflare se fija en Full (strict). Ese modo exige que el origen acepte HTTPS en el 443 y presente un certificado vigente, emitido por una autoridad pública o por Origin CA, cuyo nombre coincida con el host; de lo contrario los visitantes ven un error 526.
-4. El firewall acepta el 443 solo desde los rangos de Cloudflare, que se publican en https://www.cloudflare.com/ips-v4 y https://www.cloudflare.com/ips-v6 (15 rangos IPv4 y 7 IPv6 el 12 de diciembre de 2026). Cloudflare anuncia los rangos nuevos antes de ponerlos en producción; la lista del firewall se revisa con esa publicación. El puerto 5432 de PostgreSQL y el 80 quedan cerrados. La regla de `bootstrap-vps.sh` que abre 80 y 443 cuando ufw está activo se restringe igual.
-5. Como el certificado de origen solo lo reconoce Cloudflare, los nombres de host van con proxy activo; un navegador que llegue directo al origen vería un error de certificado, y el firewall no lo deja llegar.
-6. Staging y production dejan de compartir host: cada uno tiene su nombre de host dentro de la zona de Cloudflare, con proxy activo y cubierto por el certificado, y Nginx enruta por `server_name`. Hoy los dos comparten `api.arkoiot.com` y `hackathon.arkoiot.com` y se separan por el encabezado `Origin`, que un cliente sin navegador no envía y por eso cae en production.
+Pasos manuales que no puede hacer el repositorio:
 
-Cloudflare advierte que permitir sus IP no prueba que una petición haya pasado por la zona propia. Authenticated Origin Pulls cierra ese hueco con TLS mutuo entre Cloudflare y el origen, funciona sobre los modos Full y Full (strict) y exige que Nginx pida y verifique el certificado de cliente. No forma parte de esta decisión. Cloudflare no envía avisos de vencimiento de los certificados de origen: la fecha de vencimiento se anota en el calendario de operación.
+1. Generar en Cloudflare el certificado de origen que cubra `api.arkoiot.com` y `hackathon.arkoiot.com`, instalarlo con permisos 600 de root y anotar su vencimiento en el calendario.
+2. Poner `api.arkoiot.com` y `hackathon.arkoiot.com` en la zona de Cloudflare con proxy activo y modo **Full (strict)**. Un registro sin proxy no confía en el certificado de origen y queda fuera del firewall.
+3. Aplicar el firewall en la VPS y en el panel de Hetzner. Comprobar desde fuera que 80, 8000 y 5432 no responden y que el 443 rechaza IPs que no sean de Cloudflare.
+4. Cuando production y staging ya sirvan TLS, retirar el sitio histórico de 8000 con `sudo /usr/local/sbin/transparencia-deploy --retirar-legado`. El wrapper lo conserva durante la transición para no cortar el otro entorno.
+
+Cloudflare advierte que permitir sus IP no prueba que una petición haya pasado por la zona propia. Authenticated Origin Pulls cierra ese hueco con TLS mutuo entre Cloudflare y el origen; no forma parte de esta decisión. Cloudflare no envía avisos de vencimiento de los certificados de origen.
 
 ## Secrets y configuración
 
 El ADR [0003](../adr/0003-configuracion-y-secretos.md) se aplica en `cd-api.yml` así:
 
-- `src/appsettings.example.json` lista todas las claves de la API con valores de ejemplo inofensivos. Hoy trae `environment`, `appName`, `greeting`, `features`, `cors` y `database.url`. La API valida al arrancar que estén las obligatorias y registra solo los nombres de las que faltan.
+- `src/appsettings.example.json` lista todas las claves de la API con valores de ejemplo inofensivos: `environment`, `appName`, `greeting`, `features`, `cors`, `red`, `datos`, `database`, `seguridad` (seudónimo, cifrado, índice ciego, sesión y parámetros de acceso). La API valida al arrancar que estén las obligatorias y registra solo los nombres de las que faltan.
 - Toda llave, contraseña o token es un secret del GitHub Environment, nunca una variable. Las variables siguen para lo que no es secreto: host de la VPS, usuario, nombres de host, orígenes CORS, intervalos y banderas.
-- Ninguna llave viaja por `APPSETTINGS_OVERRIDES` ni por otra variable. Hoy, si una clave existe como variable y como secret, gana la variable, y `APPSETTINGS_OVERRIDES` admite cualquier clave; con el cambio, el paso que genera el archivo falla si una clave secreta llega por variable.
-- GitHub no permite enumerar los secrets, así que cada uno se mapea de forma explícita en el paso que genera el archivo, como hoy `DATABASE_URL`, y entra a `jq` con `--arg`.
+- El CD falla si una clave secreta llega como variable o por `APPSETTINGS_OVERRIDES`, con un mensaje que nombra la ruta y nunca el valor. El mapeo explícito de secrets incluye `DATABASE_URL`, `TRAZA_SEUDONIMO_LLAVE_V1`, `TRAZA_CIFRADO_LLAVE_V1`, `TRAZA_INDICE_CIEGO_LLAVE_V1` y `TRAZA_SESION_LLAVE_V1`.
+- GitHub no permite enumerar los secrets, así que cada uno se mapea de forma explícita en el paso que genera el archivo y entra a `jq` con `--arg`.
 - GitHub redacta los secrets que se imprimen en los registros, pero su documentación aclara que esa redacción no está garantizada. Por eso el CD nunca imprime valores y el paso final sigue listando solo los nombres de las claves.
-- `VPS_KNOWN_HOSTS` pasa a ser obligatorio: hoy, si falta, el CD usa `ssh-keyscan` y emite una advertencia; con el cambio, el CD falla.
+- `VPS_KNOWN_HOSTS` es obligatorio: si falta, el CD falla antes de conectar y no usa `ssh-keyscan`.
 - En production se activan los revisores requeridos del Environment: con esa regla un job no accede a los secrets hasta que alguien aprueba.
 - gitleaks corre en el CI de cada PR.
 
@@ -135,19 +135,19 @@ Secrets que la arquitectura necesita, por propósito. El nombre de cada uno se f
 | Propósito | Entra a `appsettings.json` |
 |---|---|
 | URL de conexión del rol de la aplicación (`DATABASE_URL`, por entorno) | Sí |
+| Llave HMAC del seudónimo del documento (`TRAZA_SEUDONIMO_LLAVE_V1`) | Sí |
+| Llave maestra del cifrado por campo (`TRAZA_CIFRADO_LLAVE_V1`) | Sí |
+| Llave HMAC del índice ciego del teléfono (`TRAZA_INDICE_CIEGO_LLAVE_V1`) | Sí |
+| Llave de firma de sesiones y CSRF (`TRAZA_SESION_LLAVE_V1`) | Sí |
 | Credencial del rol administrador de migraciones (`TRAZA_ADMIN_DATABASE_URL`, por entorno) | No: viaja por la entrada estándar de la sesión SSH que ejecuta las migraciones y no queda en disco ni en los argumentos de un proceso |
 | Credencial del rol de respaldo (`TRAZA_RESPALDO_DATABASE_URL`, por entorno) | No: solo la usa `pg_dump` en la VPS |
 | Llave pública de `age` para cifrar respaldos (`TRAZA_RESPALDO_PUBLICA`) | No |
 | Llave privada de `age` para una restauración manual (`TRAZA_RESPALDO_PRIVADA`) | No; no está en la VPS |
 | Destino opcional de `rclone` para la copia fuera de la VPS (`TRAZA_RESPALDO_DESTINO`) | No |
 | Huellas SSH de la VPS (`VPS_KNOWN_HOSTS`, por entorno) | No; el CD falla si falta |
-| Llave HMAC de los seudónimos del documento, versionada | Sí |
-| Llave HMAC del índice ciego del teléfono, versionada | Sí |
-| Llave maestra del cifrado por campo, versionada | Sí |
-| Llave de firma de sesiones y de tokens CSRF | Sí |
-| Secreto de la aplicación, token de acceso y token de verificación del webhook de WhatsApp Cloud API | Sí, cuando el número esté aprobado |
-| Llave del recurso de voz a texto (Azure AI Speech, East US 2) | Sí; sin ella la transcripción queda apagada |
-| Llave de la API de Anthropic, de un espacio de trabajo con inferencia solo en Estados Unidos | Sí; sin ella la extracción queda apagada |
+| Secreto de la aplicación, token de acceso y token de verificación del webhook de WhatsApp Cloud API | Sí, cuando el número esté aprobado y el issue que usa la llave fije su nombre |
+| Llave del recurso de voz a texto (Azure AI Speech, East US 2) | Sí, cuando el issue de transcripción la mapee; sin ella la capacidad queda apagada |
+| Llave de la API de Anthropic, de un espacio de trabajo con inferencia solo en Estados Unidos | Sí, cuando el issue de extracción la mapee; sin ella la capacidad queda apagada |
 
 Las llaves versionadas conservan las versiones anteriores que hagan falta para leer los datos ya guardados. Rotar una llave exige volver a desplegar, porque el archivo se regenera en cada despliegue.
 
@@ -203,13 +203,13 @@ Production: quien despliega ejecuta `cd-api.yml` o `cd-frontend.yml` con el ento
 
 Desde ahí, para la API, el orden es el mismo en los dos entornos:
 
-1. El CD descarga el artefacto y genera `appsettings.json` con las variables y los secrets del entorno.
-2. Sube fuente y configuración al directorio del entorno, `/opt/transparencia-api-staging/` o `/opt/transparencia-api-production/`.
+1. El CD descarga el artefacto y genera `appsettings.json` con las variables no secretas y los secrets del entorno; falla si una clave secreta llega como variable.
+2. Sube fuente y configuración al directorio del entorno, `/opt/transparencia-api-staging/` o `/opt/transparencia-api-production/`, y deja `appsettings.json` con permisos 600.
 3. Hace el respaldo previo, verifica que se pueda listar y restaurar, lo cifra y lo publica fuera de la VPS.
 4. Aplica con el rol administrador las migraciones que aún no se han aplicado.
 5. Crea o actualiza el entorno virtual e instala las dependencias.
-6. Ejecuta `transparencia-deploy`, que escribe las unidades de la API y del trabajador y el sitio de Nginx, valida `nginx -t`, reinicia las unidades y recarga Nginx.
-7. Verifica `/api/health`, que la unidad del trabajador esté activa y, en staging, que el corte público salga de la caché.
+6. Ejecuta `transparencia-deploy`, que valida el certificado de origen y los nombres de host, escribe el `server` TLS del entorno, valida `nginx -t`, reinicia la API y recarga Nginx.
+7. Verifica `/api/health` por `127.0.0.1`, para no depender del certificado, y en staging que el corte público salga de la caché. La unidad del trabajador queda para #49.
 8. Escribe el resumen del despliegue.
 
 ## Datos de infraestructura sin verificar
@@ -218,9 +218,9 @@ Contrastado con `.github/workflows`, `deploy/vps` y el README del repositorio el
 
 | Dato | Qué dice el repositorio | Estado |
 |---|---|---|
-| Host de la API de staging | `cd-api.yml` usa `api.arkoiot.com,hackathon.arkoiot.com` como `server_name` de los dos entornos y Nginx separa staging por el `Origin` de la interfaz. El README indica que `staging.transparencia-1ih.pages.dev` lo sirve Cloudflare Pages y que sus peticiones no llegan a la VPS | Sin dato de un nombre de host propio de staging para la API. El estado objetivo lo necesita dentro de la zona de Cloudflare, con proxy activo y cubierto por el certificado de origen |
-| Modo TLS de Cloudflare para el dominio de la API | El README solo afirma que Cloudflare termina el TLS | Sin dato. Mientras el modo sea Flexible, el tramo hacia la VPS va sin cifrar; se cambia a Full (strict) cuando Nginx ya sirva el 443 |
-| Firewall del puerto 8000 | El README indica que el 8000 se abre en el firewall de Hetzner Cloud y que ufw está inactivo; `bootstrap-vps.sh` solo abre 80 y 443, y solo si ufw está activo | Sin dato de si el 8000 está restringido a los rangos de Cloudflare. Se confirman las reglas que existen hoy y se reemplazan por las del estado objetivo |
+| Host de la API de staging | Staging y production comparten `api.arkoiot.com`; Nginx selecciona staging por el `Origin: https://staging.transparencia-1ih.pages.dev` | Falta confirmar en Cloudflare que el host tiene proxy activo y el certificado de origen lo cubre; no se usa un host nuevo |
+| Modo TLS de Cloudflare para el dominio de la API | El repositorio ya exige Full (strict) en la documentación y el wrapper sirve TLS en el 443 | Falta verificar en el panel de Cloudflare que `api.arkoiot.com` esté en Full (strict) |
+| Firewall del puerto 8000 | `actualizar-firewall-cloudflare.sh` cierra 80, 443, 8000 y 5432, y abre 443 solo a Cloudflare; `bootstrap-vps.sh` lo instala y lo aplica | Falta aplicarlo en la VPS y replicar la lista en el firewall de Hetzner Cloud |
 | Capacidad, sistema operativo y arquitectura de la VPS | El repositorio no dice cuánta memoria y disco tiene, qué sistema operativo ni qué arquitectura, ni qué versión de `python3` trae | Sin dato. El CI prueba con Python 3.14 y se necesita 3.11 o superior en la VPS |
 | País y región de la VPS | El repositorio no los dice | Sin dato; el aviso de privacidad los incluye |
 | Reglas de la rama `main` | No están en los archivos del repositorio: se configuran en GitHub | La decisión del equipo es PR obligatorio, sin aprobación humana y con cola de merge; no se verificó en la configuración del repositorio |
