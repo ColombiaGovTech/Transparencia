@@ -12,6 +12,7 @@ import json
 import re
 import threading
 import time
+import uuid
 from dataclasses import replace
 
 import pytest
@@ -38,6 +39,7 @@ entorno = test_sesion.entorno
 
 RUTA = "/api/registro/web"
 CLAVE = "482915"
+LIMITADOR_DE_ORIGEN = rutas.obtener_contexto_web().limitador  # el que trae el módulo, antes de que una prueba lo cambie
 
 
 # ------------------------------------------------------------------ apoyo
@@ -47,7 +49,7 @@ def contexto_limpio():
     """Cada prueba arranca con límite, borradores y confirmaciones propios (el contexto web es global)."""
     ctx = rutas.obtener_contexto_web()
     guardado = (ctx.limitador, ctx.idempotencia, ctx.borradores, ctx.adaptadores, ctx.abrir_sesion)
-    ctx.limitador = seguridad.LimitadorFrecuencia(limite=20, ventana_segundos=60)
+    ctx.limitador = seguridad.LimitadorFrecuencia(limite=rutas.LIMITE_ENVIOS_POR_MINUTO, ventana_segundos=60)
     ctx.idempotencia = motor.RegistroIdempotencia()
     ctx.borradores = BorradoresDelServidor()
     ctx.adaptadores = motor.AdaptadoresRegistro()
@@ -137,45 +139,63 @@ def test_en_production_las_cabeceras_de_identidad_no_dictan_quien_registra(escri
         assert identidad.resolver_qr(s, qr) is None
 
 
-def test_fuera_de_production_la_sesion_simulada_entra_por_claims_actuales(personas):
-    """Punto 1: la sesión simulada (solo ficticia) pasa por `claims_actuales`, como en las demás rutas."""
-    ctx = rutas.obtener_contexto_web()
-    usados: list[Claims] = []
-
-    def abrir(claims: Claims):
-        usados.append(claims)
-        return datos.sesion(claims)
-
-    ctx.abrir_sesion = abrir
-    with TestClient(crear_app(), base_url="https://testserver") as api:
-        _, ocultos = resumen(api)
-        assert confirmar(api, ocultos, **cabeceras_simuladas(personas["entidad_a"])).status_code == 200
-        assert usados == [personas["entidad_a"]]
-        _, ocultos = resumen(api, numero_documento="7654321", telefono="3119998877")
-        assert confirmar(api, ocultos).status_code == 200  # sin cabeceras: registro propio
-        assert usados[1].rol == ROL_COMERCIANTE and usados[1] != personas["entidad_a"]
-
-
-def test_con_sesion_real_el_registro_usa_sus_claims_y_su_csrf_de_sesion(entorno, ids, identidades_de_registro):
-    """Punto 1: quien ya tiene sesión del núcleo se registra con esos claims, no con una identidad nueva."""
+def test_con_sesion_simulada_de_un_comerciante_nuevo_se_usan_esos_claims(ids, identidades_de_registro):
+    """Punto 1: la sesión simulada (solo ficticia) pasa por `claims_actuales`; un comerciante sin registro la usa."""
     ctx = rutas.obtener_contexto_web()
     usados: list[Claims] = []
     ctx.abrir_sesion = lambda claims: (usados.append(claims), datos.sesion(claims))[1]
-    api = entorno.api
-    assert test_sesion.entrar(api, test_sesion.COMERCIANTE).status_code == 200
-    formulario = api.get(RUTA)
-    assert 'name="csrf"' in formulario.text  # el CSRF de la sesión viaja en el formulario
-    r_res = _enviar_form(
-        api, f"{RUTA}/resumen",
-        [("csrf_token", _extraer_oculto(formulario.text, "csrf_token")), *_pares_desde_dict(_formulario_valido())],
-    )
-    ocultos = _extraer_todos_ocultos(r_res.text)  # lo de los dos botones (Confirmar y Corregir)
-    assert {k for k, _ in ocultos} == {"csrf_token", "borrador", "csrf"}
-    r = confirmar(api, list(dict(ocultos).items()))  # el navegador envía solo el formulario del botón que se oprime
-    assert r.status_code != 403, r.text
+    nuevo = Claims(uuid.uuid4(), uuid.UUID(ids.org_ciudadana), ROL_COMERCIANTE)
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        _, ocultos = resumen(api)
+        r = confirmar(api, ocultos, **cabeceras_simuladas(nuevo))
     assert r.status_code == 200, r.text
-    assert [str(c.usuario_id) for c in usados] == [test_sesion.COMERCIANTE]
-    assert identidades_de_registro == [], "con sesión no se fija una identidad nueva"
+    assert usados and set(usados) == {nuevo}, "todo se hizo con los claims de la sesión"
+    assert identidades_de_registro == []
+
+
+@pytest.mark.parametrize("quien", ["entidad_a", "admin_a", "entregador_a"])
+def test_una_sesion_de_entidad_o_entregador_no_usa_el_formulario(quien, personas, contexto_limpio, identidades_de_registro):
+    """H3: con sesión simulada de entidad, administrador o entregador, el formulario responde 403 y no guarda nada."""
+    cabeceras = cabeceras_simuladas(personas[quien])
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        r = api.get(RUTA, headers=cabeceras)
+        assert r.status_code == 403 and rutas.MENSAJE_USE_PORTAL in r.text
+        assert "<form" not in r.text and seguridad.COOKIE_FORMULARIO not in r.headers.get("set-cookie", "")
+        # Aunque el formulario se haya abierto sin sesión, el envío con sesión de entidad se rechaza.
+        _, ocultos = resumen(api)
+        assert _enviar_form(api, f"{RUTA}/resumen", [*ocultos], **cabeceras).status_code == 403
+        r = confirmar(api, ocultos, **cabeceras)
+        assert r.status_code == 403 and rutas.MENSAJE_USE_PORTAL in r.text
+        assert identidades_de_registro == []
+        assert len(contexto_limpio.idempotencia) == 0
+
+
+def test_un_comerciante_con_registro_no_crea_un_segundo(personas, ids, contexto_limpio, identidades_de_registro):
+    """H3: un segundo beneficiario le rompería el enlace de acceso; el formulario responde 403."""
+    juan = personas["comerciante_a"]
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        r = api.get(RUTA, headers=cabeceras_simuladas(juan))
+        assert r.status_code == 403 and rutas.MENSAJE_YA_REGISTRADO in r.text and "<form" not in r.text
+        _, ocultos = resumen(api)
+        r = confirmar(api, ocultos, **cabeceras_simuladas(juan))
+        assert r.status_code == 403 and rutas.MENSAJE_YA_REGISTRADO in r.text
+    with datos.sesion(juan) as s:
+        assert len(identidad.listar_beneficiarios(s)) == 1
+    assert identidades_de_registro == []
+
+
+def test_con_sesion_real_de_entidad_o_comerciante_con_registro_el_formulario_responde_403(entorno, contexto_limpio):
+    """H3 con la sesión real del núcleo (cookie), en los dos backends."""
+    api = entorno.api
+    for usuario, mensaje in (
+        (test_sesion.ANALISTA_A, rutas.MENSAJE_USE_PORTAL),
+        (test_sesion.COMERCIANTE, rutas.MENSAJE_YA_REGISTRADO),
+    ):
+        api.cookies.clear()
+        assert test_sesion.entrar(api, usuario).status_code == 200
+        r = api.get(RUTA)
+        assert r.status_code == 403 and mensaje in r.text and "<form" not in r.text
+    assert len(contexto_limpio.borradores) == 0
 
 
 def test_una_cookie_de_sesion_invalida_es_lo_mismo_que_no_tenerla(escribir_config, identidades_de_registro):
@@ -379,12 +399,18 @@ def _desde(escribir_config, ip: str, **red):
     return TestClient(crear_app(), base_url="https://testserver", client=(ip, 50000))
 
 
+def test_el_limite_publico_por_ip_es_de_cinco_envios_por_minuto():
+    """H2: el límite con que arranca el módulo (antes de que una prueba lo cambie)."""
+    assert rutas.LIMITE_ENVIOS_POR_MINUTO == 5
+    assert (LIMITADOR_DE_ORIGEN.limite, LIMITADOR_DE_ORIGEN.ventana_segundos) == (5, 60)
+
+
 def test_x_forwarded_for_no_evita_el_limite(escribir_config):
     """Punto 4: inventar X-Forwarded-For no da un cupo nuevo: cuenta la IP de la conexión."""
     with _desde(escribir_config, "203.0.113.9") as api:
         token = _extraer_oculto(api.get(RUTA).text, "csrf_token")
         pares = [("csrf_token", token), *_pares_desde_dict(_formulario_valido())]
-        for i in range(20):
+        for i in range(rutas.LIMITE_ENVIOS_POR_MINUTO):
             assert _enviar_form(api, f"{RUTA}/resumen", pares, **{"X-Forwarded-For": f"198.51.100.{i}"}).status_code == 200
         r = _enviar_form(api, f"{RUTA}/resumen", pares, **{"X-Forwarded-For": "198.51.100.200"})
         assert r.status_code == 429 and int(r.headers["retry-after"]) >= 1
@@ -396,14 +422,14 @@ def test_detras_de_un_proxy_confiable_cuenta_la_ip_que_este_entrega(escribir_con
     with _desde(escribir_config, "10.9.0.5", **red) as api:
         token = _extraer_oculto(api.get(RUTA).text, "csrf_token")
         pares = [("csrf_token", token), *_pares_desde_dict(_formulario_valido())]
-        for _ in range(20):
+        for _ in range(rutas.LIMITE_ENVIOS_POR_MINUTO):
             assert _enviar_form(api, f"{RUTA}/resumen", pares, **{"CF-Connecting-IP": "198.51.100.1"}).status_code == 200
         assert _enviar_form(api, f"{RUTA}/resumen", pares, **{"CF-Connecting-IP": "198.51.100.1"}).status_code == 429
         assert _enviar_form(api, f"{RUTA}/resumen", pares, **{"CF-Connecting-IP": "198.51.100.2"}).status_code == 200
     with _desde(escribir_config, "203.0.113.50", **red) as directo:  # no es un proxy confiable
         token = _extraer_oculto(directo.get(RUTA).text, "csrf_token")
         pares = [("csrf_token", token), *_pares_desde_dict(_formulario_valido())]
-        for i in range(20):
+        for i in range(rutas.LIMITE_ENVIOS_POR_MINUTO):
             assert _enviar_form(directo, f"{RUTA}/resumen", pares, **{"CF-Connecting-IP": f"198.51.100.{i}"}).status_code == 200
         assert _enviar_form(directo, f"{RUTA}/resumen", pares, **{"CF-Connecting-IP": "198.51.100.99"}).status_code == 429
 
@@ -515,9 +541,11 @@ def test_un_borrador_vencido_pide_escribir_de_nuevo(escribir_config, contexto_li
 
 # ------------------------------------------------------------------ 7. vencimiento de la memoria de idempotencia
 
-def test_la_confirmacion_guardada_no_lleva_datos_personales_y_vence():
+def test_la_confirmacion_guardada_no_lleva_datos_personales_y_vence_a_los_cinco_minutos():
+    """Punto 7 y H4: sin datos personales y con un plazo corto, por el dispositivo compartido."""
+    assert seguridad.TTL_CONFIRMACION_SEGUNDOS == 300
     reloj = [0.0]
-    memoria = motor.RegistroIdempotencia(ttl_segundos=1800, reloj=lambda: reloj[0])
+    memoria = motor.RegistroIdempotencia(reloj=lambda: reloj[0])  # con el plazo por defecto
     datos_ok = motor.validar_borrador(motor.BorradorRegistro(
         nombre="Ana Prueba", nombre_negocio="Tienda", ciudad="Cali", barrio="cali-san-pedro", direccion="Calle 1",
         afectaciones=("local_destruido",), telefono="3123456789", clave=CLAVE, clave_confirmacion=CLAVE,
@@ -531,9 +559,9 @@ def test_la_confirmacion_guardada_no_lleva_datos_personales_y_vence():
     guardado = memoria.obtener("k")
     assert guardado is not None and guardado.datos is None
     assert (guardado.beneficiario_id, guardado.qr_codigo, guardado.zona_codigo) == ("b", "QR", "CALI-001")
-    reloj[0] = 1799
+    reloj[0] = 299
     assert memoria.obtener("k") is not None
-    reloj[0] = 1801
+    reloj[0] = 301
     assert memoria.obtener("k") is None and len(memoria) == 0
     memoria.guardar("", resultado)  # sin clave no se guarda
     assert len(memoria) == 0
@@ -598,40 +626,72 @@ def test_el_aviso_de_tratamiento_aparece_antes_del_primer_campo(escribir_config)
 
 # ------------------------------------------------------------------ cupo de verificación
 
-def test_sin_cupo_de_verificacion_el_resumen_responde_503_y_conserva_lo_escrito(
-    escribir_config, contexto_limpio, monkeypatch
-):
-    """El scrypt corre en el pool con el cupo de `nucleo.limite`: sin cupo, 503, nada se guarda y se puede reintentar."""
+def _ocupar(api: TestClient, tomar_semaforo):
+    """Ocupa un cupo desde el bucle de eventos de la API, como un cálculo en curso. Devuelve (hilo, soltar)."""
     import asyncio
 
-    from app.nucleo import limite
+    ocupado, soltar = threading.Event(), threading.Event()
 
-    escribir_config(seguridad__acceso={"scrypt_n": 1024, "verificaciones_simultaneas": 1})
+    async def retener() -> None:
+        semaforo = tomar_semaforo()
+        await semaforo.acquire()
+        ocupado.set()
+        while not soltar.is_set():
+            await asyncio.sleep(0.01)
+        semaforo.release()
+
+    hilo = threading.Thread(target=lambda: api.portal.call(retener))
+    hilo.start()
+    assert ocupado.wait(5)
+    return hilo, soltar
+
+
+def test_sin_cupo_propio_el_resumen_responde_503_sin_afectar_el_inicio_de_sesion(
+    escribir_config, contexto_limpio, monkeypatch
+):
+    """H2: el cupo de scrypt del formulario es propio. Lleno, el resumen responde 503 y los operadores entran."""
+    escribir_config(seguridad__acceso={"scrypt_n": 1024})
     monkeypatch.setattr(rutas, "ESPERA_CUPO_SEGUNDOS", 0.3)
+    assert rutas.CUPO_DE_HASH == 1
     with TestClient(crear_app(), base_url="https://testserver") as api:
-        # Ocupa el único cupo desde el bucle de eventos de la API, como una verificación en curso.
-        ocupado, soltar = threading.Event(), threading.Event()
-
-        async def retener() -> None:
-            semaforo = limite.semaforo_asincrono()
-            await semaforo.acquire()
-            ocupado.set()
-            while not soltar.is_set():
-                await asyncio.sleep(0.01)
-            semaforo.release()
-
-        hilo = threading.Thread(target=lambda: api.portal.call(retener))
-        hilo.start()
-        assert ocupado.wait(5)
+        hilo, soltar = _ocupar(api, rutas._cupo_de_hash)
         try:
             r, _ = resumen(api)
+            assert r.status_code == 503 and r.headers["retry-after"] == "5" and rutas.MENSAJE_OCUPADO in r.text
+            assert len(contexto_limpio.borradores) == 0
+            assert test_sesion.entrar(api, test_sesion.ANALISTA_A).status_code == 200  # el inicio de sesión sigue libre
         finally:
             soltar.set()
             hilo.join()
-        assert r.status_code == 503 and r.headers["retry-after"] == "5" and rutas.MENSAJE_OCUPADO in r.text
-        assert len(contexto_limpio.borradores) == 0
+        api.cookies.clear()
         r_ok, _ = resumen(api)  # con cupo otra vez, el mismo envío pasa
         assert r_ok.status_code == 200
+
+
+def test_el_cupo_de_inicio_de_sesion_ocupado_no_frena_el_formulario(escribir_config, contexto_limpio):
+    """H2: quien llene el cupo de inicio de sesión no deja sin registrarse a nadie, y el cupo del formulario no es ese."""
+    from app.nucleo import limite
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "verificaciones_simultaneas": 1})
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        hilo, soltar = _ocupar(api, limite.semaforo_asincrono)
+        try:
+            r, _ = resumen(api)
+            assert r.status_code == 200
+        finally:
+            soltar.set()
+            hilo.join()
+
+
+def test_el_cupo_se_crea_por_bucle_de_eventos():
+    import asyncio
+
+    async def uno() -> tuple[asyncio.Semaphore, asyncio.Semaphore]:
+        return rutas._cupo_de_hash(), rutas._cupo_de_hash()
+
+    a1, a2 = asyncio.run(uno())
+    b1, _ = asyncio.run(uno())
+    assert a1 is a2 and a1 is not b1
 
 
 def test_el_resumen_valida_antes_de_gastar_el_hash(monkeypatch):
@@ -647,3 +707,31 @@ def test_el_resumen_valida_antes_de_gastar_el_hash(monkeypatch):
                 clave_confirmacion=CLAVE)
     )
     assert bueno.valido and llamadas == [CLAVE]
+
+
+# ------------------------------------------------------------------ llave de firma (H5)
+
+def test_la_llave_de_firma_sin_configuracion_usa_la_efimera_y_otro_error_se_propaga(monkeypatch):
+    from app.nucleo import configuracion
+
+    def sin_llaves(_nombre: str):
+        raise configuracion.ConfigInvalida(["seguridad.seudonimo.llaves"], [])
+
+    monkeypatch.setattr(configuracion, "llaves", sin_llaves)
+    assert seguridad._llave_firma(b"csrf") == seguridad._llave_firma(b"csrf")  # estable en el proceso
+    assert seguridad._llave_firma(b"csrf") != seguridad._llave_firma(b"otro")
+
+    def roto(_nombre: str):
+        raise OSError("appsettings ilegible")
+
+    monkeypatch.setattr(configuracion, "llaves", roto)
+    with pytest.raises(OSError):
+        seguridad._llave_firma(b"csrf")
+
+
+def test_la_llave_de_firma_sale_de_la_version_activa_del_bloque_seudonimo():
+    from app.nucleo import configuracion
+
+    activa, todas = configuracion.llaves("seudonimo")
+    esperada = seguridad.hmac.new(todas[activa], b"traza/registro/csrf", seguridad.hashlib.sha256).digest()
+    assert seguridad._llave_firma(b"csrf") == esperada

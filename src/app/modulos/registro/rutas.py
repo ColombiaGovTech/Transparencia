@@ -12,6 +12,10 @@ Formulario web, quién es quién (deuda del issue #43):
   (`motor.claims_de_registro_propio`); el cliente nunca dicta rol ni organización.
 - El CSRF va atado a una cookie del navegador y se descartan los envíos de otro origen.
 - La IP del límite de frecuencia es la de `nucleo.limite.ip_cliente`.
+- Este canal es del registro por cuenta propia: con sesión de entidad, administrador o entregador, o con un
+  comerciante que ya tiene registro, el formulario responde 403 (`_motivo_de_rechazo`).
+- El scrypt de la clave tiene su propio cupo de un cálculo a la vez (`_cupo_de_hash`), separado del de
+  inicio de sesión: quien inunde el formulario no deja sin entrar a los operadores.
 - Entre el resumen y la confirmación el servidor guarda un borrador (`borradores.py`): al HTML solo
   viaja su identificador, no los datos ni el hash de la clave.
 """
@@ -19,6 +23,8 @@ Formulario web, quién es quién (deuda del issue #43):
 from __future__ import annotations
 
 import asyncio
+import threading
+import weakref
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
@@ -32,18 +38,23 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from ...nucleo import datos, limite
-from ...nucleo.claims import Claims
+from ...nucleo.claims import ROL_COMERCIANTE, Claims
 from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http, router_de_lectura
-from ...nucleo.sesion import claims_actuales, resolver
+from ...nucleo.sesion import claims_actuales
+from ..identidad import contrato as identidad
 from . import contrato, html, motor, seguridad
 from .borradores import BorradoresDelServidor, es_identificador
 
 router = router_de_lectura("registro", {"negocios": "negocio"})
 
 MAX_CUERPO_BYTES = 64 * 1024
-ESPERA_CUPO_SEGUNDOS = 3.0  # lo que espera un resumen por el cupo de verificación antes de responder 503
+LIMITE_ENVIOS_POR_MINUTO = 5  # por IP, en todo el formulario público
+CUPO_DE_HASH = 1  # cálculos de scrypt a la vez del formulario (cada uno usa 128 MiB con el costo de producción)
+ESPERA_CUPO_SEGUNDOS = 3.0  # lo que espera un resumen por su cupo antes de responder 503
+MENSAJE_USE_PORTAL = "Este formulario es para quien se registra por su cuenta. Use el portal de su entidad."
+MENSAJE_YA_REGISTRADO = "Usted ya tiene un registro en TRAZA."
 MENSAJE_BORRADOR_VENCIDO = (
     "Su resumen venció o ya no está disponible. Por seguridad, escriba de nuevo sus datos y su clave."
 )
@@ -73,7 +84,7 @@ class ContextoWeb:
 
 
 _contexto_web = ContextoWeb(
-    limitador=seguridad.LimitadorFrecuencia(limite=20, ventana_segundos=60),
+    limitador=seguridad.LimitadorFrecuencia(limite=LIMITE_ENVIOS_POR_MINUTO, ventana_segundos=60),
     idempotencia=motor.IDEMPOTENCIA_DEFECTO,
     borradores=BorradoresDelServidor(),
     adaptadores=motor.AdaptadoresRegistro(),
@@ -106,7 +117,6 @@ class _Envio:
     campos: dict[str, list[str]]
     llave: str  # la del navegador (su cookie) o una nueva si no traía
     llave_nueva: bool
-    csrf_sesion: str | None = None  # el de la sesión del núcleo, si la persona ya tiene una
 
 
 def _llave_del_navegador(request: Request) -> tuple[str, bool]:
@@ -116,12 +126,6 @@ def _llave_del_navegador(request: Request) -> tuple[str, bool]:
     return seguridad.nueva_llave_de_formulario(), True
 
 
-def _csrf_de_sesion(request: Request) -> str | None:
-    """El token CSRF de la sesión real de la persona, si la tiene: `claims_actuales` lo exige en todo POST."""
-    sesion = resolver(request)
-    return None if sesion is None else sesion.csrf
-
-
 async def _leer_envio(request: Request) -> _Envio:
     """Parsea `application/x-www-form-urlencoded` con la biblioteca estándar (sin python-multipart)."""
     crudo = await request.body()
@@ -129,7 +133,7 @@ async def _leer_envio(request: Request) -> _Envio:
         raise HTTPException(status_code=413, detail="El envío es demasiado grande.")
     campos = parse_qs(crudo.decode("utf-8", errors="replace"), keep_blank_values=True, max_num_fields=200)
     llave, nueva = _llave_del_navegador(request)
-    return _Envio(campos, llave, nueva, _csrf_de_sesion(request))
+    return _Envio(campos, llave, nueva)
 
 
 def _uno(campos: dict[str, list[str]], nombre: str) -> str:
@@ -234,7 +238,6 @@ def _formulario_con_mensaje(
             seguridad.generar_token_csrf(envio.llave),
             mensaje_general=mensaje,
             pedir_clave_de_nuevo=True,
-            csrf_sesion=envio.csrf_sesion,
         ),
         envio,
         status_code=status_code,
@@ -268,9 +271,30 @@ def _verificar_envio(request: Request, envio: _Envio) -> HTMLResponse | None:
     return None
 
 
+_cupos_lock = threading.Lock()
+_cupos: dict[int, tuple[weakref.ref[asyncio.AbstractEventLoop], asyncio.Semaphore]] = {}
+
+
+def _cupo_de_hash() -> asyncio.Semaphore:
+    """El cupo de scrypt del formulario en el bucle de eventos en curso (uno por bucle, como el del núcleo).
+
+    Es propio del módulo y no el de `nucleo.limite`: ese es el de inicio de sesión, y compartirlo dejaría
+    que cualquiera, sin sesión, ocupara el cupo y dejara sin poder entrar a los operadores.
+    """
+    bucle = asyncio.get_running_loop()
+    with _cupos_lock:
+        for clave in [c for c, (ref, _) in _cupos.items() if ref() is None]:
+            del _cupos[clave]  # bucles ya cerrados
+        actual = _cupos.get(id(bucle))
+        if actual is None or actual[0]() is not bucle:
+            actual = (weakref.ref(bucle), asyncio.Semaphore(CUPO_DE_HASH))
+            _cupos[id(bucle)] = actual
+        return actual[1]
+
+
 async def _validar_con_cupo(borrador: motor.BorradorRegistro) -> motor.ResultadoValidacion | None:
-    """Valida en el pool de hilos con el cupo de `nucleo.limite` (el scrypt es caro). None si no hubo cupo."""
-    semaforo = limite.semaforo_asincrono()
+    """Valida en el pool de hilos con el cupo propio del formulario (el scrypt es caro). None si no hubo cupo."""
+    semaforo = _cupo_de_hash()
     try:
         await asyncio.wait_for(semaforo.acquire(), timeout=ESPERA_CUPO_SEGUNDOS)
     except TimeoutError:
@@ -281,26 +305,54 @@ async def _validar_con_cupo(borrador: motor.BorradorRegistro) -> motor.Resultado
         semaforo.release()
 
 
+def _motivo_de_rechazo(claims: Claims | None) -> str | None:
+    """Por qué una sesión no puede usar este formulario, o None si puede.
+
+    Es el canal del registro por cuenta propia. Quien llega con sesión de entidad, administrador, consulta
+    o entregador no registra aquí: el beneficiario quedaría en el padrón de la entidad, sin persona detrás.
+    Un comerciante con registro vigente tampoco: un segundo beneficiario le rompería el enlace de acceso.
+    """
+    if claims is None:
+        return None
+    if claims.rol != ROL_COMERCIANTE:
+        return MENSAJE_USE_PORTAL
+    with _contexto_web.abrir_sesion(claims) as sesion:
+        return MENSAJE_YA_REGISTRADO if identidad.listar_beneficiarios(sesion) else None
+
+
+async def _rechazo_por_sesion(claims: Claims | None) -> HTMLResponse | None:
+    if claims is None:
+        return None
+    motivo = await run_in_threadpool(_motivo_de_rechazo, claims)
+    if motivo is None:
+        return None
+    return _respuesta_html(html.render_rechazo(motivo), status_code=403)
+
+
 # ------------------------------------------------------------------ flujo web
 
 @router.get("/web", response_class=HTMLResponse, name="formulario_registro_web", include_in_schema=False)
 @router.get("/web/formulario", response_class=HTMLResponse, name="formulario_registro_web_alias", include_in_schema=False)
-def ver_formulario(request: Request) -> HTMLResponse:
+async def ver_formulario(request: Request, claims: Claims | None = Depends(_claims_de_sesion)) -> HTMLResponse:
     """Formulario web inicial sin JavaScript (CA-1, CA-17). Deja la cookie que ata el CSRF a este navegador."""
+    rechazo = await _rechazo_por_sesion(claims)
+    if rechazo is not None:
+        return rechazo
     llave, nueva = _llave_del_navegador(request)
-    envio = _Envio({}, llave, nueva, _csrf_de_sesion(request))
-    return _respuesta_html(
-        html.render_formulario({}, {}, seguridad.generar_token_csrf(llave), csrf_sesion=envio.csrf_sesion), envio
-    )
+    envio = _Envio({}, llave, nueva)
+    return _respuesta_html(html.render_formulario({}, {}, seguridad.generar_token_csrf(llave)), envio)
 
 
 @router.post("/web/resumen", response_class=HTMLResponse, name="resumen_registro_web", include_in_schema=False)
-async def revisar_resumen(request: Request) -> HTMLResponse:
+async def revisar_resumen(request: Request, claims: Claims | None = Depends(_claims_de_sesion)) -> HTMLResponse:
     """Valida los campos y muestra el resumen confirmable sin guardar nada aún (CA-2, CA-6, CA-7)."""
     envio = await _leer_envio(request)
     bloqueo = _verificar_envio(request, envio)
     if bloqueo is not None:
         return bloqueo
+    rechazo = await _rechazo_por_sesion(claims)
+    if rechazo is not None:
+        return rechazo
 
     borrador = _borrador_desde_campos(envio.campos)
     validacion = await _validar_con_cupo(borrador)
@@ -310,17 +362,17 @@ async def revisar_resumen(request: Request) -> HTMLResponse:
     if not validacion.valido or validacion.datos is None:
         return _respuesta_html(
             html.render_formulario(
-                _valores_vista(envio.campos), validacion.errores, token, pedir_clave_de_nuevo=True,
-                csrf_sesion=envio.csrf_sesion,
+                _valores_vista(envio.campos),
+                validacion.errores,
+                token,
+                pedir_clave_de_nuevo=True,
             ),
             envio,
             status_code=400,
         )
 
     borrador_id = _contexto_web.borradores.guardar(envio.llave, borrador, validacion.datos.clave_hash)
-    return _respuesta_html(
-        html.render_resumen(validacion.datos, borrador_id, token, csrf_sesion=envio.csrf_sesion), envio
-    )
+    return _respuesta_html(html.render_resumen(validacion.datos, borrador_id, token), envio)
 
 
 @router.post("/web/corregir", response_class=HTMLResponse, name="corregir_registro_web", include_in_schema=False)
@@ -340,8 +392,7 @@ async def corregir_formulario(request: Request) -> HTMLResponse:
         return _formulario_con_mensaje(envio, MENSAJE_BORRADOR_VENCIDO, status_code=400, valores={})
     return _respuesta_html(
         html.render_formulario(
-            _valores_de_borrador(borrador), {}, seguridad.generar_token_csrf(envio.llave), pedir_clave_de_nuevo=True,
-            csrf_sesion=envio.csrf_sesion,
+            _valores_de_borrador(borrador), {}, seguridad.generar_token_csrf(envio.llave), pedir_clave_de_nuevo=True
         ),
         envio,
     )
@@ -366,6 +417,9 @@ async def confirmar_web(request: Request, claims: Claims | None = Depends(_claim
     bloqueo = _verificar_envio(request, envio)
     if bloqueo is not None:
         return bloqueo
+    rechazo = await _rechazo_por_sesion(claims)
+    if rechazo is not None:
+        return rechazo
 
     contexto = _contexto_web
     token = seguridad.generar_token_csrf(envio.llave)
@@ -399,7 +453,6 @@ async def confirmar_web(request: Request, claims: Claims | None = Depends(_claim
                 borrador_id,
                 token,
                 error_aviso="Debe aceptar el aviso de tratamiento de datos para confirmar.",
-                csrf_sesion=envio.csrf_sesion,
             ),
             envio,
             status_code=400,

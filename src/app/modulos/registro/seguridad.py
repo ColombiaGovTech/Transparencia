@@ -31,17 +31,29 @@ _LLAVE_EFIMERA = os.urandom(32)
 COOKIE_FORMULARIO = "__Host-traza-formulario"
 TTL_CSRF_SEGUNDOS = 7200
 TTL_BORRADOR_SEGUNDOS = 1800
-TTL_CONFIRMACION_SEGUNDOS = 1800
+# Cinco minutos: alcanza para un doble envío o un reintento, y en un dispositivo compartido el QR de la
+# persona anterior no queda disponible para quien llegue después.
+TTL_CONFIRMACION_SEGUNDOS = 300
 _PATRON_LLAVE = re.compile(r"[A-Za-z0-9_-]{32}")
 
 T = TypeVar("T")
 
 
 def _llave_firma(proposito: bytes) -> bytes:
+    """Llave de firma del formulario para un propósito (hoy solo el CSRF).
+
+    Sale de la versión activa del bloque `seguridad.seudonimo`, separada por la etiqueta
+    `traza/registro/<propósito>` para que ese HMAC no se confunda con ningún otro uso de la llave. Rotar
+    la versión activa solo invalida los formularios abiertos en ese momento (el token vale 2 horas).
+
+    La llave efímera es solo para pruebas unitarias aisladas, sin `appsettings`. En un servidor real
+    `configuracion.validar()` ya exigió estas llaves al arrancar, así que `ConfigInvalida` no ocurre; y
+    cualquier otro error se propaga en lugar de firmar con una llave que nadie más conoce.
+    """
     try:
         activa, todas = configuracion.llaves("seudonimo")
         base = todas[activa]
-    except Exception:  # noqa: BLE001 - respaldo para pruebas unitarias aisladas
+    except configuracion.ConfigInvalida:
         base = _LLAVE_EFIMERA
     return hmac.new(base, b"traza/registro/" + proposito, hashlib.sha256).digest()
 

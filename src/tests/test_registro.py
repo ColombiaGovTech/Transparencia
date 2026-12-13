@@ -480,17 +480,17 @@ def test_web_fallo_de_base_devuelve_503_conservando_respuestas(cliente_web):
     assert "482915" not in r_503.text
 
 
-def test_web_limite_frecuencia_20_por_minuto_devuelve_429_con_retry_after(cliente_web):
-    """CA-16: más de 20 envíos por minuto desde el mismo origen responde 429 con Retry-After."""
-    cliente, _estado, _ctx = cliente_web
+def test_web_limite_de_frecuencia_devuelve_429_con_retry_after(cliente_web):
+    """CA-16: pasado el límite por IP el formulario responde 429 con Retry-After (el valor público está en test_registro_deuda)."""
+    cliente, _estado, ctx = cliente_web
     csrf = _extraer_oculto(cliente.get("/api/registro/web").text, "csrf_token")
     pares = [("csrf_token", csrf), *_pares_desde_dict(_formulario_valido())]
-    for _ in range(20):
-        resp = _enviar_form(cliente, "/api/registro/web/resumen", pares, **{"X-Forwarded-For": "198.51.100.7"})
+    for _ in range(ctx.limitador.limite):
+        resp = _enviar_form(cliente, "/api/registro/web/resumen", pares)
         assert resp.status_code == 200
-    resp_21 = _enviar_form(cliente, "/api/registro/web/resumen", pares, **{"X-Forwarded-For": "198.51.100.7"})
-    assert resp_21.status_code == 429
-    assert int(resp_21.headers["retry-after"]) >= 1
+    resp_siguiente = _enviar_form(cliente, "/api/registro/web/resumen", pares)
+    assert resp_siguiente.status_code == 429
+    assert int(resp_siguiente.headers["retry-after"]) >= 1
 
 
 def test_web_documento_duplicado_responde_409_sin_revelar_datos(cliente_web):

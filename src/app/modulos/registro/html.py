@@ -68,12 +68,6 @@ def _bloque_aviso() -> str:
     )
 
 
-def _campo_csrf_sesion(csrf_sesion: str | None) -> str:
-    if not csrf_sesion:
-        return ""
-    return f'<input type="hidden" name="csrf" value="{escape(csrf_sesion)}">'
-
-
 def _error_html(errores: Mapping[str, str], campo: str) -> str:
     msg = errores.get(campo)
     if not msg:
@@ -102,12 +96,8 @@ def render_formulario(
     *,
     mensaje_general: str | None = None,
     pedir_clave_de_nuevo: bool = False,
-    csrf_sesion: str | None = None,
 ) -> str:
-    """Renderiza el formulario de registro sin JavaScript (CA-1, CA-3, CA-6, CL-4, CL-8).
-
-    `csrf_sesion` solo lo lleva quien ya tiene una sesión del núcleo: `claims_actuales` lo exige en todo POST.
-    """
+    """Renderiza el formulario de registro sin JavaScript (CA-1, CA-3, CA-6, CL-4, CL-8)."""
     alerta = ""
     if mensaje_general:
         alerta = f'<div class="alerta" role="alert">{escape(mensaje_general)}</div>'
@@ -175,7 +165,6 @@ def render_formulario(
         f"{alerta}"
         '<form method="post" action="/api/registro/web/resumen" novalidate>'
         f'<input type="hidden" name="csrf_token" value="{escape(csrf_token)}">'
-        f"{_campo_csrf_sesion(csrf_sesion)}"
         '<div class="campo">'
         '<label for="nombre">Nombre completo *</label>'
         f'<input id="nombre" name="nombre" type="text" maxlength="100" value="{escape(_texto(valores, "nombre"))}">'
@@ -260,7 +249,6 @@ def render_resumen(
     csrf_token: str,
     *,
     error_aviso: str | None = None,
-    csrf_sesion: str | None = None,
 ) -> str:
     """Renderiza la página de resumen con aviso de tratamiento y botones Confirmar / Corregir (CA-2, CA-5).
 
@@ -298,7 +286,6 @@ def render_resumen(
         '<form method="post" action="/api/registro/web/confirmar">'
         f'<input type="hidden" name="csrf_token" value="{escape(csrf_token)}">'
         f'<input type="hidden" name="borrador" value="{escape(borrador_id)}">'
-        f"{_campo_csrf_sesion(csrf_sesion)}"
         '<label class="opc"><input type="checkbox" name="acepta_tratamiento" value="1">'
         "<span>Acepto el aviso de tratamiento de mis datos personales.</span></label>"
         f"{err_html}"
@@ -307,7 +294,6 @@ def render_resumen(
         '<form method="post" action="/api/registro/web/corregir">'
         f'<input type="hidden" name="csrf_token" value="{escape(csrf_token)}">'
         f'<input type="hidden" name="borrador" value="{escape(borrador_id)}">'
-        f"{_campo_csrf_sesion(csrf_sesion)}"
         '<button class="btn btn-sec" type="submit">Corregir datos</button>'
         "</form>"
     )
@@ -359,3 +345,12 @@ def render_documento_existente(mensaje: str) -> str:
         '<p><a href="/api/registro/web">Volver al formulario</a></p>'
     )
     return _pagina("Documento ya registrado", cuerpo)
+
+
+def render_rechazo(mensaje: str) -> str:
+    """Página sin formulario para quien tiene sesión: este canal es solo del registro por cuenta propia."""
+    cuerpo = (
+        "<h1>Formulario no disponible con su sesión</h1>"
+        f'<div class="alerta" role="alert">{escape(mensaje)}</div>'
+    )
+    return _pagina("Formulario no disponible", cuerpo)
