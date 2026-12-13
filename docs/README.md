@@ -22,7 +22,8 @@ Los criterios de aceptación de cada función no viven aquí: van en su GitHub I
 3. [producto/actores-y-permisos.md](./producto/actores-y-permisos.md): quién ve qué. El [glosario](./producto/glosario.md) define los términos.
 4. Los flujos, en orden: [A](./flujos/a-registro.md), [B](./flujos/b-ingesta-y-conciliacion.md), [puntaje](./flujos/puntaje-recepcion-previa.md), [C](./flujos/c-jornada-y-entrega.md), [estados](./flujos/estados-de-la-entrega.md), [D](./flujos/d-observatorio.md).
 5. [arquitectura/vista-general.md](./arquitectura/vista-general.md): topología, módulos y fronteras. Después, [despliegue](./arquitectura/despliegue.md), [modelo de dominio](./arquitectura/modelo-de-dominio.md) y [seguridad y privacidad](./arquitectura/seguridad-y-privacidad.md).
-6. Los ADR, desde su [índice](./adr/README.md).
+6. Referencia rápida del stack y la infraestructura: [arquitectura/stack-e-infraestructura.md](./arquitectura/stack-e-infraestructura.md).
+7. Los ADR, desde su [índice](./adr/README.md).
 
 ## Decisiones de arquitectura
 
