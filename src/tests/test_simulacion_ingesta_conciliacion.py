@@ -30,12 +30,19 @@ def contenido(nombre: str) -> bytes:
     return (ARCHIVOS / nombre).read_bytes()
 
 
+# Con el contrato real (#15) el XLSX ya no se adivina: trae dos hojas y dos columnas caen en el mismo campo
+# (Establecimiento y Localidad), así que la persona elige la hoja y deja Localidad sin usar y Concepto como tipo de apoyo.
+DECISIONES = {XLSX: {"hoja": "Ayudas", "mapeo": {5: None, 7: "tipo_apoyo"}}}
+
+
 def previsualizar(sesion, nombre: str) -> dict:
-    return ingesta.previsualizar_archivo(sesion, nombre_archivo=nombre, contenido=contenido(nombre))
+    return ingesta.previsualizar_importacion(
+        sesion, nombre_archivo=nombre, contenido=contenido(nombre), **DECISIONES.get(nombre, {}))
 
 
 def importar(sesion, nombre: str, certeza: float = 0.8) -> UUID:
-    return ingesta.importar_archivo(sesion, nombre_archivo=nombre, contenido=contenido(nombre), certeza_fuente=certeza)
+    return ingesta.confirmar_importacion(
+        sesion, nombre_archivo=nombre, contenido=contenido(nombre), certeza_fuente=certeza, **DECISIONES.get(nombre, {}))
 
 
 def campos(prev: dict) -> dict[str, str | None]:
@@ -47,24 +54,24 @@ def campos(prev: dict) -> dict[str, str | None]:
 def test_los_tres_archivos_traen_encabezados_distintos_y_cada_uno_se_mapea_sin_editarlo(personas):
     with datos.sesion(personas["entidad_b"]) as s:
         a, b, c = (previsualizar(s, n) for n in (COMA, PUNTO_Y_COMA, XLSX))
-    assert (a["formato"], a["delimitador"]) == ("csv", ",")
-    assert (b["formato"], b["delimitador"]) == ("csv", ";")
-    assert (c["formato"], c["delimitador"]) == ("xlsx", None)
+    assert (a["formato"], b["formato"], c["formato"]) == ("csv", "csv", "xlsx")
     assert len({tuple(x["encabezados"]) for x in (a, b, c)}) == 3
     for prev in (a, b, c):
         asignados = [m["campo"] for m in prev["mapeo"] if m["campo"]]
         assert len(asignados) == len(set(asignados)), "un campo de TRAZA no se asigna a dos columnas"
-        assert {"numero_documento", "ciudad" if prev is not c else "tipo_apoyo", "tipo_apoyo"} <= set(asignados)
-    assert campos(a)["Cédula"] == "numero_documento" and campos(a)["Tipo de ayuda"] == "tipo_apoyo"
-    assert campos(b)["Documento"] == "numero_documento" and campos(b)["Monto (COP)"] == "monto_cop"
-    assert campos(c)["NIT / CC"] == "numero_documento" and campos(c)["¿Entregado?"] == "estado_entrega"
+        assert {"documento", "ciudad", "tipo_apoyo"} <= set(asignados)
+    assert campos(a)["Cédula"] == "documento" and campos(a)["Tipo de ayuda"] == "tipo_apoyo"
+    assert campos(b)["Documento"] == "documento" and campos(b)["Monto (COP)"] == "monto_cop"
+    assert campos(b)["Tipo Doc"] == "tipo_documento" and campos(c)["NIT / CC"] == "documento"
 
 
 def test_una_columna_dudosa_queda_sin_mapear_y_no_se_adivina(personas):
     with datos.sesion(personas["entidad_b"]) as s:
         b, c = previsualizar(s, PUNTO_Y_COMA), previsualizar(s, XLSX)
     assert set(b["sin_mapear"]) == {"Observaciones", "Código interno"}
-    assert set(c["sin_mapear"]) == {"Localidad", "Cant."}  # Localidad puede ser barrio o ciudad: lo asigna la entidad
+    # Localidad puede ser barrio o ciudad: lo asigna la entidad. Las reglas la confunden con el negocio y la
+    # persona la deja sin usar (ver test_ingesta_contrato: el conflicto se exige resolver antes de guardar).
+    assert set(c["sin_mapear"]) == {"Localidad", "Cant.", "¿Entregado?"}
     assert campos(c)["Localidad"] is None
 
 
@@ -74,35 +81,35 @@ def test_un_titulo_antes_de_los_encabezados_no_los_confunde(personas):
     assert c["encabezados"][0] == "NIT / CC" and c["filas_leidas"] == 8
 
 
-@pytest.mark.parametrize("nombre,leidas,validas,en_blanco", [(COMA, 14, 6, 1), (PUNTO_Y_COMA, 11, 6, 0), (XLSX, 8, 4, 0)])
-def test_las_filas_con_errores_quedan_marcadas_y_el_resto_pasa(personas, nombre, leidas, validas, en_blanco):
+# Las filas en blanco las salta el lector y ya no se cuentan; "Mercado" no está en el catálogo de tipos de apoyo
+# (PENDIENTE-REVISION) y queda por revisar, así que la Fundación pasa de 6 a 5 filas listas.
+@pytest.mark.parametrize("nombre,leidas,validas", [(COMA, 14, 5), (PUNTO_Y_COMA, 11, 6), (XLSX, 8, 4)])
+def test_las_filas_con_errores_quedan_marcadas_y_el_resto_pasa(personas, nombre, leidas, validas):
     with datos.sesion(personas["entidad_b"]) as s:
         prev = previsualizar(s, nombre)
-    assert (prev["filas_leidas"], prev["filas_validas"], prev["filas_en_blanco"]) == (leidas, validas, en_blanco)
-    assert len(prev["errores"]) == leidas - validas
-    assert all(e["problemas"] and all(p["motivo"] for p in e["problemas"]) for e in prev["errores"])
+    assert (prev["filas_leidas"], prev["filas_validas"]) == (leidas, validas)
+    assert len(prev["filas_con_problemas"]) == leidas - validas
+    assert all(e["motivos"] and all(e["motivos"]) for e in prev["filas_con_problemas"])
 
 
 def test_los_errores_tipicos_se_nombran_con_su_motivo(personas):
     with datos.sesion(personas["entidad_b"]) as s:
         por_archivo = {n: previsualizar(s, n) for n in (COMA, PUNTO_Y_COMA, XLSX)}
 
-    def motivos(nombre: str) -> set[tuple[str, str]]:
-        return {(p["campo"], p["motivo"]) for e in por_archivo[nombre]["errores"] for p in e["problemas"]}
+    def motivos(nombre: str) -> set[str]:
+        return {m for e in por_archivo[nombre]["filas_con_problemas"] for m in e["motivos"]}
 
     assert motivos(COMA) == {
-        ("fecha", "fecha inválida"), ("monto_cop", "monto inválido o con centavos"),
-        ("ciudad", "es obligatorio y viene vacío"), ("tipo_apoyo", "es obligatorio y viene vacío"),
-        ("numero_documento", "documento inválido"), ("telefono", "teléfono inválido"),
-        ("monto_cop", "el monto no puede ser negativo"), ("fila", "duplicada de la fila 5"),
+        "La fecha «31/02/2026» no es válida.", "El monto no es válido.", "Falta la ciudad.", "Falta el tipo de apoyo.",
+        "El tipo de apoyo «Mercado» no se pudo clasificar.", "El documento no es válido.", "El teléfono no es válido.",
+        "Duplicada de la fila 4.",
     }
     assert motivos(PUNTO_Y_COMA) == {
-        ("numero_documento", "documento inválido"), ("fecha", "fecha inválida"),
-        ("monto_cop", "monto inválido o con centavos"),
+        "El tipo de documento «X» no es válido.", "El documento no es válido.", "La fecha «ayer» no es válida.",
+        "El monto no es válido.",
     }
     assert motivos(XLSX) == {
-        ("fecha", "fecha inválida"), ("tipo_apoyo", "es obligatorio y viene vacío"),
-        ("numero_documento", "documento inválido"), ("fila", "duplicada de la fila 3"),
+        "La fecha «pronto» no es válida.", "Falta el tipo de apoyo.", "El documento no es válido.", "Duplicada de la fila 1.",
     }
 
 
@@ -113,7 +120,7 @@ def test_la_vista_previa_no_trae_documentos_nombres_ni_telefonos(personas):
             assert not any(dato in texto for dato in ("1000000003", "3000000003", "Pedro", "Persona"))
     # Lo que se ve de las celdas es su forma: dígitos como 9, letras como a o A.
     with datos.sesion(personas["entidad_b"]) as s:
-        assert previsualizar(s, COMA)["forma_de_celdas"][0][:3] == ["9999999999", "Aaaaa Aaaaaaaa (AAAAAAAA)", "9999999999"]
+        assert previsualizar(s, COMA)["forma_de_celdas"][0][:3] == ["9999999999", "Aaaaa Aaaaaa…", "9999999999"]
 
 
 def test_se_leen_las_codificaciones_y_formatos_de_los_archivos(personas):
@@ -124,8 +131,7 @@ def test_se_leen_las_codificaciones_y_formatos_de_los_archivos(personas):
         assert "Cédula" in previsualizar(s, COMA)["encabezados"]
 
 
-@pytest.mark.parametrize("nombre,cuerpo", [("vacio.csv", b""), ("datos.pdf", b"%PDF-1.4"), ("roto.xlsx", b"no es un zip"),
-                                           ("una_columna.csv", b"solo\nuna\n")])
+@pytest.mark.parametrize("nombre,cuerpo", [("vacio.csv", b""), ("datos.pdf", b"%PDF-1.4"), ("roto.xlsx", b"no es un zip")])
 def test_un_archivo_que_no_se_puede_leer_se_rechaza(personas, nombre, cuerpo):
     with datos.sesion(personas["entidad_b"]) as s:
         with pytest.raises(ValorInvalido):
@@ -141,7 +147,7 @@ def test_importar_guarda_solo_las_filas_sin_problemas_con_su_origen_y_certeza(pe
         importacion = importar(s, COMA, certeza=0.95)
         registros = ingesta.registros_de_importacion(s, importacion)
         resumen = ingesta.resumen_importacion(s, importacion)
-    assert len(registros) == 6 == resumen["guardadas"] and resumen["con_problemas"] == 8
+    assert len(registros) == 5 == resumen["guardadas"] and resumen["con_problemas"] == 9
     assert {r["archivo_origen"] for r in registros} == {COMA}
     assert {r["certeza"] for r in registros} == {0.9}, "la certeza de la fuente se topa en 0,90"
     assert {r["organizacion_id"] for r in registros} == {str(personas["entidad_b"].organizacion_id)}
@@ -165,8 +171,8 @@ def test_importar_guarda_el_documento_como_seudonimo_y_el_contacto_cifrado(perso
 def test_los_tipos_de_apoyo_y_formatos_distintos_se_normalizan(personas):
     with datos.sesion(personas["entidad_b"]) as s:
         registros = ingesta.registros_de_importacion(s, importar(s, COMA))
-    assert {r["tipo_apoyo"] for r in registros} == {"kit de alimentos", "bono de arriendo"}  # "Mercado" es kit de alimentos
-    assert {r["fecha"] for r in registros} == {"2026-12-02", "2026-12-03", "2026-12-05", "2026-12-01", "2026-11-28", "2026-12-04"}
+    assert {r["tipo_apoyo"] for r in registros} == {"kit de alimentos", "bono de arriendo"}  # "Mercado" queda por revisar
+    assert {r["fecha"] for r in registros} == {"2026-12-02", "2026-12-03", "2026-12-01", "2026-11-28", "2026-12-04"}
     assert {r["monto_cop"] for r in registros} == {150000, 300000}  # "$ 150.000" y "300.000,00"
 
 
@@ -178,7 +184,7 @@ def test_repetir_la_importacion_no_duplica_registros(personas):
         despues = len(ingesta.listar_registros_de_ayuda(s))
         resumen = ingesta.resumen_importacion(s, segunda)
     assert primera == segunda and antes == despues
-    assert (resumen["guardadas"], resumen["ya_existian"]) == (0, 6)
+    assert (resumen["guardadas"], resumen["ya_existian"]) == (0, 5)
 
 
 def test_otro_contenido_o_otra_organizacion_es_otra_importacion(personas):

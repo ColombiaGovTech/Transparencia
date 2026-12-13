@@ -201,19 +201,19 @@ def test_la_importacion_por_la_api_recibe_el_archivo_y_resume_sin_datos_personal
     contenido = (DIR_SEMILLA / "archivos" / nombre).read_bytes()
     fundacion = cab(personas["entidad_b"])
     previa = api.post("/api/ingesta/previsualizaciones", headers=fundacion, files={"archivo": (nombre, contenido, "text/csv")})
-    assert previa.status_code == 200 and previa.json()["filas_validas"] == 6
+    assert previa.status_code == 200 and previa.json()["filas_validas"] == 5
     assert "1000000003" not in previa.text and "Pedro" not in previa.text, "solo la forma de las celdas"
     r = api.post("/api/ingesta/importaciones", headers=fundacion, data={"certeza_fuente": "0.8"},
                  files={"archivo": (nombre, contenido, "text/csv")})
     assert r.status_code == 201
     cuerpo = r.json()
-    assert (cuerpo["guardadas"], cuerpo["con_problemas"]) == (6, 8) and cuerpo["errores"][0]["problemas"]
+    assert (cuerpo["guardadas"], cuerpo["con_problemas"]) == (5, 9) and cuerpo["filas_con_problemas"][0]["motivos"]
     assert "1000000003" not in r.text and "3000000003" not in r.text
     otra_vez = api.post("/api/ingesta/importaciones", headers=fundacion, data={"certeza_fuente": "0.8"},
                         files={"archivo": (nombre, contenido, "text/csv")}).json()
-    assert otra_vez["importacion_id"] == cuerpo["importacion_id"] and otra_vez["guardadas"] == 0 and otra_vez["ya_existian"] == 6
+    assert otra_vez["importacion_id"] == cuerpo["importacion_id"] and otra_vez["guardadas"] == 0 and otra_vez["ya_existian"] == 5
     registros = api.get("/api/ingesta/registros-ayuda", headers=fundacion).json()["datos"]
-    assert sum(1 for x in registros if x["archivo_origen"] == nombre) == 6 + 1  # más el de la semilla con ese mismo nombre
+    assert sum(1 for x in registros if x["archivo_origen"] == nombre) == 5 + 1  # más el de la semilla con ese mismo nombre
     assert not set(SENSIBLES) & set(registros[0])
 
 

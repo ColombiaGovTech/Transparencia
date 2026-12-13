@@ -10,6 +10,8 @@ from .formas import clave_de_comparacion
 
 # --- CONSTANTS ------------------------------------------------------------
 
+# PENDIENTE-REVISION: nucleo/catalogos.py aún no existe en main; cuando exista se usa su catálogo de tipos de apoyo
+# (ver el traspaso del #15 y el issue 03). Mientras tanto "Mercado" y otros sinónimos quedan por revisar.
 CIUDADES = ("Cali", "Pereira", "Manizales")
 TIPOS_DE_APOYO = (
     "alimentos",

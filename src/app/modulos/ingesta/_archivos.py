@@ -1,5 +1,8 @@
 """Lectura, mapeo y validación de archivos de ayudas (CSV y XLSX). SIMULADO: lo reemplaza el issue #15.
 
+SIN USO: desde el reemplazo del contrato (PR-C del #15) nada lo importa; el contrato usa `analisis`,
+`trabajador` y `guardado`. Se deja porque nada se borra: quien cierre el #15 decide si lo retira.
+
 Es la parte mecánica del flujo B: detecta el formato, lee, propone qué columna es cada
 campo de TRAZA y valida fila por fila. El mapeo lo propone una tabla de nombres de
 columna, sin IA, y una columna dudosa queda sin mapear para que la entidad la asigne
