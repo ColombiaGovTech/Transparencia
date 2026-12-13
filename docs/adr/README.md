@@ -34,7 +34,7 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 | [0012](./0012-interfaz-unica-en-cloudflare-pages.md) | Interfaz única en Cloudflare Pages que consume la API con CORS y credenciales | Aceptado | 2026-12-12 | #28, #30 |
 | [0013](./0013-react-tailwind-y-shadcn-en-la-interfaz.md) | React, Tailwind y shadcn/ui en la interfaz, con los tokens de TRAZA | Aceptado | 2026-12-12 | #14 |
 | [0014](./0014-telegram-como-canal-mensajeria.md) | Telegram Bot API como canal vigente y selección por configuración sobre el mismo motor | Propuesto | 2026-12-13 | #97 |
-| [0015](./0015-don-dato.md) | Don Dato responde con ayudas curadas por pantalla, sin modelo de lenguaje y sin actuar por la persona | Propuesto | 2026-12-13 | #121 |
+| [0015](./0015-don-dato.md) | Don Dato responde con ayudas curadas y un modelo de lenguaje como respaldo, sin actuar por la persona | Propuesto | 2026-12-13 | #121 |
 | [0016](./0016-catalogo-de-oferta-y-cruce-por-reglas.md) | Catálogo público de oferta con fuente por fila y cruce por reglas con el negocio | Propuesto | 2026-12-13 | #113 |
 | [0017](./0017-fondo-satelital-en-el-mapa-publico.md) | Fondo satelital en el mapa público además de OpenStreetMap | Propuesto | 2026-12-13 | #110 |
 | [0018](./0018-supresion-secundaria-hasta-0-o-al-menos-10.md) | Supresión secundaria hasta que lo oculto sume 0 o al menos 10 | Propuesto | 2026-12-13 | #110 |

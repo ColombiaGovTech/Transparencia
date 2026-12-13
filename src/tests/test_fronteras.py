@@ -237,7 +237,7 @@ def test_el_contrato_tiene_tipos_docstring_y_el_issue_que_lo_implementa(modulo):
 REALES = {
     "auditoria": None,  # todo el módulo
     "asistente": None,  # Don Dato (ADR 0015): sin funciones simuladas
-    "conversacion": {"voz_disponible", "aviso_de_voz", "retirar_sensibles", "transcribir_nota", "voz_de_salida_disponible", "sintetizar_voz"},  # para Don Dato
+    "conversacion": {"voz_disponible", "aviso_de_voz", "retirar_sensibles", "transcribir_nota", "voz_de_salida_disponible", "sintetizar_voz", "respuesta_libre_disponible", "responder_don_dato"},  # para Don Dato
     "identidad": {  # reales desde el #12: los datos personales del beneficiario y las concesiones
         "obtener_organizacion", "emitir_enlace_de_acceso", "aviso_vigente", "crear_beneficiario",
         "buscar_beneficiario_por_documento", "buscar_beneficiario_por_telefono", "consultar_contacto",

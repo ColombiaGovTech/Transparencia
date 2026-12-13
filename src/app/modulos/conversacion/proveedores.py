@@ -163,6 +163,54 @@ class ExtractorAnthropic:
         geo = str(uso.get("inference_geo")) if isinstance(uso, dict) and uso.get("inference_geo") else self.region
         return capacidades.Extraccion(campos=campos, inference_geo=geo)
 
+    def responder(self, pregunta: str, contexto: str) -> str:
+        """Respuesta libre de Don Dato con el mismo proveedor y la misma llave del chat.
+
+        Recibe solo texto ya filtrado (sin documento, teléfono ni clave) y un contexto de pantalla.
+        El modelo no crea ni cambia datos: si no sabe, debe decirlo y sugerir una pregunta.
+        """
+        sistema = (
+            "Eres Don Dato, el asistente de TRAZA. Ayudas a comerciantes afectados por el sismo "
+            "en Cali, Pereira y Manizales a usar TRAZA y a entender sus apoyos. "
+            "Responde en español claro, cercano y breve: máximo cuatro frases, una idea por frase. "
+            "No inventes datos personales, montos, fechas, entidades ni estados de entregas. "
+            "No pidas documento, celular ni clave. No prometas apoyos ni resultados. "
+            "Si la pregunta no es sobre TRAZA o no sabes la respuesta, dilo con amabilidad y sugiere una pregunta."
+        )
+        cuerpo = json.dumps(
+            {
+                "model": self.modelo or MODELO_ANTHROPIC_DEFECTO,
+                "max_tokens": 400,
+                "temperature": 0.2,
+                "system": sistema,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": f"Contexto: {contexto}\nPregunta de la persona: {pregunta}",
+                    }
+                ],
+            },
+            ensure_ascii=False,
+        ).encode("utf-8")
+        cabeceras = {
+            "x-api-key": self.llave,
+            "anthropic-version": VERSION_ANTHROPIC,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        }
+        estado, crudo = self.transporte("https://api.anthropic.com/v1/messages", cuerpo, cabeceras, TIMEOUT_SEGUNDOS)
+        if estado != 200:
+            raise capacidades.FalloDelProveedor(f"Anthropic respondió {estado}.")
+        try:
+            datos = json.loads(crudo.decode("utf-8"))
+            bloques = datos.get("content") or []
+            texto = "".join(str(b.get("text") or "") for b in bloques if isinstance(b, dict)).strip()
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise capacidades.FalloDelProveedor("Respuesta ilegible de Anthropic.") from exc
+        if not texto:
+            raise capacidades.FalloDelProveedor("Anthropic no devolvió texto.")
+        return texto
+
 
 def registrar_proveedores_configurados() -> None:
     """Registra los adaptadores reales solo si tienen llave configurada (ADR 0003)."""

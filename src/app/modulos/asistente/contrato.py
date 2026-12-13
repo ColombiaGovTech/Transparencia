@@ -5,7 +5,9 @@ curadas de `ayudas.py` y las ofertas del puerto de `ofertas.py`. Reglas del dise
 
 - El texto pasa primero por el filtro del registro: documento, celular y clave se retiran
   (regla 5). No se guarda la pregunta ni la respuesta.
-- No hay modelo de lenguaje: si ninguna ayuda coincide, se dice y se sugieren preguntas.
+- Primero responden las ayudas curadas de `ayudas.py`; si ninguna coincide, Don Dato puede
+  usar el mismo proveedor de lenguaje del chat (si tiene llave) con un texto ya filtrado.
+  Sin llave, o si el proveedor falla, se dice que no hay respuesta y se sugieren preguntas.
 - Don Dato no crea, cambia ni anula datos. Puede proponer ir a otra pantalla (`ir_a`).
 - La respuesta es canal-neutra: un adaptador (Telegram, WhatsApp) puede usar `responder`.
 """
@@ -55,6 +57,7 @@ def capacidades() -> Fila:
     return {
         "voz_entrada": voz, "aviso_voz": conversacion.aviso_de_voz() if voz else None,
         "voz_salida": conversacion.voz_de_salida_disponible(),
+        "respuesta_libre": conversacion.respuesta_libre_disponible(),
     }
 
 
@@ -156,6 +159,14 @@ def responder(sesion: Sesion, *, pantalla: str | None, texto: str, publico: bool
         "sugerencias": ayudas.sugeridas(p, rol), "privada": False,
     }
     if tema is None:
+        libre = conversacion.responder_don_dato(
+            limpio, contexto=f"Pantalla: {p.nombre}. Rol: {rol}."
+        )
+        if libre:
+            respuesta.update(
+                tema="libre", entendida=True, titulo="Le ayudo con eso",
+                parrafos=[*avisos, libre], fuente="Don Dato",
+            )
         return respuesta
     respuesta.update(tema=tema.id, entendida=True, titulo=tema.titulo, parrafos=[*avisos, *tema.parrafos])
     if tema.ir_a:
