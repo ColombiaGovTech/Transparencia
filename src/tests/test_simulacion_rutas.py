@@ -207,7 +207,7 @@ def test_la_importacion_por_la_api_recibe_el_archivo_y_resume_sin_datos_personal
                  files={"archivo": (nombre, contenido, "text/csv")})
     assert r.status_code == 201
     cuerpo = r.json()
-    assert (cuerpo["guardadas"], cuerpo["con_problemas"]) == (6, 8) and cuerpo["errores"][0]["problemas"]
+    assert (cuerpo["guardadas"], cuerpo["con_problemas"]) == (6, 8) and cuerpo["filas_con_problemas"][0]["motivos"]
     assert "1000000003" not in r.text and "3000000003" not in r.text
     otra_vez = api.post("/api/ingesta/importaciones", headers=fundacion, data={"certeza_fuente": "0.8"},
                         files={"archivo": (nombre, contenido, "text/csv")}).json()

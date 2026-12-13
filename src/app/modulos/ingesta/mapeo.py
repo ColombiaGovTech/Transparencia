@@ -6,19 +6,13 @@ import difflib
 import re
 from dataclasses import dataclass, replace
 
+from ...nucleo.catalogos import TIPOS_DE_APOYO, normalizar_tipo_apoyo
 from .formas import clave_de_comparacion
 
 # --- CONSTANTS ------------------------------------------------------------
 
+# Support types come from the single catalog of TRAZA (nucleo/catalogos.py), with its synonyms.
 CIUDADES = ("Cali", "Pereira", "Manizales")
-TIPOS_DE_APOYO = (
-    "alimentos",
-    "herramientas",
-    "kit de recuperación",
-    "dinero",
-    "kit de alimentos",
-    "bono de arriendo",
-)
 UMBRAL_DE_MAPEO = 0.60
 CERTEZA_ENCABEZADO_EXACTO = 0.90
 CERTEZA_ENCABEZADO_PARCIAL = 0.70
@@ -38,9 +32,10 @@ MAX_CANDIDATOS_CATALOGO = 1
 INDICE_PRIMER_CANDIDATO = 0
 MARGEN_UMBRAL_CATALOGO = 0.1
 _PATRON_FECHA = re.compile(r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}")
-_PATRON_TELEFONO = re.compile(r"\+?\d[\d\s\-().]{6,}")
+_PATRON_TELEFONO = re.compile(r"\+?\(?\d[\d\s\-().]{6,}")  # also "(310) 555 0101"
 _PATRON_CORREO = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-_PATRON_DOCUMENTO = re.compile(r"[\d.\s]{6,14}")
+# An identity number: letters, digits and separators, with at least one digit (CC, CE, NIT with dash, passports).
+_PATRON_DOCUMENTO = re.compile(r"(?=.*\d)[A-Za-z0-9.\-\s]{3,20}")
 _PATRON_MONTO = re.compile(r"[$\s]*\d[\d.,\s]*")
 
 
@@ -58,6 +53,7 @@ class CampoDestino:
 
 
 CAMPOS_DESTINO: tuple[CampoDestino, ...] = (
+    CampoDestino("tipo_documento", "Tipo de documento", ("tipo documento", "tipo de documento", "tipo doc", "tipo de identificacion", "tipo id")),
     CampoDestino("documento", "Documento de identidad", ("documento", "cedula", "identificacion", "nit", "cc"), forma=_PATRON_DOCUMENTO),
     CampoDestino("nombre_beneficiario", "Nombre del beneficiario", ("nombre completo", "nombre", "beneficiario", "representante")),
     CampoDestino("nombre_negocio", "Nombre del negocio", ("nombre del local", "negocio", "local", "establecimiento", "razon social")),
@@ -191,6 +187,14 @@ def proponer_mapeo(encabezados: list[str], filas: list[list[str]]) -> PropuestaD
         valores = [fila[columna] for fila in filas[:MUESTRA_DE_FILAS] if columna < len(fila)]
         asignaciones.append(_asignar_columna(columna, encabezado, valores))
     return PropuestaDeMapeo(tuple(asignaciones))
+
+
+# Matches a support type with the single catalog: canonical value or synonym; a close spelling is only a suggestion.
+def emparejar_tipo_de_apoyo(valor: str) -> Emparejamiento:
+    canonico = normalizar_tipo_apoyo(valor)
+    if canonico is not None:
+        return Emparejamiento(canonico, ESTADO_EXACTO)
+    return emparejar_con_catalogo(valor, TIPOS_DE_APOYO)
 
 
 # Matches a file value against the TRAZA catalog locally; file values never leave the server.
