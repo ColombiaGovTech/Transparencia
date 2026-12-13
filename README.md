@@ -26,6 +26,8 @@ src/                          # API FastAPI (monolito modular)
   requirements-dev.txt        # pytest y httpx
   appsettings.example.json
 docker-compose.yml            # PostgreSQL con PostGIS local (127.0.0.1:54340)
+docker-compose.local.yml      # Stack local completo: db + db-init + api + frontend
+deploy/docker/                # Dockerfiles y scripts de arranque solo para desarrollo local
 Makefile                      # make dev, db-up, migrar, sembrar, test
 scripts/                      # generador de los datos simulados
 docs/desarrollo/contratos.md  # Módulos, contratos, issues dueños y reglas de la capa de datos
@@ -90,6 +92,35 @@ npx wrangler pages project create transparencia --production-branch=main
 ```
 
 ## Desarrollo local
+
+### Todo en uno con Docker Compose (db + API + frontend)
+
+Si tienes Docker instalado, puedes levantar **PostgreSQL/PostGIS, la API (Python 3.14) y el frontend (Vite/Node 24)** con datos ficticios sin instalar Python ni Node en tu máquina:
+
+```bash
+docker compose -f docker-compose.local.yml up --build
+```
+
+- **Frontend:** `http://localhost:5173`
+- **API:** `http://localhost:5001/api/health`
+- **PostgreSQL/PostGIS:** `127.0.0.1:54340`
+
+El servicio `db-init` aplica `deploy/postgres/roles.sql`, ejecuta las migraciones y carga las semillas ficticias de forma idempotente; la API se conecta usando únicamente el rol `traza_conexion` (respetando RLS). `docker-compose.yml` y `make db-up` siguen funcionando sin cambios para levantar solo la base.
+
+Para alternar al backend en memoria (`json`) sin migrar PostgreSQL:
+
+```powershell
+# PowerShell
+$env:TRAZA_DATOS_BACKEND = "json"; docker compose -f docker-compose.local.yml up
+```
+
+Para detener los contenedores conservando el volumen de PostgreSQL:
+
+```bash
+docker compose -f docker-compose.local.yml down
+```
+
+### Frontend local (sin Docker)
 
 ```bash
 cd frontend
