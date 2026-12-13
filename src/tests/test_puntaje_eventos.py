@@ -25,6 +25,7 @@ from app.nucleo.claims import Claims
 from app.nucleo.datos.protocolo import NoEncontrado, Prohibido, ValorInvalido
 from app.nucleo.datos.semilla import DIR_SEMILLA
 
+from .ayuda_qr import qr_real
 from .test_puntaje_ayuda import (
     EN_BLANCO,
     KIT_ALIMENTOS,
@@ -113,14 +114,16 @@ def test_ca10_beneficiario_registrado_recalcula_a_esa_persona(personas, ids):
 
 
 def test_ca10_cada_cambio_de_estado_de_una_entrega_recalcula_y_agrega_una_fila(personas, ids):
+    codigo = qr_real(personas, ids.b(EN_BLANCO))
     with datos.sesion(personas["entidad_a"]) as s:
         jornada = nueva_jornada(s, ids, "a3", date(2026, 12, 14), zona=ZONA_EN_BLANCO)
         (entrega,) = entregas.incluir_en_jornada(s, UUID(jornada["id"]), [UUID(ids.b(EN_BLANCO))])
         entregas.asignar_entregador(s, UUID(entrega["id"]), UUID(ids.entregador_de("a")))
         entregas.cambiar_estado(s, UUID(entrega["id"]), "en_camino")
         entregas.cambiar_estado(s, UUID(entrega["id"]), "reportada")
-        codigo = identidad.emitir_qr(s, UUID(ids.b(EN_BLANCO)))
+    with datos.sesion(personas["entregador_a"]) as s:  # solo quien escanea confirma: el entregador de la entrega
         entregas.confirmar_con_qr(s, UUID(entrega["id"]), codigo)
+    with datos.sesion(personas["entidad_a"]) as s:
         filas = guardados(s, ids, EN_BLANCO)
     assert valores(filas) == [0.0, 0.0, 0.0, pytest.approx(0.60), pytest.approx(0.95)]
     assert {f["causa"] for f in filas} == {"cambio de estado de una entrega"}

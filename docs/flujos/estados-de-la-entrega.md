@@ -35,7 +35,8 @@ Decisión del equipo (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.
 - Ningún estado salta a "confirmada" sin un escaneo de QR válido para esa entrega.
 - Tras un escaneo válido, la aceptación puede venir de la sesión del entregador o de la sesión del propio beneficiario en "Mis apoyos" dentro de la ventana de vigencia (10 minutos por omisión, #25); en ambos casos queda registrada la sesión que aceptó (`sesion_aceptacion`) en el historial y en la bitácora. Si la entrega pasa a "observada" mientras está pendiente, la aceptación se rechaza ("Esta entrega está en revisión").
 - Una transición no se sobrescribe: se agrega un evento nuevo al historial. Ese historial no se borra (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
-- La confirmación alternativa sin QR no lleva a "confirmada"; deja la entrega en revisión.
+- La confirmación alternativa sin QR no lleva a "confirmada": deja la entrega "reportada", en revisión, con el motivo y la nota en el historial (`origen` "confirmación alternativa"). "Reportada" no es un estado final: la persona la confirma después con su QR (reportada → confirmada). La entidad ve las reportadas en su lista para revisarlas.
+- Solo vale el QR opaco real del beneficiario. Un código revocado, desconocido o de la lógica simulada de `identidad` recibe el mismo rechazo y queda en la auditoría.
 - Repetir la misma petición de cambio de estado no agrega un segundo evento (flujo C, regla de idempotencia).
 - La propuesta lista los estados en orden. Permitir confirmar desde "en camino" sin pasar por "reportada" es una inferencia de este documento, igual que las cancelaciones y la resolución de una entrega observada: las tres se definen en el issue del flujo C.
 
