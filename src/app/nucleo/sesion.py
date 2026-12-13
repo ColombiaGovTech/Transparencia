@@ -31,6 +31,18 @@ Sesión real (issue #12)
     cliente (CL-1). Una cookie alterada, vencida o cerrada es lo mismo que no
     tener sesión.
 
+Enlace de acceso de un solo uso (CA-25)
+    Para el comerciante que se registra por WhatsApp. El canal conversacional, con
+    la sesión de la organización, pide el enlace por el contrato de identidad
+    (`emitir_enlace`); vale 24 horas (`seguridad.acceso.vigencia_enlace_horas`) y
+    una sola vez. La interfaz lo recibe en el fragmento de la URL (`#...`, que el
+    navegador no envía a ningún servidor) y lo consume con POST
+    /api/identidad/enlace. Nunca con GET: la vista previa de WhatsApp abre los
+    enlaces que recibe y lo gastaría. Consumirlo crea la cuenta del comerciante sin
+    clave y abre su sesión; luego POST /api/identidad/clave, con CSRF, crea la clave
+    de seis dígitos (sin dígitos iguales ni seguidos, CL-9). Un segundo uso, un
+    enlace vencido o uno reemplazado por otro más nuevo se rechazan.
+
 Sesión simulada (solo datos ficticios)
     Los claims llegan en tres cabeceras X-Traza-Usuario, X-Traza-Organizacion y
     X-Traza-Rol. Solo se acepta con `seguridad.sesion_simulada` en un entorno
@@ -48,10 +60,14 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import logging
 import secrets
+import threading
 import time
-from dataclasses import dataclass
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs
 from uuid import UUID
@@ -59,9 +75,10 @@ from uuid import UUID
 from fastapi import HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
+from ..config import allowed_origins
 from . import configuracion, credenciales, datos, limite, seudonimo
-from .claims import SIN_CLAIMS, Claims
-from .datos.protocolo import SesionAcceso
+from .claims import ROL_COMERCIANTE, SIN_CLAIMS, Claims
+from .datos.protocolo import Sesion, SesionAcceso
 
 log = logging.getLogger("traza.sesion")
 
@@ -82,6 +99,11 @@ MENSAJE_RECHAZO = (
 
 _ETIQUETA_TOKEN = b"traza/sesion"
 _ETIQUETA_CSRF = b"traza/csrf"
+_ETIQUETA_ENLACE = b"traza/enlace"
+MENSAJE_ENLACE_INVALIDO = (
+    "Este enlace ya se usó, venció o fue reemplazado por uno más nuevo. "
+    "Pide uno nuevo por WhatsApp a la entidad que te registró."
+)
 _LARGO_TOKEN = 32
 
 
@@ -120,6 +142,11 @@ class _Token:
     def csrf(self) -> str:
         return _b64url(_hmac(_ETIQUETA_CSRF, self.token, self.version))
 
+    @property
+    def huella_enlace(self) -> bytes:
+        """Lo que guarda la base de un enlace de acceso (otra etiqueta que la sesión)."""
+        return _hmac(_ETIQUETA_ENLACE, self.token, self.version)
+
 
 def _nuevo_token() -> _Token:
     version, _ = configuracion.llaves("sesion")
@@ -152,11 +179,12 @@ class SesionIniciada:
     nombre_visible: str
     vence_en: datetime
     csrf: str
+    debe_crear_clave: bool = False
 
     @classmethod
-    def de(cls, s: SesionAcceso, token: _Token) -> SesionIniciada:
+    def de(cls, s: SesionAcceso, token: _Token, *, debe_crear_clave: bool = False) -> SesionIniciada:
         claims = Claims(UUID(s.usuario_id), UUID(s.organizacion_id), s.rol)
-        return cls(claims, s.id, s.nombre_visible, s.vence_en, token.csrf)
+        return cls(claims, s.id, s.nombre_visible, s.vence_en, token.csrf, debe_crear_clave)
 
     def publica(self) -> dict[str, object]:
         return {
@@ -166,6 +194,7 @@ class SesionIniciada:
             "nombre": self.nombre_visible,
             "vence_en": self.vence_en.isoformat(),
             "csrf": self.csrf,
+            "debe_crear_clave": self.debe_crear_clave,
         }
 
 
@@ -184,6 +213,20 @@ class DemasiadosIntentos(Exception):
         super().__init__(
             "Hay demasiados intentos fallidos desde esta conexión. Espera unos minutos y vuelve a intentarlo."
         )
+
+
+class EnlaceInvalido(Exception):
+    """El enlace no existe, ya se usó, venció o fue reemplazado. El mensaje es siempre el mismo."""
+
+    def __init__(self) -> None:
+        super().__init__(MENSAJE_ENLACE_INVALIDO)
+
+
+class ClaveYaCreada(Exception):
+    """La cuenta de la sesión ya tiene clave: este camino solo la crea, no la cambia."""
+
+    def __init__(self) -> None:
+        super().__init__("Tu cuenta ya tiene clave. Para entrar usa tu teléfono y esa clave.")
 
 
 class Ocupado(Exception):
@@ -284,6 +327,11 @@ def _iniciar(tipo: str, identificador: str, clave: str) -> tuple[SesionIniciada,
         if cuenta is None:
             credenciales.gastar_tiempo_como_si_verificara(clave)
             repo.auditar("acceso.fallido", "sesion_acceso", None, {"tipo": tipo, "motivo": "sin_cuenta"})
+        elif cuenta.hash_clave is None:
+            # Cuenta creada por un enlace que aún no tiene clave: con clave no se entra.
+            credenciales.gastar_tiempo_como_si_verificara(clave)
+            repo.auditar("acceso.fallido", "sesion_acceso", None,
+                         {"tipo": tipo, "cuenta_id": cuenta.id, "usuario_id": cuenta.usuario_id, "motivo": "sin_clave"})
         else:
             bloqueada = cuenta.bloqueada_hasta is not None and cuenta.bloqueada_hasta > s.reloj()
             correcta = credenciales.verificar_clave(clave, cuenta.hash_clave)
@@ -324,7 +372,9 @@ def resolver(request: Request) -> SesionIniciada | None:
     if token is not None:
         with datos.sesion(SIN_CLAIMS) as s:
             vigente = s.acceso().resolver_sesion(token.huella)
-        resultado = None if vigente is None else SesionIniciada.de(vigente, token)
+            sin_clave = vigente is not None and vigente.rol == ROL_COMERCIANTE \
+                and s.acceso().sesion_sin_clave(token.huella)
+        resultado = None if vigente is None else SesionIniciada.de(vigente, token, debe_crear_clave=sin_clave)
     request.state.traza_sesion = resultado
     return resultado
 
@@ -350,6 +400,180 @@ def cerrar(request: Request) -> bool:
     return cerrada is not None
 
 
+# ------------------------------------------------------- enlace de un solo uso
+
+@dataclass(frozen=True, slots=True)
+class EnlaceEmitido:
+    """El enlace para entregar a la persona. `valor` es secreto: no se registra ni se guarda.
+
+    La interfaz lo recibe en el fragmento de su URL (por ejemplo `/acceso#<valor>`) y
+    lo consume con POST /api/identidad/enlace.
+    """
+
+    enlace_id: str
+    valor: str = field(repr=False)
+    vence_en: datetime
+    telefono: str = field(repr=False)  # a dónde se envía: el que quedó en el registro, no otro
+
+
+class EnlaceNoEmitido(Exception):
+    """No se pudo emitir el enlace. Sin detalle a propósito: no se revela si la persona tiene cuenta."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "No se emitió el enlace: la persona no es comerciante vigente de esta organización, "
+            "no tiene un registro con teléfono, ya tiene clave, o el teléfono es la cuenta de otra persona."
+        )
+
+
+def _telefono_registrado(s: Sesion, usuario_id: str) -> str | None:
+    """El teléfono del registro del comerciante, descifrado de `beneficiario.contacto_cifrado`.
+
+    Se lee con los claims de quien emite: solo ve los beneficiarios de su organización.
+    Exactamente un beneficiario vigente de esa persona, con teléfono; si no, None.
+    """
+    filas = s.repo("identidad").listar("beneficiario", filtros={"usuario_id": usuario_id})
+    if len(filas) != 1 or not filas[0].get("contacto_cifrado"):
+        return None
+    fila = filas[0]
+    try:
+        claro = seudonimo.descifrar_campo(
+            base64.b64decode(fila["contacto_cifrado"]), tabla="beneficiario", campo="contacto_cifrado",
+            id_fila=fila["id"],
+        )
+        telefono = json.loads(claro).get("telefono")
+    except (ValueError, TypeError, AttributeError, binascii.Error):
+        return None
+    return telefono if isinstance(telefono, str) and telefono.strip() else None
+
+
+def emitir_enlace(s: Sesion, usuario_id: UUID | str) -> EnlaceEmitido:
+    """Emite el enlace de un solo uso dentro de la transacción de quien llama.
+
+    Solo con los claims de un administrador u operador de la organización del
+    comerciante (lo exige la base). El teléfono NO lo escoge quien emite: es el que
+    quedó cifrado en el registro del beneficiario, y el enlace queda atado a él. Así
+    un operador no puede crear la cuenta de otra persona con un número suyo. Un
+    enlace nuevo anula el anterior sin usar.
+    """
+    usuario = str(usuario_id)
+    telefono = _telefono_registrado(s, usuario)
+    emitido = None
+    if telefono is not None:
+        try:
+            indice, version_indice = seudonimo.indice_ciego("telefono", telefono)
+        except seudonimo.ContactoInvalido:
+            indice = None
+        if indice is not None:
+            token = _nuevo_token()
+            horas = configuracion.acceso()["vigencia_enlace_horas"]
+            emitido = s.acceso().emitir_enlace(
+                usuario, indice, version_indice, token.huella_enlace, token.version, timedelta(hours=horas)
+            )
+    if emitido is None:
+        s.repo("identidad").auditar("acceso.enlace_rechazado", "enlace_acceso", None, {"usuario_id": usuario})
+        raise EnlaceNoEmitido()
+    s.repo("identidad").auditar("acceso.enlace_emitido", "enlace_acceso", emitido.id, {
+        "usuario_id": usuario, "vence_en": emitido.vence_en.isoformat(),
+    })
+    return EnlaceEmitido(emitido.id, token.cookie, emitido.vence_en, telefono)
+
+
+def consumir_enlace(valor: str, *, ip: str = "desconocida") -> tuple[SesionIniciada, str]:
+    """Usa el enlace una vez y abre la sesión del comerciante. Devuelve la sesión y la cookie.
+
+    Un enlace inválido cuenta como fallo del cliente en los topes de `nucleo.limite`.
+    """
+    cliente = limite.agrupar_cliente(ip)
+    if limite.LIMITADOR.excedido(cliente, []):
+        raise DemasiadosIntentos(configuracion.acceso()["ventana_limite_minutos"] * 60)
+    enlace = _leer_token(valor)
+    resultado: tuple[SesionIniciada, str] | None = None
+    with datos.sesion(SIN_CLAIMS) as s:
+        repo = s.repo("identidad")
+        if enlace is None:
+            repo.auditar("acceso.enlace_rechazado", "enlace_acceso", None, {"motivo": "forma"})
+        else:
+            sesion_token = _nuevo_token()
+            horas = configuracion.acceso()["duracion_sesion_horas"]
+            abierta = s.acceso().consumir_enlace(
+                enlace.huella_enlace, sesion_token.huella, sesion_token.version, timedelta(hours=horas)
+            )
+            if abierta is None:
+                repo.auditar("acceso.enlace_rechazado", "enlace_acceso", None, {"motivo": "invalido"})
+            else:
+                repo.auditar("acceso.enlace_usado", "sesion_acceso", abierta.id, {
+                    "cuenta_id": abierta.cuenta_id, "usuario_id": abierta.usuario_id,
+                    "organizacion_id": abierta.organizacion_id, "rol": abierta.rol,
+                    "vence_en": abierta.vence_en.isoformat(),
+                })
+                sin_clave = s.acceso().sesion_sin_clave(sesion_token.huella)
+                resultado = (SesionIniciada.de(abierta, sesion_token, debe_crear_clave=sin_clave), sesion_token.cookie)
+    if resultado is None:
+        limite.LIMITADOR.registrar_fallo(cliente)
+        raise EnlaceInvalido()
+    return resultado
+
+
+def _poner_clave(token: _Token, sesion: SesionIniciada, hash_nuevo: str) -> None:
+    with datos.sesion(SIN_CLAIMS) as s:
+        cuenta = s.acceso().crear_clave(token.huella, hash_nuevo)
+        if cuenta is None:
+            raise ClaveYaCreada()
+        s.repo("identidad").auditar("acceso.clave_creada", "cuenta_acceso", cuenta, {
+            "usuario_id": str(sesion.claims.usuario_id), "organizacion_id": str(sesion.claims.organizacion_id),
+        })
+
+
+_CLAVES_EN_CURSO: set[str] = set()
+_CANDADO_CLAVES = threading.Lock()
+
+
+class ClaveEnCurso(Exception):
+    """Ya hay una creación de clave en curso para esta sesión: no se gasta otro cálculo."""
+
+    def __init__(self) -> None:
+        super().__init__("Ya estamos guardando tu clave. Espera un momento.")
+
+
+@contextmanager
+def _una_clave_por_sesion(sesion_id: str) -> Iterator[None]:
+    """Varias peticiones en paralelo de la misma sesión no lanzan varios cálculos scrypt."""
+    with _CANDADO_CLAVES:
+        if sesion_id in _CLAVES_EN_CURSO:
+            raise ClaveEnCurso()
+        _CLAVES_EN_CURSO.add(sesion_id)
+    try:
+        yield
+    finally:
+        with _CANDADO_CLAVES:
+            _CLAVES_EN_CURSO.discard(sesion_id)
+
+
+async def crear_clave_async(request: Request, sesion: SesionIniciada, clave: str) -> None:
+    """Crea la clave de seis dígitos de la cuenta de la sesión, si no tenía (CA-25, CL-9).
+
+    Valida la regla antes de gastar un hash; solo la cuenta de esta sesión, de teléfono
+    y sin clave, la recibe. El hash corre en el pool de hilos con el mismo cupo que la
+    verificación de inicio de sesión.
+    """
+    credenciales.validar_clave_comerciante(clave)
+    token = _leer_token(request.cookies.get(COOKIE_SESION))
+    if token is None or not sesion.debe_crear_clave:
+        raise ClaveYaCreada()
+    with _una_clave_por_sesion(sesion.sesion_id):
+        semaforo = limite.semaforo_asincrono()
+        try:
+            await asyncio.wait_for(semaforo.acquire(), timeout=configuracion.acceso()["espera_verificacion_segundos"])
+        except TimeoutError:
+            raise Ocupado() from None
+        try:
+            hash_nuevo = await run_in_threadpool(credenciales.hash_clave, clave)
+        finally:
+            semaforo.release()
+        await run_in_threadpool(_poner_clave, token, sesion, hash_nuevo)
+
+
 # ------------------------------------------------------------------- cookies
 
 def poner_cookies(response: Response, sesion: SesionIniciada, valor_cookie: str) -> None:
@@ -363,6 +587,21 @@ def poner_cookies(response: Response, sesion: SesionIniciada, valor_cookie: str)
 
 def quitar_cookies(response: Response) -> None:
     response.delete_cookie(COOKIE_SESION, path="/", secure=True, httponly=True, samesite="lax")
+
+
+# ------------------------------------------------------------------- origen
+
+def origen_permitido(request: Request) -> bool:
+    """Si llega `Origin`, debe ser uno de `cors.allowedOrigins` (sin cabecera, se acepta).
+
+    Para el inicio de sesión y el uso del enlace: otro subdominio del mismo sitio no
+    debe poder hacer que el navegador de alguien entre con una sesión ajena.
+    """
+    origen = request.headers.get("origin")
+    if origen is None:
+        return True
+    permitidos = allowed_origins()
+    return "*" in permitidos or origen in permitidos
 
 
 # ------------------------------------------------------------------- CSRF

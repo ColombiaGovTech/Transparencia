@@ -31,12 +31,13 @@ pytestmark = pytest.mark.postgres
 # Tablas fuera del registro de esquema: la auditoría, la de control del migrador y
 # las internas de acceso (identidad, migración 0002), que la aplicación no lee ni
 # escribe: solo las opera por funciones del dueño.
-SIN_PERMISOS_DE_LA_APLICACION = {"migracion_aplicada", "cuenta_acceso", "sesion_acceso"}
+SIN_PERMISOS_DE_LA_APLICACION = {"migracion_aplicada", "cuenta_acceso", "sesion_acceso", "enlace_acceso"}
 FUERA_DEL_REGISTRO = {"auditoria"} | SIN_PERMISOS_DE_LA_APLICACION
 FUNCIONES_DEL_DUENO = {
     "encadenar_auditoria", "verificar_cadena_auditoria",
     "acceso_buscar_cuenta", "acceso_registrar_fallo", "acceso_resolver_sesion",
     "acceso_abrir_sesion", "acceso_cerrar_sesion",
+    "acceso_emitir_enlace", "acceso_consumir_enlace", "acceso_sesion_sin_clave", "acceso_crear_clave",
 }
 
 
@@ -179,6 +180,13 @@ def test_delete_y_truncate_fallan_en_toda_tabla(base_pg, personas, mecanismo):
         admin.execute(
             "INSERT INTO traza.sesion_acceso (cuenta_id, token_hmac, version_llave, vence_en)"
             " VALUES (%s, %s, 1, now() + interval '1 hour')", (cuenta, b"\x02" * 32),
+        )
+        admin.execute(
+            "INSERT INTO traza.enlace_acceso (usuario_id, organizacion_id, indice_ciego, version_indice,"
+            " token_hmac, version_llave, creado_por, vence_en)"
+            " VALUES (%s, %s, %s, 1, %s, 1, %s, now() + interval '1 hour')",
+            (str(personas["admin_a"].usuario_id), str(personas["admin_a"].organizacion_id), b"\x03" * 32,
+             b"\x04" * 32, str(personas["admin_a"].usuario_id)),
         )
         tablas = tablas_del_esquema(admin)
         antes = {t: admin.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(t))).fetchone()[0] for t in tablas}

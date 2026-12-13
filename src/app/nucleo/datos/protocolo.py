@@ -86,7 +86,7 @@ class CuentaAcceso:
 
     id: str
     usuario_id: str
-    hash_clave: str
+    hash_clave: str | None  # None: cuenta creada por un enlace que aún no tiene clave
     bloqueada_hasta: datetime | None
 
 
@@ -100,6 +100,14 @@ class SesionAcceso:
     organizacion_id: str
     rol: str
     nombre_visible: str
+    vence_en: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class EnlaceAcceso:
+    """Un enlace de acceso recién emitido (sin el enlace: la base solo guarda su HMAC)."""
+
+    id: str
     vence_en: datetime
 
 
@@ -129,12 +137,39 @@ class Acceso(Protocol):
     def cerrar_sesion(self, token_hmac: bytes, motivo: str) -> str | None:
         """Cierra la sesión (no la borra). Devuelve su id, o None si ya no estaba abierta."""
 
+    def emitir_enlace(
+        self, usuario_id: str, indice: bytes, version_indice: int, token_hmac: bytes, version: int,
+        duracion: timedelta,
+    ) -> EnlaceAcceso | None:
+        """Enlace de un solo uso para un comerciante sin clave, con los claims de su organización.
+
+        None si quien emite no es admin u operador de esa organización, si la persona no
+        tiene una membresía vigente de comerciante allí, si ya tiene clave o si el
+        teléfono es la cuenta de otra persona. Anula los enlaces anteriores sin usar.
+        """
+
+    def consumir_enlace(
+        self, token_hmac: bytes, token_sesion: bytes, version: int, duracion: timedelta
+    ) -> SesionAcceso | None:
+        """Usa el enlace una vez: crea la cuenta sin clave si falta y abre la sesión.
+
+        None si no existe, ya se usó, se anuló, venció o la cuenta ya tiene clave.
+        """
+
+    def sesion_sin_clave(self, token_hmac: bytes) -> bool:
+        """True si la cuenta de esta sesión vigente todavía no tiene clave."""
+
+    def crear_clave(self, token_hmac: bytes, hash_clave: str) -> str | None:
+        """Pone la clave de la cuenta de esta sesión si es de teléfono y no tenía. Devuelve la cuenta."""
+
 
 @runtime_checkable
 class Sesion(Protocol):
     """Una transacción con los claims de quien actúa. Todo o nada."""
 
-    claims: Claims
+    @property
+    def claims(self) -> Claims:
+        """Quién actúa. De solo lectura: se fija al abrir la transacción."""
 
     def repo(self, modulo: str) -> Repositorio: ...
 

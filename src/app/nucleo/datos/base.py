@@ -31,8 +31,24 @@ class SesionBase(ABC):
     """Una transacción con claims. Las primitivas las implementa cada backend."""
 
     def __init__(self, claims: Claims, reloj: Callable[[], datetime] = reloj_utc) -> None:
-        self.claims = claims
+        if not isinstance(claims, Claims):
+            raise TypeError("Una sesión de datos exige Claims.")
+        object.__setattr__(self, "_claims", claims)
         self.reloj = reloj
+
+    @property
+    def claims(self) -> Claims:
+        """Quién actúa. De solo lectura (CA-9): se fija al abrir la transacción y no cambia.
+
+        `Claims` es inmutable y aquí no hay forma de reemplazarlo; en PostgreSQL,
+        además, `nucleo.db` revierte la transacción si los claims de la base cambian.
+        """
+        return self._claims
+
+    def __setattr__(self, nombre: str, valor: object) -> None:
+        if nombre in ("claims", "_claims"):
+            raise AttributeError("Los claims de una sesión de datos son de solo lectura.")
+        object.__setattr__(self, nombre, valor)
 
     def repo(self, modulo: str) -> RepositorioBase:
         """Repositorio de un módulo dentro de esta misma transacción."""
