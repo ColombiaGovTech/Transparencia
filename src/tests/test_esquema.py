@@ -31,7 +31,7 @@ def test_las_tablas_se_declaran_despues_de_las_que_referencian():
 
 def test_los_archivos_json_no_se_repiten():
     archivos = [t.archivo for t in esquema.TABLAS.values()]
-    assert len(set(archivos)) == len(archivos) == 11
+    assert len(set(archivos)) == len(archivos) == 12
 
 
 def test_los_sensibles_son_el_seudonimo_la_version_y_el_contacto():

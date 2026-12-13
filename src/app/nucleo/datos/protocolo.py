@@ -191,6 +191,17 @@ class Sesion(Protocol):
         """Id de la organización de registro ciudadano, dueña de lo que un comerciante registra por su cuenta."""
         ...
 
+    def resolver_qr(self, huellas: Sequence[bytes]) -> str | None:
+        """Beneficiario de un QR vigente por sus huellas (`nucleo.qr.huellas_candidatas`), o None.
+
+        Con permisos propios: la tabla solo la lee el comerciante, el suyo (por su política).
+        Responde solo a un entregador; a cualquier otro, y para un código revocado o
+        inexistente, None (la misma respuesta). Anular un beneficiario anula su QR. Si el
+        entregador puede usar ese QR en una entrega concreta lo decide la función de escaneo
+        (#19), con las lecturas que su política le permite.
+        """
+        ...
+
 
 @runtime_checkable
 class Almacen(Protocol):

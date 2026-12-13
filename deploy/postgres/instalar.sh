@@ -11,6 +11,7 @@ set -euo pipefail
 
 PG_MAJOR="${PG_MAJOR:-18}"
 PG_CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME:-}")"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Ejecuta este script como root." >&2
@@ -44,7 +45,7 @@ fi
 
 echo "==> Instalando PostgreSQL ${PG_MAJOR} + PostGIS"
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
-  "postgresql-${PG_MAJOR}" "postgresql-${PG_MAJOR}-postgis-3" "postgresql-client-${PG_MAJOR}"
+  "postgresql-${PG_MAJOR}" "postgresql-${PG_MAJOR}-postgis-3" "postgresql-client-${PG_MAJOR}" age
 
 echo "==> Configuración de escucha y registros"
 pg_conftool "${PG_MAJOR}" main set listen_addresses localhost
@@ -60,6 +61,15 @@ fi
 
 systemctl enable --now postgresql
 systemctl restart postgresql
+
+echo "==> Verificador de restauración de respaldos"
+install -m 755 "${SCRIPT_DIR}/restaurar-prueba.sh" /usr/local/sbin/traza-restaurar-prueba
+TRAZA_SSH_USER="${TRAZA_SSH_USER:-hackathon}"
+cat > /etc/sudoers.d/traza-restaurar-prueba <<EOF
+${TRAZA_SSH_USER} ALL=(root) NOPASSWD: /usr/local/sbin/traza-restaurar-prueba *
+EOF
+chmod 440 /etc/sudoers.d/traza-restaurar-prueba
+visudo -cf /etc/sudoers.d/traza-restaurar-prueba
 
 echo "==> Versiones instaladas"
 sudo -u postgres psql -tAc "SELECT version();"

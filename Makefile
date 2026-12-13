@@ -39,6 +39,7 @@ dev: $(PY)
 
 db-up:
 	docker compose up -d --wait
+	docker compose exec -T db psql -U traza_admin -d traza -v ON_ERROR_STOP=1 < deploy/postgres/roles.sql
 
 db-down:
 	docker compose stop

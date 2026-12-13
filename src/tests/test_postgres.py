@@ -35,9 +35,11 @@ SIN_PERMISOS_DE_LA_APLICACION = {"migracion_aplicada", "cuenta_acceso", "sesion_
 FUERA_DEL_REGISTRO = {"auditoria"} | SIN_PERMISOS_DE_LA_APLICACION
 FUNCIONES_DEL_DUENO = {
     "encadenar_auditoria", "verificar_cadena_auditoria",
+    "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano", "acceso_tomar_membresia",
     "acceso_buscar_cuenta", "acceso_registrar_fallo", "acceso_resolver_sesion",
     "acceso_abrir_sesion", "acceso_cerrar_sesion",
     "acceso_emitir_enlace", "acceso_consumir_enlace", "acceso_sesion_sin_clave", "acceso_crear_clave",
+    "resolver_qr", "anular_qr_del_beneficiario",
     "acceso_tomar_membresia",
     "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano",
 }
@@ -151,7 +153,7 @@ def test_las_funciones_con_privilegios_del_dueno_estan_endurecidas(base_pg):
     with base_pg.admin() as conn:
         definer = conn.execute(
             "SELECT p.proname, p.proconfig, has_function_privilege('traza_publico', p.oid, 'EXECUTE'),"
-            " has_function_privilege('traza_conexion', p.oid, 'EXECUTE')"
+            " has_function_privilege('traza_conexion', p.oid, 'EXECUTE'), pg_get_userbyid(p.proowner)"
             " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
             " WHERE n.nspname = 'traza' AND p.prosecdef"
         ).fetchall()
@@ -159,11 +161,16 @@ def test_las_funciones_con_privilegios_del_dueno_estan_endurecidas(base_pg):
             "SELECT has_function_privilege('traza_aplicacion', 'traza.proteger_tabla(regclass, text)', 'EXECUTE'),"
             " has_function_privilege('traza_publico', 'traza.proteger_tabla(regclass, text)', 'EXECUTE')"
         ).fetchone()
+        hay_funciones = conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traza_funciones')"
+        ).fetchone()[0]
     assert {f[0] for f in definer} == FUNCIONES_DEL_DUENO
-    for nombre, config, publico, conexion in definer:
+    for nombre, config, publico, _conexion, dueno in definer:
         busqueda = next(c for c in config if c.startswith("search_path="))
         assert busqueda.endswith("pg_temp"), f"{nombre}: pg_temp debe ir al final del search_path"
         assert publico is False, f"{nombre}: PUBLIC no ejecuta funciones del dueño"
+        if hay_funciones:
+            assert dueno == "traza_funciones", f"{nombre}: debe ser propiedad de traza_funciones"
     assert proteger == (False, False)
 
 
@@ -492,7 +499,7 @@ def test_el_cifrado_no_se_puede_mover_de_una_fila_a_otra_en_la_base(base_pg, sem
 
 def test_el_migrador_aplica_todo_una_sola_vez_y_fija_la_clave_del_rol(base_vacia_pg):
     todas = [m.clave for m in descubrir()]
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         assert migrar(conn, clave_conexion=CLAVE_CONEXION) == todas
         assert migrar(conn) == [], "la segunda vez no aplica nada"
         assert all(situacion == "aplicada" for _, situacion in estado(conn))
@@ -517,13 +524,13 @@ def test_las_migraciones_se_aplican_en_orden_nucleo_y_luego_cada_modulo(base_vac
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int PRIMARY KEY);")
     _escribir(tmp_path / "modulos" / "identidad" / "migraciones", "0001_b.sql", "CREATE TABLE traza.b (a int REFERENCES traza.a (id));")
     _escribir(tmp_path / "modulos" / "registro" / "migraciones", "0001_c.sql", "CREATE TABLE traza.c (b int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         assert _migrar_en(conn, tmp_path) == ["nucleo/0001_a.sql", "identidad/0001_b.sql", "registro/0001_c.sql"]
 
 
 def test_una_migracion_ya_aplicada_no_se_puede_modificar(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         _migrar_en(conn, tmp_path)
         _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int, extra text);")
         with pytest.raises(MigracionInvalida, match="cambió"):
@@ -532,7 +539,7 @@ def test_una_migracion_ya_aplicada_no_se_puede_modificar(base_vacia_pg, tmp_path
 
 def test_solo_avanza_una_migracion_con_numero_anterior_a_una_aplicada_se_rechaza(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0002_b.sql", "CREATE TABLE traza.b (id int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         _migrar_en(conn, tmp_path)
         _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
         with pytest.raises(MigracionInvalida, match="Numérela después"):
@@ -541,7 +548,7 @@ def test_solo_avanza_una_migracion_con_numero_anterior_a_una_aplicada_se_rechaza
 
 def test_un_archivo_aplicado_que_desaparece_se_detecta(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         _migrar_en(conn, tmp_path)
         (tmp_path / "base" / "0001_a.sql").rename(tmp_path / "base" / "0001_a.sql.bak")
         with pytest.raises(MigracionInvalida, match="no existe"):
@@ -551,7 +558,7 @@ def test_un_archivo_aplicado_que_desaparece_se_detecta(base_vacia_pg, tmp_path):
 def test_una_migracion_que_falla_no_queda_aplicada_ni_registrada(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
     _escribir(tmp_path / "base", "0002_mala.sql", "CREATE TABLE traza.b (id int); SELECT 1 / 0;")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         with pytest.raises(errors.DivisionByZero):
             _migrar_en(conn, tmp_path)
         assert conn.execute("SELECT nombre FROM traza.migracion_aplicada").fetchall() == [("0001_a.sql",)]
@@ -563,7 +570,7 @@ def test_una_migracion_que_falla_no_queda_aplicada_ni_registrada(base_vacia_pg, 
 def test_una_migracion_que_borra_no_se_aplica(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
     _escribir(tmp_path / "base", "0002_borra.sql", "DELETE FROM traza.a;")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         with pytest.raises(MigracionInvalida, match="nada se borra"):
             _migrar_en(conn, tmp_path)
         assert conn.execute("SELECT to_regclass('traza.a')").fetchone()[0] is None, "ni siquiera la anterior: se valida todo antes"

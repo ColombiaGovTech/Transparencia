@@ -1,0 +1,19 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "identificador_qr",
+  "filas": [
+    {
+      "id": "bc3a4b9b-9190-59c1-b472-d223fac08804",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "36eede0e-dfa0-5005-a749-69069c3c2225",
+      "codigo_hmac": "WYPW72QLTg7YEFWy1kEAq4YM8Zf2Nf82m0tfO5FZFcY=",
+      "version_llave": 1,
+      "codigo_cifrado": "AQABSiQrDQcsNaSjzc0q5uxnqaQgbC9wyMR5BvS/mi+Xi8+cnD4CFG9onRb1C2SWJvgjotn+BBTC",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

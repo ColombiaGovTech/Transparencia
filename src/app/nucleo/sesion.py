@@ -93,8 +93,8 @@ METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 TIPOS_DE_CUENTA = seudonimo.TIPOS_CIEGOS  # telefono (comerciante) y correo (organización y entregador)
 MENSAJE_RECHAZO = (
-    "Los datos de acceso no son correctos. Si fallaste cinco veces seguidas, "
-    "espera 15 minutos antes de volver a intentarlo."
+    "Los datos de acceso no son correctos. Si falló cinco veces seguidas, "
+    "espere 15 minutos antes de volver a intentarlo."
 )
 
 _ETIQUETA_TOKEN = b"traza/sesion"
@@ -102,7 +102,7 @@ _ETIQUETA_CSRF = b"traza/csrf"
 _ETIQUETA_ENLACE = b"traza/enlace"
 MENSAJE_ENLACE_INVALIDO = (
     "Este enlace ya se usó, venció o fue reemplazado por uno más nuevo. "
-    "Pide uno nuevo por WhatsApp a la entidad que te registró."
+    "Pida uno nuevo por WhatsApp a la entidad que lo registró."
 )
 _LARGO_TOKEN = 32
 
@@ -211,7 +211,7 @@ class DemasiadosIntentos(Exception):
     def __init__(self, segundos: int) -> None:
         self.segundos = segundos
         super().__init__(
-            "Hay demasiados intentos fallidos desde esta conexión. Espera unos minutos y vuelve a intentarlo."
+            "Hay demasiados intentos fallidos desde esta conexión. Espere unos minutos y vuelva a intentarlo."
         )
 
 
@@ -226,14 +226,14 @@ class ClaveYaCreada(Exception):
     """La cuenta de la sesión ya tiene clave: este camino solo la crea, no la cambia."""
 
     def __init__(self) -> None:
-        super().__init__("Tu cuenta ya tiene clave. Para entrar usa tu teléfono y esa clave.")
+        super().__init__("Su cuenta ya tiene clave. Para entrar use su teléfono y esa clave.")
 
 
 class Ocupado(Exception):
     """No hubo cupo para verificar la clave a tiempo: 503, el intento no cuenta."""
 
     def __init__(self) -> None:
-        super().__init__("El servidor está ocupado verificando otros ingresos. Intenta de nuevo en un momento.")
+        super().__init__("El servidor está ocupado verificando otros ingresos. Intente de nuevo en un momento.")
 
 
 # ------------------------------------------------------------- iniciar y cerrar
@@ -545,7 +545,7 @@ class ClaveEnCurso(Exception):
     """Ya hay una creación de clave en curso para esta sesión: no se gasta otro cálculo."""
 
     def __init__(self) -> None:
-        super().__init__("Ya estamos guardando tu clave. Espera un momento.")
+        super().__init__("Ya estamos guardando su clave. Espere un momento.")
 
 
 @contextmanager

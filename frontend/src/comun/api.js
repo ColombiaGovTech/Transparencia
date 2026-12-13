@@ -60,7 +60,7 @@ export async function obtener(ruta, { signal, publico = false } = {}) {
     if (respuesta.status === 401 && !publico) {
       // El servidor rechazó la sesión: se cierra y la persona vuelve a la entrada.
       // (Una caída de red no pasa por aquí: eso es SIN_CONEXION y la sesión se conserva.)
-      cerrarSesion("El servidor no aceptó la sesión. Entra de nuevo.");
+      cerrarSesion("Su sesión venció. Inicie sesión de nuevo."); // #14 CL-2
       window.location.hash = "#/entrada";
     }
     throw new ErrorApi(detalle ?? "El servidor respondió con un error.", {

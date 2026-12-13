@@ -32,3 +32,4 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 | [0010](./0010-actualizacion-en-vivo.md) | Observatorio por cortes cacheados y mapa operativo con eventos del servidor | Aceptado | 2026-12-12 | #9 |
 | [0011](./0011-modelo-de-lenguaje-para-la-extraccion.md) | Claude de Anthropic por API para la extracción de campos, con inferencia en Estados Unidos | Aceptado | 2026-12-12 | #9 |
 | [0012](./0012-interfaz-unica-en-cloudflare-pages.md) | Interfaz única en Cloudflare Pages que consume la API con CORS y credenciales | Aceptado | 2026-12-12 | #28, #30 |
+| [0013](./0013-react-tailwind-y-shadcn-en-la-interfaz.md) | React, Tailwind y shadcn/ui en la interfaz, con los tokens de TRAZA | Aceptado | 2026-12-12 | #14 |

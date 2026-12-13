@@ -306,6 +306,14 @@ class SesionPostgres(SesionBase):
         fila = self._ejecutar(sql.SQL("SELECT traza.organizacion_ciudadana() AS id")).fetchone()
         return None if fila is None or fila["id"] is None else str(fila["id"])
 
+    def resolver_qr(self, huellas: Sequence[bytes]) -> str | None:
+        if not huellas:
+            return None
+        fila = self._ejecutar(
+            sql.SQL("SELECT traza.resolver_qr(%s::bytea[]) AS id"), (list(huellas),)
+        ).fetchone()
+        return None if fila is None or fila["id"] is None else str(fila["id"])
+
     # ----------------------------------------------------------------- lectura
     def leer_todas(self, t: Tabla, filtros: dict[str, Any], incluir_anuladas: bool) -> list[Fila]:
         donde, params = self._donde(t, filtros, incluir_anuladas)

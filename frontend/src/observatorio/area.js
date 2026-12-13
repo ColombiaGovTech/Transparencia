@@ -1,11 +1,9 @@
 // Área pública (carril 4): se ve sin sesión y solo lee rutas públicas de la API, sin credenciales.
-// Agrega páginas en `paginas`; cada una es un módulo con { ruta, titulo, endpoint, montar }.
-import * as estado from "./estado.js";
-
+// Solo describe el área (ver comerciante/area.js).
 export default {
   id: "observatorio",
   titulo: "Observatorio",
   roles: [],
   publica: true,
-  paginas: [estado],
+  paginas: [{ ruta: "estado", titulo: "Estado de la API", endpoint: "/api/health", cargar: () => import("./estado.jsx") }],
 };

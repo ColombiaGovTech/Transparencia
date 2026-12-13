@@ -1,9 +1,9 @@
-// Área del entregador (carril 3), pensada para celular. Agrega páginas en `paginas`.
-import * as misEntregas from "./mis-entregas.js";
-
+// Área del entregador (carril 3), pensada para celular. Solo describe el área (ver comerciante/area.js).
 export default {
   id: "entregador",
   titulo: "Entregador",
   roles: ["entregador"],
-  paginas: [misEntregas],
+  paginas: [
+    { ruta: "mis-entregas", titulo: "Mis entregas", endpoint: "/api/entregas/entregas", cargar: () => import("./mis-entregas.jsx") },
+  ],
 };
