@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRAZA · referencia de componentes con datos ficticios</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+@font-face { font-family: 'Ancizar Sans'; src: url('fuentes/ancizar-latin.woff2') format('woff2'); font-weight: 400 600; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Ancizar Sans'; src: url('fuentes/ancizar-latin-cursiva.woff2') format('woff2'); font-weight: 400; font-style: italic; font-display: swap; }
+* { box-sizing: border-box; }
+html { scroll-padding-top: 1rem; }
+body { margin: 0; background: var(--tr-fondo); color: var(--tr-tinta); font-family: var(--tr-tipo); font-size: var(--tr-tipo-base); line-height: var(--tr-interlinea); font-synthesis: none; }
+a { color: var(--tr-marca); text-underline-offset: .2em; }
+a:hover { text-decoration-thickness: 2px; }
+button, input, select { font: inherit; }
+button, a, summary, input, select { touch-action: manipulation; }
+:focus-visible { outline: var(--tr-foco); outline-offset: var(--tr-foco-separacion); }
+a, button, summary { -webkit-tap-highlight-color: transparent; }
+.skip { position: absolute; top: -10rem; left: 1rem; padding: 1rem; background: var(--tr-panel); z-index: 2; }
+.skip:focus { top: 1rem; }
+.wrap { width: min(calc(100% - 6rem), var(--tr-ancho)); margin-inline: auto; }
+header { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; padding-block: 1.5rem; border-bottom: var(--tr-borde); }
+.logo { font-size: 1.5rem; font-weight: 600; letter-spacing: .06em; color: var(--tr-tinta); text-decoration: none; }
+header .access { justify-self: end; }
+header a, header summary { min-height: 44px; display: inline-flex; align-items: center; }
+header details { position: relative; justify-self: start; }
+header summary { min-width: 44px; cursor: pointer; list-style: none; gap: .5rem; }
+header summary::-webkit-details-marker { display: none; }
+header nav { position: absolute; top: 3rem; left: 0; width: 17rem; background: var(--tr-panel); border: var(--tr-borde-control); padding: 1rem; z-index: 1; }
+header nav a { display: flex; }
+main { padding-block: var(--tr-espacio-12); }
+.eyebrow { display: flex; align-items: center; gap: .75rem; text-transform: uppercase; font-size: 1rem; letter-spacing: .08em; }
+.eyebrow::before { content: ''; width: 20px; height: 7px; background: var(--tr-tinta); border-radius: var(--tr-radio-pildora); }
+.hero { background: var(--tr-panel); border-radius: var(--tr-radio-panel); padding: clamp(1.5rem, 4vw, 4rem); box-shadow: var(--tr-sombra-panel); }
+h1 { font-size: var(--tr-tipo-portada); font-weight: 400; line-height: var(--tr-interlinea-titulo); margin: 2rem 0; max-width: 17ch; }
+h1 em { font-weight: 400; }
+h2 { font-size: var(--tr-tipo-xl); line-height: 1.2; margin: 0 0 1rem; font-weight: 600; }
+h3 { font-size: var(--tr-tipo-lg); margin: 1.5rem 0 .75rem; font-weight: 600; }
+p { margin-block: .75rem; }
+.hero-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 3rem; align-items: center; }
+.hero-grid p { max-width: 47ch; }
+.chip { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; background: var(--tr-tinta); color: var(--tr-inverso); border-radius: var(--tr-radio-chip); flex-shrink: 0; }
+.chip svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.title-chip { width: 52px; height: 52px; vertical-align: middle; }
+.title-chip:hover { background: var(--tr-secundario); }
+.title-chip svg { width: 26px; height: 26px; }
+figure { margin: 0; }
+figure svg { width: 100%; height: auto; display: block; }
+.source, .help { color: var(--tr-secundario); font-size: var(--tr-tipo-xs); line-height: 1.5; }
+.source { margin-top: 1rem; }
+.section { padding-top: 4rem; }
+.section-head { display: grid; grid-template-columns: 5rem 1fr; align-items: start; margin-bottom: 1.5rem; }
+.number { font-size: 2rem; font-style: italic; color: var(--tr-secundario); line-height: 1.2; }
+.strip { display: flex; flex-wrap: wrap; border-block: var(--tr-borde); margin: 1.5rem 0 0; }
+.strip > div { flex: 1; padding: 1.25rem 1.5rem; border-right: var(--tr-borde); }
+.strip > div:first-child { padding-left: 0; }
+.strip > div:last-child { border-right: 0; }
+.strip dt { font-size: 1rem; }
+.strip dd { margin: .25rem 0 0; font-size: 2rem; font-variant-numeric: var(--tr-cifras); }
+.private { background: var(--tr-panel); padding: clamp(1rem, 3vw, 2rem); border-top: var(--tr-borde); }
+.two { display: grid; grid-template-columns: 1.2fr 1fr; gap: 3rem; align-items: start; }
+label { display: block; font-weight: 600; margin-bottom: .5rem; }
+input:not([type=radio]), select { display: block; width: 100%; min-height: 48px; padding: .6rem .75rem; background: var(--tr-panel); border: var(--tr-borde-control); border-radius: var(--tr-radio-campo); color: var(--tr-tinta); }
+input[aria-invalid=true] { border-color: var(--tr-alarma); }
+.error { color: var(--tr-alarma); }
+.error-summary { background: var(--tr-alarma-fondo); padding: 1rem; border-top: 1px solid var(--tr-alarma); margin-bottom: 1.5rem; }
+.error-summary h3 { margin-top: 0; }
+.error-summary a { color: var(--tr-alarma); display: inline-flex; align-items: center; min-height: 44px; }
+.field { margin-block: 1.5rem; }
+.buttons { display: flex; gap: .75rem; flex-wrap: wrap; margin-top: 1.5rem; align-items: center; }
+.button { display: inline-flex; gap: 1rem; align-items: center; justify-content: space-between; min-height: 48px; padding: .5rem .5rem .5rem 1.25rem; border: var(--tr-borde-control); border-radius: var(--tr-radio-pildora); text-decoration: none; background: var(--tr-panel); color: var(--tr-tinta); font-size: 1rem; cursor: pointer; }
+.button:hover { background: var(--tr-hundido); }
+.button:active { border-color: var(--tr-tinta); }
+.primary { background: var(--tr-marca); border-color: var(--tr-marca); color: var(--tr-inverso); padding: .75rem 1.5rem; }
+.primary:hover { background: var(--tr-marca-hover); }
+.primary:active { background: var(--tr-marca-activa); }
+.button:disabled { background: var(--tr-hundido); border-color: var(--tr-control); color: var(--tr-secundario); cursor: not-allowed; }
+.notice { padding-block: 1rem; border-top: 1px solid var(--tr-control); }
+.notice h3 { margin-top: 0; }
+.statuses { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1.5rem; }
+.status { display: inline-block; padding: .25rem .75rem; border: var(--tr-borde-control); border-radius: var(--tr-radio-pildora); font-size: 1rem; background: var(--tr-panel); }
+.status.confirmed { font-weight: 600; background: var(--tr-hundido); }
+.status.observed { color: var(--tr-alarma); background: var(--tr-alarma-fondo); border-color: var(--tr-alarma); }
+.filter { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin-block: 1.5rem; }
+.filter .field { margin: 0; flex: 1 1 10rem; }
+.filter button { margin: 0; padding: .75rem 1rem; }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 1rem; font-variant-numeric: var(--tr-cifras); }
+caption { text-align: left; font-size: 1.5rem; margin-bottom: 1rem; font-weight: 600; }
+th, td { padding: .75rem .5rem; text-align: left; border-bottom: var(--tr-borde); }
+th { font-weight: 600; }
+.num { text-align: right; }
+.selected { background: var(--tr-hundido); font-weight: 600; }
+td .row-choice { display: flex; min-height: 44px; min-width: 44px; align-items: center; justify-content: center; margin: 0; }
+input[type=radio] { width: 22px; height: 22px; accent-color: var(--tr-marca); }
+.row-link { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; min-width: 44px; }
+.tr-numero { white-space: nowrap; }
+.tr-digito { display: inline-block; width: var(--tr-ancho-digito); text-align: center; }
+.code { font-variant-numeric: var(--tr-cifras); }
+.detail { margin-block: 1.5rem; }
+.detail summary { padding: .75rem 1.25rem; min-height: 48px; border: var(--tr-borde-control); border-radius: var(--tr-radio-pildora); cursor: pointer; }
+.detail p { padding-inline: 1rem; }
+.loading { display: flex; gap: .75rem; align-items: center; }
+.spinner { width: 20px; height: 20px; border: 2px solid var(--tr-regla); border-top-color: var(--tr-tinta); border-radius: 50%; animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+footer { background: var(--tr-tinta); color: var(--tr-inverso); padding: 3rem 0 1rem; margin-top: 3rem; }
+footer a { color: var(--tr-inverso); display: inline-flex; align-items: center; min-height: 44px; }
+footer :focus-visible { outline: var(--tr-foco-inverso); }
+footer p { color: var(--tr-pie-secundario); }
+.watermark { color: var(--tr-pie-marca); font-size: clamp(4rem, 18vw, 16rem); font-weight: 600; line-height: 1; letter-spacing: .03em; margin-top: 2rem; }
+@media (max-width: 48rem) {
+ .wrap { width: calc(100% - 2rem); }
+ header { gap: .5rem; padding-block: 1rem; }
+ header .access { font-size: 1rem; }
+ main { padding-top: 1.5rem; }
+ .hero-grid, .two { grid-template-columns: 1fr; gap: 1.5rem; }
+ .hero-grid figure { max-width: 28rem; }
+ h1 { margin-block: 1.5rem; }
+ h2 { font-size: 1.5rem; }
+ .section { padding-top: 3rem; }
+ .section-head { grid-template-columns: 3.5rem 1fr; }
+ .strip { display: block; }
+ .strip > div, .strip > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; border-right: 0; border-bottom: var(--tr-borde); padding: .75rem 0; }
+ .strip > div:last-child { border-bottom: 0; }
+ .strip dd { font-size: 1.5rem; }
+ .private { padding-inline: 1rem; }
+ .filter { display: block; }
+ .filter .field { margin-bottom: 1rem; }
+ .table-wrap table { min-width: 35rem; }
+ caption { max-width: calc(100vw - 4rem); }
+ figure svg text { font-size: 24px; }
+}
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+@media (forced-colors: active) { .chip { border: 1px solid ButtonText; } :focus-visible { outline: 3px solid Highlight; } .selected { outline: 1px solid Highlight; } }
+</style>
+</head>
+<body id="inicio">
+<a class="skip" href="#contenido">Saltar al contenido</a>
+<header class="wrap">
+<details><summary>Menú</summary><nav aria-label="Secciones de la referencia"><a href="#cifras">Cifras y procedencia</a><a href="#registro">Formulario</a><a href="#jornadas">Jornadas</a><a href="#estados">Estados y avisos</a></nav></details>
+<a class="logo" href="#inicio" aria-label="TRAZA, inicio">TRAZA</a>
+<a class="access" href="lineamientos.md">Lineamientos</a>
+</header>
+<main id="contenido" class="wrap">
+<section class="hero" aria-labelledby="titulo">
+<p class="eyebrow">Referencia de diseño</p>
+<div class="hero-grid">
+<div>
+<h1 id="titulo">Cada entrega deja una <em>traza</em> <a class="chip title-chip" href="#jornadas" aria-label="Ver la tabla de jornadas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M5 5h14v14"/></svg></a></h1>
+<p>Componentes para registrar, coordinar y verificar apoyos a comerciantes.</p>
+<p class="help">Datos ficticios. Esta página muestra el diseño; no guarda registros ni confirma entregas.</p>
+<a class="button" href="#registro">Revisar el formulario <span class="chip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a>
+</div>
+<figure>
+<svg viewBox="0 0 400 280" role="img" aria-labelledby="svg-titulo svg-desc">
+<title id="svg-titulo">Una entrega se confirma después de la aceptación</title>
+<desc id="svg-desc">Secuencia ilustrativa de estados. Asignada, en camino y confirmada por beneficiario. Sin cantidades ni ubicaciones reales.</desc>
+<path d="M40 55H340V215H95" fill="none" stroke="var(--tr-control)" stroke-width="1"/>
+<circle cx="40" cy="55" r="8" fill="var(--tr-tinta)"/>
+<circle cx="340" cy="135" r="8" fill="var(--tr-tinta)"/>
+<circle cx="95" cy="215" r="8" fill="var(--tr-tinta)"/>
+<g fill="var(--tr-tinta)" font-family="Ancizar Sans, sans-serif" font-size="20">
+<text x="40" y="95">Asignada</text><text x="190" y="125">En camino</text><text x="95" y="245">Confirmada</text><text x="95" y="272">por beneficiario</text>
+</g>
+</svg>
+<figcaption class="source">Fuente TRAZA · secuencia esquemática ficticia · <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span>. No representa una ruta ni reemplaza el historial de estados.</figcaption>
+</figure>
+</div>
+</section>
+<section id="cifras" class="section" aria-labelledby="titulo-cifras">
+<div class="section-head"><span class="number" aria-hidden="true"><span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">1</span></span>.</span><div><h2 id="titulo-cifras"><span class="tr-numero"><span class="tr-digito">7</span><span class="tr-digito">2</span></span> entregas tienen confirmación del beneficiario</h2><p>Demostración de la tira de cifras · Cali · <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span>.</p></div></div>
+<dl class="strip"><div><dt>Programadas</dt><dd><span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span><span class="tr-digito">0</span></span> entregas</dd></div><div><dt>Reportadas como entregadas</dt><dd><span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">8</span></span> entregas</dd></div><div><dt>Confirmadas por beneficiario</dt><dd><span class="tr-numero"><span class="tr-digito">7</span><span class="tr-digito">2</span></span> entregas</dd></div></dl>
+<p class="source">Fuente TRAZA · datos ficticios de una jornada · corte <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span> <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">0</span>:<span class="tr-digito">0</span><span class="tr-digito">0</span></span> Bogotá · estados actuales separados, no acumulados. La tira ilustra tres estados y no el total de la jornada.</p>
+</section>
+<section id="registro" class="section" aria-labelledby="titulo-registro">
+<div class="section-head"><span class="number" aria-hidden="true"><span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">2</span></span>.</span><div><h2 id="titulo-registro">Corrija el nombre del negocio antes de continuar</h2><p>Muestra del estado de error del registro, con JavaScript desactivado.</p></div></div>
+<div class="private two">
+<div>
+<div class="error-summary" id="errores" tabindex="-1" aria-labelledby="titulo-error"><h3 id="titulo-error">Revise este dato</h3><p>Sus otras respuestas siguen en el formulario, menos la clave.</p><a href="#negocio">Escriba el nombre de su negocio.</a></div>
+<form action="#registro" method="get">
+<p class="help">Paso ilustrativo · datos ficticios. El envío vuelve a esta misma muestra.</p>
+<div class="field"><label for="negocio">Nombre del negocio</label><p class="help" id="negocio-ayuda">Escriba el nombre con el que sus clientes lo conocen.</p><input id="negocio" name="negocio" autocomplete="organization" maxlength="100" aria-invalid="true" aria-describedby="negocio-ayuda negocio-error"><p class="error" id="negocio-error">Escriba el nombre de su negocio.</p></div>
+<div class="buttons"><button class="button primary" type="submit">Continuar en la muestra</button><a class="button" href="#inicio">Volver <span class="chip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg></span></a></div>
+</form>
+</div>
+<aside class="notice" aria-labelledby="titulo-resumen"><h3 id="titulo-resumen">Usted revisa antes de guardar</h3><p>El registro presenta un resumen corregible y el aviso de tratamiento antes de pedir su confirmación.</p><p class="help">Esta muestra no envía datos a una API. Use únicamente datos ficticios.</p><details class="detail"><summary>Cómo se muestra una corrección</summary><p>El error nombra el dato que debe corregir y conserva las otras respuestas. La clave se vuelve a pedir.</p></details><button class="button" disabled>Confirmar registro</button><p class="help">Inactivo porque esta página no tiene un resumen para confirmar.</p></aside>
+</div>
+</section>
+<section id="jornadas" class="section" aria-labelledby="titulo-jornadas">
+<div class="section-head"><span class="number" aria-hidden="true"><span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">3</span></span>.</span><div><h2 id="titulo-jornadas">La entidad consulta sus jornadas en filas</h2><p>Muestra privada con identificadores inventados y una selección fija.</p></div></div>
+<div class="private">
+<form class="filter" action="#jornadas" method="get"><div class="field"><label for="ciudad">Ciudad de la muestra</label><select name="ciudad" id="ciudad"><option>Cali</option><option>Pereira</option><option>Manizales</option></select></div><button class="button" type="submit">Aplicar en la muestra</button></form>
+<p class="help">El filtro ilustra el control; la tabla conserva sus datos ficticios al enviar.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de jornadas, desplazable horizontalmente">
+<table>
+<caption>Jornadas ficticias de la entidad de demostración</caption>
+<thead><tr><th scope="col">Selección</th><th scope="col">Jornada</th><th scope="col">Ciudad</th><th scope="col" class="num">Entregas</th><th scope="col">Detalle</th></tr></thead>
+<tbody>
+<tr class="selected"><td><label class="row-choice"><input type="radio" name="jornada" checked disabled aria-label="Jornada J-001 seleccionada, muestra fija"></label><span>Seleccionada</span></td><th scope="row" class="code">J-<span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">0</span><span class="tr-digito">1</span></span></th><td>Cali</td><td class="num"><span class="tr-numero"><span class="tr-digito">2</span><span class="tr-digito">4</span><span class="tr-digito">0</span></span></td><td><a class="row-link" href="#detalle-jornada"><span>Ver J-<span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">0</span><span class="tr-digito">1</span></span></span> <span class="chip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a></td></tr>
+<tr><td><span aria-label="Sin seleccionar">Sin seleccionar</span></td><th scope="row" class="code">J-<span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">0</span><span class="tr-digito">2</span></span></th><td>Pereira</td><td class="num"><span class="tr-numero"><span class="tr-digito">1</span>.<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">0</span></span></td><td>Sin detalle en esta muestra</td></tr>
+<tr><td>Sin seleccionar</td><th scope="row" class="code">J-<span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">0</span><span class="tr-digito">3</span></span></th><td>Manizales</td><td class="num"><span class="tr-numero"><span class="tr-digito">8</span><span class="tr-digito">0</span></span></td><td>Sin detalle en esta muestra</td></tr>
+</tbody>
+</table>
+</div>
+<p class="source">Fuente TRAZA · datos ficticios de tres jornadas de una entidad · corte <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span> <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">0</span>:<span class="tr-digito">0</span><span class="tr-digito">0</span></span> Bogotá · unidad entregas · selección de presentación fija.</p>
+<div id="detalle-jornada" class="notice" tabindex="-1"><h3>J-<span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">0</span><span class="tr-digito">1</span></span> tiene <span class="tr-numero"><span class="tr-digito">2</span><span class="tr-digito">4</span><span class="tr-digito">0</span></span> entregas en total para demostración</h3><p>Ciudad Cali · fecha <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span> · entidad de demostración.</p><p class="source">Fuente TRAZA · datos ficticios de J-<span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">0</span><span class="tr-digito">1</span></span> · corte <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span> <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">0</span>:<span class="tr-digito">0</span><span class="tr-digito">0</span></span> Bogotá. La tira de cifras anterior ilustra otros estados de esta jornada.</p></div>
+</div>
+</section>
+<section id="estados" class="section" aria-labelledby="titulo-estados">
+<div class="section-head"><span class="number" aria-hidden="true"><span class="tr-numero"><span class="tr-digito">0</span><span class="tr-digito">4</span></span>.</span><div><h2 id="titulo-estados">Cada estado se reconoce por su texto</h2><p>Catálogo de presentación; cada actor recibe solo los estados autorizados.</p></div></div>
+<div class="private">
+<div class="statuses"><span class="status">Programada</span><span class="status">Asignada</span><span class="status">En camino</span><span class="status">Reportada como entregada</span><span class="status confirmed">Confirmada por beneficiario</span><span class="status observed">Observada · requiere revisión</span></div>
+<div class="two">
+<div class="notice"><h3>No se pudo actualizar el corte</h3><p>Se muestran las cifras del corte anterior. Revise su conexión e intente de nuevo.</p><p class="source">Muestra de aviso · último corte ficticio <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">1</span><span class="tr-digito">2</span>/<span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span> <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">0</span>:<span class="tr-digito">0</span><span class="tr-digito">0</span></span> Bogotá.</p><a class="button" href="#estados">Volver a la muestra <span class="chip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></span></a></div>
+<div class="notice"><h3>Todavía no hay registros en esta área</h3><p>Muestra de un área nueva de la entidad. La acción disponible depende de su rol.</p><p class="loading" role="status"><span class="spinner" aria-hidden="true"></span>Muestra de carga de jornadas</p><p class="help">El círculo queda fijo si usted prefiere reducir el movimiento.</p></div>
+</div>
+</div>
+</section>
+</main>
+<footer><div class="wrap"><a class="logo" href="#inicio" style="color:var(--tr-inverso)">TRAZA</a><p>Referencia de diseño · datos ficticios · <span class="tr-numero"><span class="tr-digito">1</span><span class="tr-digito">2</span></span> de diciembre de <span class="tr-numero"><span class="tr-digito">2</span><span class="tr-digito">0</span><span class="tr-digito">2</span><span class="tr-digito">6</span></span>.</p><a href="#inicio">Volver al inicio</a><div class="watermark" aria-hidden="true">TRAZA</div></div></footer>
+</body>
+</html>
