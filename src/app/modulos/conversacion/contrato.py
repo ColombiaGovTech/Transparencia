@@ -126,6 +126,7 @@ def _aplicar_resultado(estado: dict[str, Any], resultado: dict[str, Any], ctx: m
             "beneficiario_id": resultado.get("beneficiario_id"),
             "zona_codigo": resultado.get("zona_codigo"),
             "numero_solicitud": resultado.get("numero_solicitud"),
+            "qr_codigo": resultado.get("qr_codigo"),
             "qr_emitido": bool(resultado.get("qr_emitido")),
         }
         estado["campos"].pop("clave", None)
@@ -139,6 +140,11 @@ def _aplicar_resultado(estado: dict[str, Any], resultado: dict[str, Any], ctx: m
                 estado, "traza",
                 f"Su número de solicitud es {numero}. "
                 "Guárdelo para consultar el estado de su apoyo sin crear cuenta.",
+            )
+        if resultado.get("qr_codigo"):
+            motor.agregar(
+                estado, "traza",
+                f"Su código QR es {resultado['qr_codigo']}. Muéstrelo al entregador cuando reciba el apoyo.",
             )
     elif situacion == "documento_existente":
         estado["fase"] = motor.FASE_RESUMEN

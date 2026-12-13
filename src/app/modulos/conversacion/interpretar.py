@@ -61,14 +61,50 @@ def ciudad(texto: str, ciudades: Sequence[str]) -> str | None:
     return halladas[0] if len(halladas) == 1 else None
 
 
+def _alias_barrio(nombre: str) -> set[str]:
+    """Formas con que una persona puede nombrar un barrio: completa, sin paréntesis y su alias."""
+    completo = normalizar(nombre)
+    base = normalizar(re.sub(r"\(.*?\)", "", nombre or ""))
+    alias = {completo}
+    if base:
+        alias.add(base)
+    for dentro in re.findall(r"\((.*?)\)", nombre or ""):
+        token = normalizar(dentro)
+        if token:
+            alias.add(token)
+    return alias
+
+
 def barrio(texto: str, barrios: Sequence[Mapping[str, str]]) -> str | None:
-    """Código del barrio si el texto nombra exactamente uno del catálogo de la ciudad."""
-    t = f" {normalizar(texto)} "
-    exactos = [b["codigo"] for b in barrios if normalizar(b["nombre"]) == t.strip() or normalizar(b["codigo"]) == t.strip()]
+    """Código del barrio si el texto nombra uno solo, aunque no diga el paréntesis.
+
+    "San Pedro", "san pedro centro" y "Cali, San Pedro" apuntan a "San Pedro (Centro)";
+    "Centro" apunta a ese barrio en Cali y al barrio Centro en Pereira y Manizales.
+    Si el texto puede ser dos barrios, se vuelve a preguntar en vez de adivinar.
+    """
+    t = normalizar(texto)
+    if not t:
+        return None
+    exactos = [
+        b["codigo"] for b in barrios
+        if t in _alias_barrio(b["nombre"]) or normalizar(b["codigo"]) == t
+    ]
     if len(exactos) == 1:
         return exactos[0]
-    contenidos = [b["codigo"] for b in barrios if f" {normalizar(b['nombre'])} " in t]
-    return contenidos[0] if len(contenidos) == 1 else None
+    candidatos: list[str] = []
+    for b in barrios:
+        for nombre in _alias_barrio(b["nombre"]):
+            if len(nombre) < 4:
+                continue
+            if (
+                f" {nombre} " in f" {t} "
+                or t.startswith(nombre + " ")
+                or nombre.startswith(t + " ")
+            ):
+                candidatos.append(b["codigo"])
+                break
+    unicos = list(dict.fromkeys(candidatos))
+    return unicos[0] if len(unicos) == 1 else None
 
 
 def _codigos(texto: str, catalogo: Sequence[Mapping[str, str]], sinonimos: Mapping[str, tuple[str, ...]]) -> list[str]:
@@ -105,7 +141,7 @@ def documento(texto: str, tipos: Sequence[Mapping[str, str]]) -> tuple[str | Non
             normalizar(item.get("etiqueta", "")),
             *(normalizar(s) for s in SINONIMOS_DOCUMENTO.get(codigo, ())),
         )
-        if any(c and re.search(rf"(?<!\w){re.escape(c)}(?!\w)", t) for c in claves):
+        if any(c and re.search(rf"(?<!\w){re.escape(c)}(?=\d|\b)", t) for c in claves):
             hallados.append(codigo)
     tipo = hallados[0] if len(hallados) == 1 else None
     numero = solo_cifras(texto)

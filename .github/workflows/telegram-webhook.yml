@@ -1,0 +1,98 @@
+name: Telegram Webhook
+
+# Apunta el bot de Telegram a la API desplegada (ADR 0014).
+#
+# Telegram admite un solo webhook por bot. Si el mismo bot se usa en staging y
+# production, el último `registrar` gana: el otro entorno deja de recibir
+# actualizaciones. Para probar los dos a la vez hacen falta dos bots (uno por
+# entorno) y dos secretos TELEGRAM_BOT_TOKEN.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment con el token del bot y el secreto del webhook"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - staging
+          - production
+      accion:
+        description: "Qué hacer con el webhook"
+        required: true
+        default: "registrar"
+        type: choice
+        options:
+          - registrar
+          - info
+          - eliminar
+      url:
+        description: "URL pública de la API (solo para registrar)"
+        required: false
+        default: "https://api.arkoiot.com"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-webhook
+  cancel-in-progress: false
+
+jobs:
+  webhook:
+    name: Telegram (${{ inputs.accion }})
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Administrar el webhook
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          ACCION: ${{ inputs.accion }}
+          URL_API: ${{ inputs.url }}
+          PYTHONPATH: src
+        run: |
+          set -euo pipefail
+          if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
+            echo "::error::Falta el secret TELEGRAM_BOT_TOKEN en el environment."
+            exit 1
+          fi
+          case "$ACCION" in
+            registrar)
+              if [ -z "${TELEGRAM_WEBHOOK_SECRET:-}" ]; then
+                echo "::error::Falta el secret TELEGRAM_WEBHOOK_SECRET en el environment."
+                exit 1
+              fi
+              python3 -m app.modulos.conversacion.telegram_webhook --url "$URL_API"
+              ;;
+            info)
+              python3 -m app.modulos.conversacion.telegram_webhook --info
+              ;;
+            eliminar)
+              python3 -m app.modulos.conversacion.telegram_webhook --eliminar
+              ;;
+            *)
+              echo "::error::Acción desconocida: $ACCION"
+              exit 1
+              ;;
+          esac
+
+      - name: Resumen
+        run: |
+          {
+            echo "### Webhook de Telegram"
+            echo
+            echo "- Environment: \`${{ inputs.environment }}\`"
+            echo "- Acción: \`${{ inputs.accion }}\`"
+            if [ "${{ inputs.accion }}" != "info" ] && [ "${{ inputs.accion }}" != "eliminar" ]; then
+              echo "- API: \`${{ inputs.url }}\`"
+            fi
+            echo
+            echo "Telegram admite un solo webhook por bot. Si el mismo bot se usa en staging y production,"
+            echo "solo el entorno registrado en último lugar recibe las actualizaciones."
+          } >> "$GITHUB_STEP_SUMMARY"
