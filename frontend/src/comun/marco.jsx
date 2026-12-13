@@ -58,6 +58,13 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
     if (!esEscritorio()) setPlegado(true); // al cambiar de pantalla en celular, el cajón se cierra
   }, [actual?.areaId, actual?.paginaId]);
 
+  // Quien ya tiene sesión no necesita registrarse: esas áreas salen del menú (la dirección sigue
+  // funcionando). Con sesión, lo propio va primero y lo público después de una regla.
+  const enMenu = (sesion ? areas.filter((a) => !a.soloSinSesion) : areas)
+    .map((a, i) => ({ a, i }))
+    .sort((x, y) => (sesion ? Number(!!x.a.publica) - Number(!!y.a.publica) : 0) || x.i - y.i)
+    .map(({ a }) => a);
+
   const alternar = () => {
     const nuevo = !plegado;
     setPlegado(nuevo);
@@ -80,10 +87,13 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
           Menú
         </Boton>
         <span className="text-base font-semibold tracking-[0.2em]">TRAZA</span>
-        <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">{ROTULO}</span>
-        {ENTORNO !== "production" && <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">Entorno: {ENTORNO}</span>}
+        <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">
+          <span className="md:hidden">Datos ficticios</span>
+          <span className="max-md:hidden">{ROTULO}</span>
+        </span>
+        {ENTORNO !== "production" && <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs max-md:hidden">Entorno: {ENTORNO}</span>}
         {sesion && (
-          <span className="ml-auto text-sm">
+          <span className="ml-auto text-sm max-md:hidden">
             {sesion.nombre} · {nombreDeRol(sesion.rol)}
           </span>
         )}
@@ -100,8 +110,21 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
             "max-md:fixed max-md:bottom-0 max-md:left-0 max-md:top-[var(--alto-franja)] max-md:z-40 max-md:w-[min(18rem,85vw)] max-md:overflow-y-auto max-md:border-tinta",
           )}
         >
-          {areas.map((area) => (
-            <section key={area.id} className="mb-4">
+          {(sesion || ENTORNO !== "production") && (
+            <div className="mb-4 border-b border-regla pb-3 text-sm md:hidden">
+              {sesion && (
+                <p className="m-0 font-semibold">
+                  {sesion.nombre} · {nombreDeRol(sesion.rol)}
+                </p>
+              )}
+              <p className="m-0 text-secundario">
+                {ROTULO}
+                {ENTORNO !== "production" && ` · Entorno: ${ENTORNO}`}
+              </p>
+            </div>
+          )}
+          {enMenu.map((area, i) => (
+            <section key={area.id} className={cn("mb-4", sesion && area.publica && !enMenu[i - 1]?.publica && i > 0 && "mt-2 border-t border-regla pt-4")}>
               <h2 className="m-0 mb-1 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">{area.titulo}</h2>
               <ul className="m-0 list-none p-0">
                 {area.paginas.map((p) => {

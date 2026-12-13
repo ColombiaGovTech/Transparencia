@@ -5,6 +5,7 @@ import { sesionActual } from "../comun/sesion.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { Cargando, Vacio } from "../comun/ui/estado.jsx";
 import { TEXTOS } from "./roles.js";
+import { Encabezado } from "./encabezado.jsx";
 
 export default function Coincidencias() {
   const rol = sesionActual()?.rol;
@@ -120,12 +121,9 @@ export default function Coincidencias() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-tinta">Coincidencias</h1>
-        <p className="text-sm text-secundario">
-          Toda vinculación la confirma una persona. Entre entidades solo se muestran señales sin datos personales.
-        </p>
-      </div>
+      <Encabezado titulo="Coincidencias">
+        Toda vinculación la confirma una persona. Entre entidades solo se muestran señales sin datos personales.
+      </Encabezado>
 
       {aviso && (
         <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-3 text-sm text-tinta">

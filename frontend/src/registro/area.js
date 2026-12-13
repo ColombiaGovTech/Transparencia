@@ -5,6 +5,7 @@ export default {
   titulo: "Registro",
   roles: [],
   publica: true,
+  soloSinSesion: true, // el marco no la ofrece a quien ya entró
   paginas: [
     {
       ruta: "chat",

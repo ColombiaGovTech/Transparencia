@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { Cargando } from "../comun/ui/estado.jsx";
+import { Encabezado } from "../comun/ui/encabezado.jsx";
 
 function claveIdem() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -112,15 +113,16 @@ export default function MiRegistro() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-tinta">Mi perfil, QR y apoyos</h1>
-          <p className="text-sm text-secundario">Muestre su QR al entregador y confirme sus entregas recibidas.</p>
-        </div>
-        <Boton variante="secundario" onClick={cargar} disabled={cargando}>
-          Actualizar
-        </Boton>
-      </div>
+      <Encabezado
+        titulo="Mi QR y mis apoyos"
+        acciones={
+          <Boton variante="secundario" onClick={cargar} disabled={cargando}>
+            Actualizar
+          </Boton>
+        }
+      >
+        Muestre su QR al entregador y confirme las entregas que recibió.
+      </Encabezado>
 
       {aviso && (
         <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-3 text-sm text-tinta">

@@ -3,14 +3,9 @@
 // jornada. "Fallidas" es una vista: reúne observadas y canceladas (anuladas con motivo); no es
 // un estado de la entrega (CA-3).
 
-export const ETIQUETAS_DE_ESTADO = {
-  programada: "Programada",
-  asignada: "Asignada",
-  en_camino: "En camino",
-  reportada: "Reportada como entregada",
-  confirmada: "Confirmada por beneficiario",
-  observada: "Observada",
-};
+import { ESTADOS_DE_ENTREGA } from "../comun/estados-entrega.js";
+
+export const ETIQUETAS_DE_ESTADO = ESTADOS_DE_ENTREGA;
 
 export const GRUPOS = [
   { clave: "pendientes", titulo: "Pendientes" },

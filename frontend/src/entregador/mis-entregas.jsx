@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { Cargando, Vacio } from "../comun/ui/estado.jsx";
+import { Encabezado } from "../comun/ui/encabezado.jsx";
 
 function claveIdem() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -199,20 +200,21 @@ export default function MisEntregas() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-tinta">Mis entregas</h1>
-          <p className="text-sm text-secundario">Solo ve las entregas asignadas a su cuenta.</p>
-        </div>
-        <div className="flex gap-2">
-          <Boton variante="secundario" onClick={reportarPosicion}>
-            Reportar ubicación
-          </Boton>
-          <Boton variante="secundario" onClick={cargar} disabled={cargando}>
-            Actualizar
-          </Boton>
-        </div>
-      </div>
+      <Encabezado
+        titulo="Mis entregas"
+        acciones={
+          <>
+            <Boton variante="secundario" onClick={reportarPosicion}>
+              Reportar ubicación
+            </Boton>
+            <Boton variante="secundario" onClick={cargar} disabled={cargando}>
+              Actualizar
+            </Boton>
+          </>
+        }
+      >
+        Solo ve las entregas asignadas a su cuenta.
+      </Encabezado>
 
       {aviso && (
         <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-3 text-sm text-tinta">

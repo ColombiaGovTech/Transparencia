@@ -5,6 +5,7 @@ import { sesionActual } from "../comun/sesion.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { Cargando, Vacio } from "../comun/ui/estado.jsx";
 import { TEXTOS } from "./roles.js";
+import { Encabezado } from "./encabezado.jsx";
 
 export default function Jornadas() {
   const rol = sesionActual()?.rol;
@@ -178,12 +179,9 @@ export default function Jornadas() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-tinta">Jornadas de entrega</h1>
-        <p className="text-sm text-secundario">
-          Organice programas y jornadas por zona. La lista de candidatos orienta por puntaje y nunca excluye a nadie.
-        </p>
-      </div>
+      <Encabezado titulo="Jornadas de entrega">
+        Organice programas y jornadas por zona. La lista de candidatos orienta por puntaje y nunca excluye a nadie.
+      </Encabezado>
 
       {aviso && (
         <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-3 text-sm text-tinta">
