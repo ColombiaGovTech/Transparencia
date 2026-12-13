@@ -132,16 +132,16 @@ def texto_del_aviso_previo(voz: Proveedor, extraccion: Proveedor, *, voz_activa:
     """
     partes = []
     if extraccion_activa:
-        partes.append(f"Para ayudarle con su registro, lo que usted escriba se envía a {extraccion.proveedor}.")
+        partes.append(f"Para ayudarle con su registro, lo que escriba se envía a {extraccion.proveedor}.")
     if voz_activa:
         partes.append(
-            f"Si envía una nota de voz, el audio se envía a {voz.proveedor} para convertirla en texto "
-            "y ayudarle con su registro. TRAZA no guarda el audio."
+            f"Si envía una nota de voz, el audio se envía a {voz.proveedor} para convertirla en texto. "
+            "TRAZA no guarda el audio."
         )
     else:
         partes.append("Este chat no recibe audio por ahora: puede escribir.")
-    partes.append("Su documento, su teléfono y su clave no se envían a ningún asistente.")
-    partes.append("Si prefiere, puede escribir campo por campo.")
+    partes.append("Su documento, teléfono y clave no se envían.")
+    partes.append("También puede escribir campo por campo.")
     if extraccion_activa or voz_activa:
         partes.append("¿Quiere que le ayudemos así? Responda «sí» o «no».")
     return " ".join(partes)
