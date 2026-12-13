@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from app.main import crear_app
 from app.modulos.identidad import contrato as identidad
 from app.modulos.registro import catalogos, motor, rutas, seguridad
+from app.modulos.registro import contrato as registro_contrato
 from app.modulos.registro.borradores import BorradoresDelServidor, es_identificador
 from app.nucleo import credenciales, datos, seudonimo
 from app.nucleo.claims import ROL_COMERCIANTE, Claims
@@ -134,9 +135,9 @@ def test_en_production_las_cabeceras_de_identidad_no_dictan_quien_registra(escri
         assert r.status_code == 200, r.text
         qr = codigo_qr(r.text)
     with datos.sesion(entidad) as s:
-        assert identidad.resolver_qr(s, qr) is None, "la entidad de la cabecera no ve el registro"
+        assert registro_contrato.resolver_qr(s, qr) is None, "la entidad de la cabecera no ve el registro"
     with datos.sesion(personas["admin_a"]) as s:
-        assert identidad.resolver_qr(s, qr) is None
+        assert registro_contrato.resolver_qr(s, qr) is None
 
 
 def test_con_sesion_simulada_de_un_comerciante_nuevo_se_usan_esos_claims(ids, identidades_de_registro):
@@ -237,13 +238,13 @@ def test_el_registro_propio_queda_en_el_registro_ciudadano_y_ninguna_entidad_lo_
     ]
     assert "María" not in json.dumps(membresias), "el nombre de la persona va solo en su contacto cifrado"
 
-    # Ninguna entidad lo ve por defecto, ni resuelve su QR.
+    # Ninguna entidad lo ve por defecto, ni resuelve su QR; el comerciante ve su QR vigente real (#24).
     for entidad in ("entidad_a", "entidad_b"):
         with datos.sesion(personas[entidad]) as s:
             assert beneficiario["id"] not in {b["id"] for b in s.repo("identidad").listar("beneficiario")}
-            assert identidad.resolver_qr(s, qr) is None
+            assert registro_contrato.resolver_qr(s, qr) is None
     with datos.sesion(quien) as s:
-        assert str(identidad.resolver_qr(s, qr)) == beneficiario["id"]
+        assert registro_contrato.qr_vigente(s, uuid.UUID(beneficiario["id"])) == qr
 
 
 def test_el_contacto_guardado_usa_las_credenciales_y_el_indice_del_nucleo(entorno, identidades_de_registro):
