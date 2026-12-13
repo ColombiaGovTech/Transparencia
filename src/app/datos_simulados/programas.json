@@ -1,0 +1,31 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "programa",
+  "filas": [
+    {
+      "id": "f5bfea75-3d4d-5e84-bd39-21cf3c1610a5",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "nombre": "Kits de recuperación (FICTICIO)",
+      "tipo_apoyo": "kit de recuperación",
+      "periodo_inicio": "2026-12-01",
+      "periodo_fin": "2027-03-31",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "69c5bf99-377b-5f7f-83da-0cef68d032a7",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "nombre": "Alimentos (FICTICIO)",
+      "tipo_apoyo": "kit de alimentos",
+      "periodo_inicio": "2026-11-01",
+      "periodo_fin": "2027-02-28",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

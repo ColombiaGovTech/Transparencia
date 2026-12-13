@@ -1,0 +1,315 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "zona",
+  "filas": [
+    {
+      "codigo": "CALI-001",
+      "ciudad": "Cali",
+      "tamano_celda_m": 500,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -76.528103,
+              3.45385
+            ],
+            [
+              -76.532,
+              3.4561
+            ],
+            [
+              -76.535897,
+              3.45385
+            ],
+            [
+              -76.535897,
+              3.44935
+            ],
+            [
+              -76.532,
+              3.4471
+            ],
+            [
+              -76.528103,
+              3.44935
+            ],
+            [
+              -76.528103,
+              3.45385
+            ]
+          ]
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "codigo": "CALI-002",
+      "ciudad": "Cali",
+      "tamano_celda_m": 500,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -76.520309,
+              3.45385
+            ],
+            [
+              -76.524206,
+              3.4561
+            ],
+            [
+              -76.528103,
+              3.45385
+            ],
+            [
+              -76.528103,
+              3.44935
+            ],
+            [
+              -76.524206,
+              3.4471
+            ],
+            [
+              -76.520309,
+              3.44935
+            ],
+            [
+              -76.520309,
+              3.45385
+            ]
+          ]
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "codigo": "CALI-003",
+      "ciudad": "Cali",
+      "tamano_celda_m": 500,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -76.524206,
+              3.4606
+            ],
+            [
+              -76.528103,
+              3.46285
+            ],
+            [
+              -76.532,
+              3.4606
+            ],
+            [
+              -76.532,
+              3.4561
+            ],
+            [
+              -76.528103,
+              3.45385
+            ],
+            [
+              -76.524206,
+              3.4561
+            ],
+            [
+              -76.524206,
+              3.4606
+            ]
+          ]
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "codigo": "CALI-004",
+      "ciudad": "Cali",
+      "tamano_celda_m": 500,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -76.532,
+              3.4606
+            ],
+            [
+              -76.535897,
+              3.46285
+            ],
+            [
+              -76.539794,
+              3.4606
+            ],
+            [
+              -76.539794,
+              3.4561
+            ],
+            [
+              -76.535897,
+              3.45385
+            ],
+            [
+              -76.532,
+              3.4561
+            ],
+            [
+              -76.532,
+              3.4606
+            ]
+          ]
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "codigo": "CALI-005",
+      "ciudad": "Cali",
+      "tamano_celda_m": 500,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -76.535897,
+              3.45385
+            ],
+            [
+              -76.539794,
+              3.4561
+            ],
+            [
+              -76.543691,
+              3.45385
+            ],
+            [
+              -76.543691,
+              3.44935
+            ],
+            [
+              -76.539794,
+              3.4471
+            ],
+            [
+              -76.535897,
+              3.44935
+            ],
+            [
+              -76.535897,
+              3.45385
+            ]
+          ]
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "codigo": "CALI-006",
+      "ciudad": "Cali",
+      "tamano_celda_m": 500,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -76.532,
+              3.4471
+            ],
+            [
+              -76.535897,
+              3.44935
+            ],
+            [
+              -76.539794,
+              3.4471
+            ],
+            [
+              -76.539794,
+              3.4426
+            ],
+            [
+              -76.535897,
+              3.44035
+            ],
+            [
+              -76.532,
+              3.4426
+            ],
+            [
+              -76.532,
+              3.4471
+            ]
+          ]
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "codigo": "CALI-007",
+      "ciudad": "Cali",
+      "tamano_celda_m": 500,
+      "geom": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -76.524206,
+              3.4471
+            ],
+            [
+              -76.528103,
+              3.44935
+            ],
+            [
+              -76.532,
+              3.4471
+            ],
+            [
+              -76.532,
+              3.4426
+            ],
+            [
+              -76.528103,
+              3.44035
+            ],
+            [
+              -76.524206,
+              3.4426
+            ],
+            [
+              -76.524206,
+              3.4471
+            ]
+          ]
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

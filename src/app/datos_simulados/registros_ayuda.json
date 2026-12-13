@@ -1,0 +1,51 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "registro_ayuda",
+  "filas": [
+    {
+      "id": "67007ea6-d417-5eae-a7c4-b532a5883cbe",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "beneficiario_id": null,
+      "negocio_id": null,
+      "seudonimo_documento": "BIG8TZLO/oZZY14mOcZbjIb/iaTnA1GyxcL+flfm9Yo=",
+      "version_llave": 1,
+      "contacto_cifrado": "AQAB8gsLshfZ4ftJ0QGg1fid7OkTqYbBupzUrDWmEzGtsVYfrlWBINwfJHLnajpelT1/vRSu7yTnLKrmHcohIQVDWGx4XfTUPzG/BVn5zHbNBwMyNWNPcrE=",
+      "ciudad": "Cali",
+      "direccion": "Calle Ficticia 1 # 1-01",
+      "tipo_apoyo": "kit de alimentos",
+      "descripcion": "Kit de alimentos entregado en noviembre",
+      "monto_cop": 150000,
+      "fecha": "2026-11-20",
+      "estado_entrega": "entregado",
+      "archivo_origen": "fundacion_esperanza_noviembre_ficticio.xlsx",
+      "certeza": 0.8,
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "19faab88-4cdd-5c03-996e-57a59c1cb7bc",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "beneficiario_id": "42e4c5cb-5c89-52e4-88ad-edbb8bb6597c",
+      "negocio_id": "4dda3016-90e7-54e5-ba25-2500e3a53b60",
+      "seudonimo_documento": null,
+      "version_llave": null,
+      "contacto_cifrado": null,
+      "ciudad": "Cali",
+      "direccion": null,
+      "tipo_apoyo": "bono de arriendo",
+      "descripcion": "Bono de arriendo, un mes",
+      "monto_cop": 300000,
+      "fecha": "2026-11-25",
+      "estado_entrega": "entregado",
+      "archivo_origen": "fundacion_esperanza_noviembre_ficticio.xlsx",
+      "certeza": 0.9,
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

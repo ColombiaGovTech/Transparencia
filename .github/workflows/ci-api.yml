@@ -33,22 +33,31 @@ jobs:
         with:
           python-version: "3.13"
           cache: "pip"
-          cache-dependency-path: src/requirements.txt
+          cache-dependency-path: |
+            src/requirements.txt
+            src/requirements-dev.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r src/requirements.txt
+          python -m pip install -r src/requirements-dev.txt
 
       - name: Validate FastAPI app
         run: |
           PYTHONPATH=src python -c "from app.main import app; print(app.title)"
+
+      - name: Run tests
+        # Corren con el backend JSON. Las pruebas de PostgreSQL se saltan, con el
+        # motivo en el resumen, porque el runner no tiene base (-ra las lista).
+        working-directory: src
+        run: python -m pytest -ra
 
       - name: Package source
         run: |
           tar -czf api-source.tar.gz \
             --exclude='__pycache__' \
             --exclude='*.pyc' \
+            --exclude='.pytest_cache' \
             --exclude='.venv' \
             --exclude='appsettings.json' \
             -C src .

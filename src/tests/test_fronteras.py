@@ -1,0 +1,230 @@
+"""Fronteras entre módulos: ningún módulo importa los internos de otro.
+
+Un módulo solo puede importar su propio paquete, el `contrato` de otro módulo y el
+núcleo. No toca los almacenes ni la conexión (`json_store`, `postgres_store`, `db`):
+los módulos no saben qué backend de datos hay. El núcleo nunca importa un módulo.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+from app.nucleo.modulos import MODULOS
+
+from .conftest import SRC
+
+APP = SRC / "app"
+
+# Del núcleo, un módulo no puede tocar el almacenamiento ni las migraciones.
+NUCLEO_PROHIBIDO = (
+    "app.nucleo.db",
+    "app.nucleo.migrar",
+    "app.nucleo.datos.json_store",
+    "app.nucleo.datos.postgres_store",
+    "app.nucleo.datos.politicas",
+    "app.nucleo.datos.base",
+    "app.nucleo.datos.semilla",
+)
+TERCEROS_PROHIBIDOS = ("psycopg", "psycopg_pool")
+IMPORTACION_DINAMICA = {"import_module", "__import__"}
+
+
+def _paquete(ruta: Path) -> list[str]:
+    """Partes del paquete que contiene el archivo, p. ej. ['app', 'modulos', 'registro']."""
+    return list(ruta.relative_to(SRC).parent.parts)
+
+
+def importaciones(ruta_relativa: str, codigo: str) -> tuple[list[str], list[str]]:
+    """(objetivos absolutos importados, usos de importación dinámica)."""
+    paquete = _paquete(SRC / ruta_relativa)
+    arbol = ast.parse(codigo)
+    objetivos: list[str] = []
+    dinamicas: list[str] = []
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Import):
+            objetivos += [a.name for a in nodo.names]
+        elif isinstance(nodo, ast.ImportFrom):
+            if nodo.level:
+                base = paquete[: len(paquete) - (nodo.level - 1)]
+                if nodo.module:
+                    base = base + nodo.module.split(".")
+            else:
+                base = (nodo.module or "").split(".")
+            # `from a.b import c` puede importar el submódulo a.b.c: se evalúa cada nombre.
+            objetivos += [".".join(base + [a.name]) for a in nodo.names]
+        elif isinstance(nodo, ast.Call):
+            f = nodo.func
+            nombre = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
+            if nombre in IMPORTACION_DINAMICA:
+                dinamicas.append(nombre)
+    return objetivos, dinamicas
+
+
+def violaciones_de_modulo(modulo: str, ruta_relativa: str, codigo: str) -> list[str]:
+    objetivos, dinamicas = importaciones(ruta_relativa, codigo)
+    malas = [f"importación dinámica ({d})" for d in dinamicas]
+    for objetivo in objetivos:
+        partes = objetivo.split(".")
+        if partes[0] in TERCEROS_PROHIBIDOS:
+            malas.append(f"{objetivo}: un módulo no usa la base directamente")
+        elif objetivo.startswith("app.modulos"):
+            dueno = partes[2] if len(partes) > 2 else None
+            if dueno == modulo:
+                continue
+            if dueno in MODULOS and len(partes) >= 4 and partes[3] == "contrato":
+                continue
+            malas.append(f"{objetivo}: de otro módulo solo se importa su contrato")
+        elif objetivo.startswith("app.nucleo"):
+            if any(objetivo == p or objetivo.startswith(p + ".") for p in NUCLEO_PROHIBIDO):
+                malas.append(f"{objetivo}: un módulo no conoce el backend de datos")
+        elif partes[0] == "app":
+            malas.append(f"{objetivo}: los módulos usan el núcleo, no la aplicación")
+    return malas
+
+
+def violaciones_de_nucleo(ruta_relativa: str, codigo: str) -> list[str]:
+    objetivos, _ = importaciones(ruta_relativa, codigo)
+    return [
+        f"{o}: el núcleo no importa módulos ni la aplicación"
+        for o in objetivos
+        if o.startswith(("app.modulos", "app.main"))
+    ]
+
+
+# ------------------------------------------------------- el verificador funciona
+
+@pytest.mark.parametrize(
+    "codigo",
+    [
+        "from ..identidad.rutas import router",
+        "from ..identidad import rutas",
+        "from app.modulos.identidad.migraciones import x",
+        "from app.modulos import identidad",
+        "import app.modulos.identidad.contrato_interno",
+        "from ...nucleo.datos.json_store import AlmacenJson",
+        "from ...nucleo import db",
+        "from ...nucleo.datos import postgres_store",
+        "import psycopg",
+        "from psycopg_pool import ConnectionPool",
+        "from ... import main",
+        "from ...config import get_config",
+        "import importlib\nimportlib.import_module('app.modulos.identidad.rutas')",
+        "__import__('app.modulos.identidad.rutas')",
+    ],
+)
+def test_el_verificador_detecta_una_violacion(codigo):
+    assert violaciones_de_modulo("registro", "app/modulos/registro/x.py", codigo)
+
+
+@pytest.mark.parametrize(
+    "codigo",
+    [
+        "from ..identidad import contrato",
+        "from ..identidad.contrato import crear_beneficiario",
+        "from app.modulos.identidad.contrato import crear_beneficiario",
+        "from ...nucleo import datos",
+        "from ...nucleo.datos.protocolo import Sesion",
+        "from ...nucleo.datos import esquema",
+        "from ...nucleo.eventos import BeneficiarioRegistrado",
+        "from ...nucleo.seudonimo import seudonimo_documento",
+        "from . import contrato",
+        "from .contrato import ISSUES",
+        "import json, hashlib",
+        "from fastapi import APIRouter",
+    ],
+)
+def test_el_verificador_permite_lo_legitimo(codigo):
+    assert violaciones_de_modulo("registro", "app/modulos/registro/x.py", codigo) == []
+
+
+def test_el_verificador_resuelve_importaciones_relativas_de_un_init():
+    # En un __init__.py el paquete es la propia carpeta.
+    assert violaciones_de_modulo("registro", "app/modulos/registro/__init__.py", "from ..puntaje import rutas")
+    assert violaciones_de_modulo("registro", "app/modulos/registro/__init__.py", "from . import rutas") == []
+
+
+def test_el_nucleo_no_puede_importar_modulos():
+    assert violaciones_de_nucleo("app/nucleo/x.py", "from ..modulos.identidad import contrato")
+    assert violaciones_de_nucleo("app/nucleo/x.py", "from app.main import app")
+    assert violaciones_de_nucleo("app/nucleo/x.py", "from ..config import get_config") == []
+
+
+# ------------------------------------------------------------- el árbol real
+
+def _archivos(carpeta: Path) -> list[Path]:
+    return sorted(p for p in carpeta.rglob("*.py"))
+
+
+@pytest.mark.parametrize("modulo", MODULOS)
+def test_ningun_modulo_importa_los_internos_de_otro(modulo):
+    problemas = []
+    for ruta in _archivos(APP / "modulos" / modulo):
+        relativa = str(ruta.relative_to(SRC))
+        for mala in violaciones_de_modulo(modulo, relativa, ruta.read_text(encoding="utf-8")):
+            problemas.append(f"{relativa}: {mala}")
+    assert problemas == []
+
+
+def test_el_nucleo_no_importa_modulos():
+    problemas = []
+    for ruta in _archivos(APP / "nucleo"):
+        relativa = str(ruta.relative_to(SRC))
+        for mala in violaciones_de_nucleo(relativa, ruta.read_text(encoding="utf-8")):
+            problemas.append(f"{relativa}: {mala}")
+    assert problemas == []
+
+
+# ----------------------------------------------------- forma de cada módulo
+
+NUMEROS_DE_ISSUE = {
+    "identidad": {3},
+    "registro": {5, 6, 7},
+    "ingesta": {9},
+    "conciliacion": {10},
+    "puntaje": {11},
+    "entregas": {12, 13},
+    "observatorio": {14},
+}
+
+
+@pytest.mark.parametrize("modulo", MODULOS)
+def test_cada_modulo_tiene_su_forma(modulo):
+    carpeta = APP / "modulos" / modulo
+    for archivo in ("__init__.py", "contrato.py", "rutas.py"):
+        assert (carpeta / archivo).is_file(), f"{modulo}/{archivo}"
+    assert (carpeta / "migraciones").is_dir()
+    assert "router" in (carpeta / "rutas.py").read_text(encoding="utf-8")
+
+
+def _funciones_publicas(ruta: Path) -> list[ast.FunctionDef]:
+    return [n for n in ast.parse(ruta.read_text(encoding="utf-8")).body
+            if isinstance(n, ast.FunctionDef) and not n.name.startswith("_")]
+
+
+def _lanza_no_implementado(f: ast.FunctionDef) -> ast.Raise | None:
+    cuerpo = [n for n in f.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+    if len(cuerpo) == 1 and isinstance(cuerpo[0], ast.Raise):
+        exc = cuerpo[0].exc
+        if isinstance(exc, ast.Call) and getattr(exc.func, "id", "") == "NotImplementedError":
+            return cuerpo[0]
+    return None
+
+
+@pytest.mark.parametrize("modulo", MODULOS)
+def test_el_contrato_tiene_tipos_docstring_y_el_issue_que_lo_implementa(modulo):
+    funciones = _funciones_publicas(APP / "modulos" / modulo / "contrato.py")
+    assert funciones, f"{modulo} no declara funciones públicas"
+    for f in funciones:
+        assert ast.get_docstring(f), f"{modulo}.{f.name}: falta docstring"
+        argumentos = [a for a in f.args.args + f.args.kwonlyargs]
+        assert all(a.annotation for a in argumentos), f"{modulo}.{f.name}: argumentos sin tipo"
+        assert f.returns is not None, f"{modulo}.{f.name}: sin tipo de retorno"
+        pendiente = _lanza_no_implementado(f)
+        if pendiente is not None:
+            mensaje = ast.literal_eval(pendiente.exc.args[0])
+            numeros = {int(n) for n in re.findall(r"\b(\d+)\b", mensaje)}
+            assert numeros & NUMEROS_DE_ISSUE[modulo], f"{modulo}.{f.name}: el mensaje no nombra su issue ({mensaje})"

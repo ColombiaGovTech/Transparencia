@@ -1,0 +1,31 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "entrega",
+  "filas": [
+    {
+      "id": "47135032-b61d-508b-8a37-11a8dc4bbb2a",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "jornada_id": "315a5a32-25e5-5aa9-b9e7-36b612929f7c",
+      "beneficiario_id": "36eede0e-dfa0-5005-a749-69069c3c2225",
+      "entregador_id": "45064b0a-66e4-5a88-8e57-60b5dad25ab4",
+      "estado": "asignada",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "5108ccf2-5558-52e2-87f7-9cd0e2a9c4dd",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "jornada_id": "315a5a32-25e5-5aa9-b9e7-36b612929f7c",
+      "beneficiario_id": "b29441c1-a8ce-5cea-b3c1-89767c859447",
+      "entregador_id": null,
+      "estado": "programada",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

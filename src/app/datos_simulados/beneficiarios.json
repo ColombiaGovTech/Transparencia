@@ -1,0 +1,43 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "beneficiario",
+  "filas": [
+    {
+      "id": "36eede0e-dfa0-5005-a749-69069c3c2225",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "usuario_id": "9779a7af-efa4-54cd-bfcc-594ab8a1234c",
+      "seudonimo_documento": "BIG8TZLO/oZZY14mOcZbjIb/iaTnA1GyxcL+flfm9Yo=",
+      "version_llave": 1,
+      "contacto_cifrado": "AQABgJN5lWhJ3HVtb5y6hCAAggR+T4AeQeag0C0oCsaTKwIE1lEp8i6/3buUTqv25NN83ANcUWmjvVJgbDFhIuiYAgm+ZA4e7hPqABwVo7isqlXdaFk8U1MUJM7MW6omtpc=",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "b29441c1-a8ce-5cea-b3c1-89767c859447",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "usuario_id": null,
+      "seudonimo_documento": "8aSRATuIkQZghkMnOrhKohVoz13ZdotSH0mxuPGxpmo=",
+      "version_llave": 1,
+      "contacto_cifrado": "AQAB4NrEaQzI6jfYr6RvB6YffTn31F41C1nkDBFUrFaAqiEH01m9q13F9RoEvxEc+1iruHAXsipYi/mz72k0ztevZ3PKn3JYgOty5FqPEXsnUVw1TdfFQr1S+mT5f52raQ==",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "42e4c5cb-5c89-52e4-88ad-edbb8bb6597c",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "usuario_id": null,
+      "seudonimo_documento": "XHRuggybCAbzlazVfAqwI6T89vIhVrq+yxJ10a2CHJM=",
+      "version_llave": 1,
+      "contacto_cifrado": "AQABbTdi8dEEyrVZsBxT1vF7mSwDHMbI5Q4+OOhXcuE8BNLvyZhS88jx1oe+2vlzG1pUbKLZtS22AjdA7VLAqRtAgspd5WTLRfYFVPM4n3121RzB4Xo5A/uDNAOo70Vr",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

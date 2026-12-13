@@ -1,0 +1,398 @@
+"""Esquema de las tablas: la única descripción que comparten JSON y SQL.
+
+Cada tabla del registro corresponde a una tabla de `traza` creada por las
+migraciones y a un archivo de `app/datos_simulados/`. Un archivo JSON es la lista
+de filas con exactamente estas columnas, así que migrar a PostgreSQL es cargar
+esos mismos archivos (`python -m app.nucleo.datos.semilla`). Una prueba compara
+este registro con las columnas reales de la base para que no se desalineen.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from typing import Any
+from uuid import UUID
+
+from .protocolo import Fila, ValorInvalido
+
+
+@dataclass(frozen=True, slots=True)
+class Columna:
+    nombre: str
+    tipo: str  # uuid, text, smallint, integer, bigint, double, date, timestamptz, bytea, punto, poligono
+    obligatoria: bool = False
+    valores: tuple[str, ...] | None = None  # enumeración (CHECK ... IN)
+    referencia: str | None = None  # tabla a la que apunta
+    sensible: bool = False  # nunca sale por la API
+    no_vacio: bool = False
+    minimo: float | None = None
+    maximo: float | None = None
+    longitud_bytes: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Tabla:
+    nombre: str
+    modulo: str  # módulo dueño: el único que la escribe
+    archivo: str  # archivo JSON de datos simulados
+    columnas: tuple[Columna, ...]
+    pk: str = "id"
+    chequeos: tuple[Callable[[Fila], str | None], ...] = ()
+
+    @property
+    def por_nombre(self) -> dict[str, Columna]:
+        return {c.nombre: c for c in self.columnas}
+
+    @property
+    def nombres(self) -> tuple[str, ...]:
+        return tuple(c.nombre for c in self.columnas)
+
+    @property
+    def sensibles(self) -> tuple[str, ...]:
+        return tuple(c.nombre for c in self.columnas if c.sensible)
+
+
+# --------------------------------------------------------------------- columnas
+
+def _id() -> Columna:
+    return Columna("id", "uuid", obligatoria=True)
+
+
+def _org() -> Columna:
+    return Columna("organizacion_id", "uuid", obligatoria=True, referencia="organizacion")
+
+
+def _cola() -> tuple[Columna, ...]:
+    return (
+        Columna("creado_en", "timestamptz", obligatoria=True),
+        Columna("anulado_en", "timestamptz"),
+        Columna("anulado_por", "uuid"),
+        Columna("anulado_motivo", "text"),
+    )
+
+
+def _anulacion_completa(fila: Fila) -> str | None:
+    marcas = [fila.get("anulado_en"), fila.get("anulado_por"), fila.get("anulado_motivo")]
+    if len({m is None for m in marcas}) > 1:
+        return "anulado_en, anulado_por y anulado_motivo van juntos o ninguno"
+    return None
+
+
+def _periodo_valido(fila: Fila) -> str | None:
+    if fila.get("periodo_fin") is not None and fila["periodo_fin"] < fila["periodo_inicio"]:
+        return "periodo_fin no puede ser anterior a periodo_inicio"
+    return None
+
+
+def _documento_con_version(fila: Fila) -> str | None:
+    if (fila.get("seudonimo_documento") is None) != (fila.get("version_llave") is None):
+        return "seudonimo_documento y version_llave van juntos o ninguno"
+    return None
+
+
+_ESTADOS_ENTREGA = ("programada", "asignada", "en_camino", "reportada", "confirmada", "observada")
+
+# El orden es el de carga: cada tabla va después de las que referencia.
+TABLAS: dict[str, Tabla] = {
+    t.nombre: t
+    for t in (
+        Tabla(
+            "organizacion", "identidad", "organizaciones.json",
+            (
+                _id(),
+                Columna("nombre", "text", obligatoria=True, no_vacio=True),
+                Columna("tipo", "text", obligatoria=True, valores=("alcaldia", "fundacion", "empresa", "veedor")),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "usuario_organizacion", "identidad", "usuarios.json",
+            (
+                _id(),
+                Columna("usuario_id", "uuid", obligatoria=True),
+                _org(),
+                Columna("rol", "text", obligatoria=True, valores=("entidad", "entregador", "comerciante", "admin")),
+                Columna("nombre_visible", "text", obligatoria=True, no_vacio=True),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "zona", "observatorio", "zonas.json",
+            (
+                Columna("codigo", "text", obligatoria=True, no_vacio=True),
+                Columna("ciudad", "text", obligatoria=True),
+                Columna("tamano_celda_m", "integer", obligatoria=True, minimo=1),
+                Columna("geom", "poligono", obligatoria=True),
+                *_cola(),
+            ),
+            pk="codigo",
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "beneficiario", "identidad", "beneficiarios.json",
+            (
+                _id(),
+                _org(),
+                Columna("usuario_id", "uuid"),
+                Columna("seudonimo_documento", "bytea", obligatoria=True, sensible=True, longitud_bytes=32),
+                Columna("version_llave", "smallint", obligatoria=True, sensible=True, minimo=1),
+                Columna("contacto_cifrado", "bytea", sensible=True),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "entregador", "identidad", "entregadores.json",
+            (_id(), _org(), Columna("usuario_id", "uuid", obligatoria=True), *_cola()),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "negocio", "registro", "negocios.json",
+            (
+                _id(),
+                _org(),
+                Columna("beneficiario_id", "uuid", obligatoria=True, referencia="beneficiario"),
+                Columna("nombre", "text", obligatoria=True, no_vacio=True),
+                Columna("actividad", "text"),
+                Columna("zona_codigo", "text", referencia="zona"),
+                Columna("ubicacion", "punto"),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "programa", "entregas", "programas.json",
+            (
+                _id(),
+                _org(),
+                Columna("nombre", "text", obligatoria=True, no_vacio=True),
+                Columna("tipo_apoyo", "text", obligatoria=True),
+                Columna("periodo_inicio", "date", obligatoria=True),
+                Columna("periodo_fin", "date", obligatoria=True),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa, _periodo_valido),
+        ),
+        Tabla(
+            "jornada", "entregas", "jornadas.json",
+            (
+                _id(),
+                _org(),
+                Columna("programa_id", "uuid", obligatoria=True, referencia="programa"),
+                Columna("zona_codigo", "text", obligatoria=True, referencia="zona"),
+                Columna("nombre", "text", obligatoria=True, no_vacio=True),
+                Columna("fecha", "date", obligatoria=True),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "entrega", "entregas", "entregas.json",
+            (
+                _id(),
+                _org(),
+                Columna("jornada_id", "uuid", obligatoria=True, referencia="jornada"),
+                Columna("beneficiario_id", "uuid", obligatoria=True, referencia="beneficiario"),
+                Columna("entregador_id", "uuid", referencia="entregador"),
+                Columna("estado", "text", obligatoria=True, valores=_ESTADOS_ENTREGA),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "registro_ayuda", "ingesta", "registros_ayuda.json",
+            (
+                _id(),
+                _org(),
+                Columna("beneficiario_id", "uuid", referencia="beneficiario"),
+                Columna("negocio_id", "uuid", referencia="negocio"),
+                Columna("seudonimo_documento", "bytea", sensible=True, longitud_bytes=32),
+                Columna("version_llave", "smallint", sensible=True, minimo=1),
+                Columna("contacto_cifrado", "bytea", sensible=True),
+                Columna("ciudad", "text", obligatoria=True),
+                Columna("direccion", "text"),
+                Columna("tipo_apoyo", "text", obligatoria=True),
+                Columna("descripcion", "text"),
+                Columna("monto_cop", "bigint", minimo=0),
+                Columna("fecha", "date"),
+                Columna("estado_entrega", "text"),
+                Columna("archivo_origen", "text", obligatoria=True),
+                Columna("certeza", "double", minimo=0, maximo=1),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa, _documento_con_version),
+        ),
+    )
+}
+
+PROPIETARIO: dict[str, str] = {nombre: t.modulo for nombre, t in TABLAS.items()}
+
+# Columnas de la auditoría, que no pasa por el repositorio genérico.
+COLUMNAS_AUDITORIA = (
+    "id", "ocurrido_en", "usuario_id", "organizacion_id", "rol", "accion", "entidad",
+    "entidad_id", "detalle", "hash_anterior", "hash",
+)
+
+# Columnas que ninguna actualización puede tocar.
+INMUTABLES = ("creado_en", "anulado_en", "anulado_por", "anulado_motivo", "organizacion_id")
+
+
+def tabla(nombre: str) -> Tabla:
+    try:
+        return TABLAS[nombre]
+    except KeyError:
+        raise ValorInvalido(f"Tabla desconocida: {nombre!r}") from None
+
+
+# ---------------------------------------------------------------- normalización
+
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
+def normalizar_uuid(valor: Any) -> str:
+    try:
+        texto = str(UUID(str(valor)))
+    except (ValueError, AttributeError, TypeError):
+        raise ValorInvalido(f"UUID inválido: {valor!r}") from None
+    return texto
+
+
+def normalizar_instante(valor: Any) -> str:
+    if isinstance(valor, str):
+        try:
+            valor = datetime.fromisoformat(valor.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValorInvalido(f"Fecha y hora inválida: {valor!r}") from None
+    if not isinstance(valor, datetime) or valor.tzinfo is None:
+        raise ValorInvalido("Las fechas y horas llevan zona horaria (se guardan en UTC).")
+    return valor.astimezone(timezone.utc).isoformat()
+
+
+def normalizar_fecha(valor: Any) -> str:
+    if isinstance(valor, datetime):
+        raise ValorInvalido("Se esperaba una fecha sin hora.")
+    if isinstance(valor, str):
+        try:
+            valor = date.fromisoformat(valor)
+        except ValueError:
+            raise ValorInvalido(f"Fecha inválida: {valor!r}") from None
+    if not isinstance(valor, date):
+        raise ValorInvalido(f"Fecha inválida: {valor!r}")
+    return valor.isoformat()
+
+
+def a_base64(valor: bytes | bytearray | memoryview | str, longitud: int | None = None) -> str:
+    """Canoniza un bytea: acepta bytes o base64 y devuelve base64."""
+    if isinstance(valor, str):
+        try:
+            crudo = base64.b64decode(valor, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValorInvalido("El valor binario debe ser base64 válido.") from None
+    elif isinstance(valor, (bytes, bytearray, memoryview)):
+        crudo = bytes(valor)
+    else:
+        raise ValorInvalido("El valor binario debe ser bytes o base64.")
+    if longitud is not None and len(crudo) != longitud:
+        raise ValorInvalido(f"El valor binario debe medir {longitud} bytes.")
+    return base64.b64encode(crudo).decode("ascii")
+
+
+def _redondear(coordenadas: Any) -> Any:
+    if isinstance(coordenadas, (list, tuple)):
+        return [_redondear(c) for c in coordenadas]
+    return round(float(coordenadas), 6)
+
+
+def normalizar_geometria(valor: Any, tipo: str) -> dict[str, Any]:
+    esperado = "Point" if tipo == "punto" else "Polygon"
+    if not isinstance(valor, Mapping) or valor.get("type") != esperado or "coordinates" not in valor:
+        raise ValorInvalido(f"Se esperaba una geometría GeoJSON de tipo {esperado}.")
+    try:
+        return {"type": esperado, "coordinates": _redondear(valor["coordinates"])}
+    except (TypeError, ValueError):
+        raise ValorInvalido("Coordenadas inválidas.") from None
+
+
+def normalizar_valor(col: Columna, valor: Any) -> Any:
+    if valor is None:
+        if col.obligatoria:
+            raise ValorInvalido(f"{col.nombre} es obligatoria.")
+        return None
+    tipo = col.tipo
+    if tipo == "uuid":
+        return normalizar_uuid(valor)
+    if tipo == "text":
+        if not isinstance(valor, str):
+            raise ValorInvalido(f"{col.nombre} debe ser texto.")
+        if col.no_vacio and not valor.strip():
+            raise ValorInvalido(f"{col.nombre} no puede estar vacío.")
+        if col.valores is not None and valor not in col.valores:
+            raise ValorInvalido(f"{col.nombre} debe ser uno de: {', '.join(col.valores)}.")
+        return valor
+    if tipo in ("smallint", "integer", "bigint"):
+        if isinstance(valor, bool) or not isinstance(valor, int):
+            raise ValorInvalido(f"{col.nombre} debe ser un entero.")
+        resultado: float = valor
+    elif tipo == "double":
+        if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+            raise ValorInvalido(f"{col.nombre} debe ser un número.")
+        resultado = float(valor)
+    elif tipo == "date":
+        return normalizar_fecha(valor)
+    elif tipo == "timestamptz":
+        return normalizar_instante(valor)
+    elif tipo == "bytea":
+        return a_base64(valor, col.longitud_bytes)
+    elif tipo in ("punto", "poligono"):
+        return normalizar_geometria(valor, tipo)
+    else:  # pragma: no cover - el registro es nuestro
+        raise ValorInvalido(f"Tipo desconocido: {tipo}")
+    if col.minimo is not None and resultado < col.minimo:
+        raise ValorInvalido(f"{col.nombre} no puede ser menor que {col.minimo:g}.")
+    if col.maximo is not None and resultado > col.maximo:
+        raise ValorInvalido(f"{col.nombre} no puede ser mayor que {col.maximo:g}.")
+    return resultado
+
+
+def normalizar_fila(t: Tabla, valores: Mapping[str, Any], *, completa: bool) -> Fila:
+    """Valida y canoniza `valores`. Con `completa`, la fila trae todas las columnas (con None si falta)."""
+    columnas = t.por_nombre
+    desconocidas = sorted(set(valores) - set(columnas))
+    if desconocidas:
+        raise ValorInvalido(f"{t.nombre}: columnas desconocidas: {', '.join(desconocidas)}.")
+    fila: Fila = {}
+    for nombre, col in columnas.items():
+        if nombre in valores:
+            fila[nombre] = normalizar_valor(col, valores[nombre])
+        elif completa:
+            fila[nombre] = normalizar_valor(col, None)
+    return fila
+
+
+def verificar_chequeos(t: Tabla, fila: Fila) -> None:
+    for chequeo in t.chequeos:
+        mensaje = chequeo(fila)
+        if mensaje:
+            raise ValorInvalido(f"{t.nombre}: {mensaje}.")
+
+
+def normalizar_pk(t: Tabla, valor: Any) -> str:
+    columna = t.por_nombre[t.pk]
+    return normalizar_uuid(valor) if columna.tipo == "uuid" else str(valor)
+
+
+def proyectar(t: Tabla | str, fila: Fila) -> Fila:
+    """La fila sin sus columnas sensibles (seudónimo, versión de llave y contacto cifrado).
+
+    Es lo que puede salir por la API; el seudónimo y el contacto cifrado nunca salen.
+    """
+    t = tabla(t) if isinstance(t, str) else t
+    ocultas = set(t.sensibles)
+    return {k: v for k, v in fila.items() if k not in ocultas}

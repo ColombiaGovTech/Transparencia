@@ -1,0 +1,19 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "jornada",
+  "filas": [
+    {
+      "id": "315a5a32-25e5-5aa9-b9e7-36b612929f7c",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "programa_id": "f5bfea75-3d4d-5e84-bd39-21cf3c1610a5",
+      "zona_codigo": "CALI-001",
+      "nombre": "Jornada ficticia 1",
+      "fecha": "2026-12-20",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}
