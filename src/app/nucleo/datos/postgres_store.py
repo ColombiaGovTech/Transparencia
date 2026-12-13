@@ -134,6 +134,8 @@ def sin_rls_para_semilla(conn: psycopg.Connection) -> Iterator[None]:
     fila = conn.execute(
         "SELECT (rolsuper OR rolbypassrls) AS puede FROM pg_roles WHERE rolname = current_user"
     ).fetchone()
+    if fila is None:
+        raise RuntimeError("No se pudo consultar el rol actual de PostgreSQL.")
     puede = fila["puede"] if isinstance(fila, dict) else fila[0]
     if puede:
         yield
