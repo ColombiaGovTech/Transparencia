@@ -69,10 +69,10 @@ Cuando un carril reemplaza su simulación y la prueba falla, la falla señala un
 `scripts/probar_staging.sh` corre contra staging las lecturas del guion. No escribe nada y usa las personas ficticias de la semilla. La URL la fija el issue [04] (#22).
 
 ```bash
-TRAZA_STAGING_URL=https://host-de-staging scripts/probar_staging.sh
+TRAZA_STAGING_URL=https://staging-api.arkoiot.com scripts/probar_staging.sh
 ```
 
-Comprueba la salud de la API, que sin sesión no se vea nada, el perfil de Juan sin columnas sensibles, los registros de ayuda, jornadas y negocios de la entidad, que el entregador solo vea sus entregas, que la auditoría la vea solo el administrador, los candidatos de una jornada y las cifras públicas sin datos personales. Una ruta que todavía no existe sale como pendiente con su issue y no cuenta como falla. Si staging corre sin la sesión simulada, los pasos privados quedan pendientes de la sesión real del issue [03] (#12).
+Antes de probar nada exige que `/api/health` diga `environment=staging` y, si no, se detiene sin enviar cabeceras de sesión: staging y production llegaron a compartir host, y un cliente sin navegador caía en production. Contra la API local se declara `TRAZA_ENTORNO_ESPERADO=local`. Comprueba la salud de la API, que sin sesión no se vea nada, el perfil de Juan sin columnas sensibles, los registros de ayuda, jornadas y negocios de la entidad, que el entregador solo vea sus entregas y que la auditoría la vea solo el administrador. En los candidatos de una jornada comprueba el orden de menor a mayor probabilidad, que nadie quede excluido y que cada uno traiga los motivos de su puntaje. En las cifras públicas comprueba que no haya datos personales ni coordenadas, que k valga 5, que ninguna zona con menos de 5 personas publique cifras, la caché pública sin `Set-Cookie` y que la segunda lectura salga de la caché de Cloudflare (ADR 0008 y 0010). Una ruta que todavía no existe, o una regla que la simulación del módulo aún no cumple, sale como pendiente con su issue y no cuenta como falla. Las respuestas que dicen `simulado` se cuentan aparte. Si staging corre sin la sesión simulada, los pasos privados quedan pendientes de la sesión real del issue [03] (#12).
 
 ## Lo que el guion necesita de los contratos
 
