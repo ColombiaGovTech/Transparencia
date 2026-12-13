@@ -160,7 +160,7 @@ def test_el_identificador_de_la_fuente_solo_suma_en_la_misma_entidad() -> None:
 
 # CA-19: nearby location plus same identifier, without exact evidence or name similarity, stays low.
 def test_las_senales_de_apoyo_solas_no_pasan_de_la_banda_baja() -> None:
-    pesos = Pesos(ubicacion=1.0, identificador_fuente=1.0)
+    pesos = Pesos(documento=0.99, telefono=0.98, ubicacion=0.97, identificador_fuente=0.97)
     resultado = comparar(
         _registro("1", identificador_fuente="R-1", ubicacion=PUNTO_BASE, nombre_negocio="Taller Uno"),
         _registro("2", identificador_fuente="R-1", ubicacion=PUNTO_BASE, nombre_negocio="Peluquería Dos"),
@@ -240,3 +240,52 @@ def test_concilia_sin_red(monkeypatch: pytest.MonkeyPatch) -> None:
     documento = _documento("CC", "1000000006")
     resultado = conciliar([_registro("1", seudonimo_documento=documento), _registro("2", seudonimo_documento=documento)])
     assert resultado[0].banda == BANDA_MUY_ALTA
+
+
+# --- REVIEW FIXES ---------------------------------------------------------
+
+# A shared phone stops at the middle band even with an extreme phone weight (CL-4).
+def test_el_telefono_solo_no_llega_a_muy_alta_ni_con_peso_alto() -> None:
+    pesos = Pesos(documento=0.999, telefono=0.99)
+    resultado = comparar(
+        _registro("1", indice_telefono=_telefono("3000000009")), _registro("2", indice_telefono=_telefono("3000000009")), pesos=pesos
+    )
+    assert resultado.puntaje >= Umbrales().muy_alta and resultado.banda == BANDA_MEDIA
+
+
+# Weights must keep document > phone > each support signal (ADR 0006).
+@pytest.mark.parametrize("cambios", [{"telefono": 0.95}, {"ubicacion": 0.6}, {"identificador_fuente": 0.5}])
+def test_los_pesos_respetan_el_orden_del_adr(cambios: dict[str, float]) -> None:
+    with pytest.raises(ValueError):
+        Pesos(**cambios)
+
+
+# Infinite or NaN coordinates count as missing instead of breaking the run or leaking nan.
+@pytest.mark.parametrize("punto", [(float("inf"), 0.0), (float("nan"), -76.5), (91.0, 0.0)])
+def test_una_ubicacion_invalida_cuenta_como_ausente(punto: tuple[float, float]) -> None:
+    resultado = conciliar([_registro("1", ubicacion=punto, nombre_negocio="Sol"), _registro("2", ubicacion=PUNTO_BASE, nombre_negocio="Sol")])
+    assert all(m.campo != CAMPO_UBICACION for c in resultado for m in c.motivos)
+
+
+# Records of two entities are never scored together; that cross only returns a class (ADR 0006).
+def test_no_se_puntuan_registros_de_dos_entidades() -> None:
+    documento = _documento("CC", "1000000007")
+    a = _registro("1", seudonimo_documento=documento)
+    b = _registro("2", seudonimo_documento=documento, organizacion_id=ENTIDAD_B)
+    ciudadano = _registro("3", seudonimo_documento=documento, organizacion_id="")
+    pares = {(x.id, y.id) for x, y in pares_candidatos([a, b, ciudadano])}
+    assert pares == {("1", "3"), ("2", "3")}
+
+
+# Filler values such as "N/A" or "#" are not evidence, so they cannot push a pair up (rule 7).
+def test_los_valores_de_relleno_no_son_evidencia() -> None:
+    relleno = {"nombre_negocio": "N/A", "representante": "sin dato", "direccion": "#"}
+    resultado = comparar(_registro("1", **relleno), _registro("2", **relleno))
+    assert resultado.motivos == () and resultado.banda == BANDA_BAJA
+
+
+# The same id twice and an empty pseudonym never produce a match.
+def test_ids_repetidos_y_seudonimos_vacios_no_coinciden() -> None:
+    assert pares_candidatos([_registro("1"), _registro("1")]) == []
+    vacio = comparar(_registro("1", seudonimo_documento=b""), _registro("2", seudonimo_documento=b""))
+    assert vacio.motivos == ()

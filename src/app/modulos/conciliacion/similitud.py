@@ -3,7 +3,7 @@
 La similitud es la de `fuzz.token_sort_ratio` de rapidfuzz que fija el ADR 0006: similitud
 Indel (200 · LCS / (largo1 + largo2)) entre los tokens ordenados, reescalada a 0..1. Se
 implementa aquí con la biblioteca estándar mientras rapidfuzz no esté en `requirements.txt`;
-`test_conciliacion_similitud.py` fija sus valores para que el cambio de una a otra sea exacto.
+`test_conciliacion_motor.py` fija sus valores para que el cambio de una a otra sea exacto.
 """
 
 from __future__ import annotations

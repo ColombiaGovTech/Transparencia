@@ -40,6 +40,10 @@ CAMPOS_DE_NOMBRE = (CAMPO_NEGOCIO, CAMPO_REPRESENTANTE)
 RADIO_TIERRA_M = 6_371_008.8
 MENSAJE_UMBRALES_INVALIDOS = "Los umbrales deben cumplir 0 < media < muy alta <= 1."
 MENSAJE_PESO_INVALIDO = "Cada peso debe estar entre 0 y 1."
+MENSAJE_ORDEN_DE_PESOS = "El documento debe pesar más que el teléfono y el teléfono más que cada señal de apoyo."
+# Filler values that mean "no data"; they never count as evidence (CL-1, rule 7).
+VALORES_DE_RELLENO = frozenset({"", "na", "n a", "no aplica", "no", "sin dato", "sin datos", "sd", "s d", "ninguno",
+                                "ninguna", "null", "none", "x", "xx", "xxx", "0", "numero", "no tiene", "nn"})
 
 
 # --- MODELS ---------------------------------------------------------------
@@ -87,6 +91,9 @@ class Pesos:
                 raise ValueError(MENSAJE_PESO_INVALIDO)
         if not self.radio_cercania_m > 0:
             raise ValueError(MENSAJE_PESO_INVALIDO)
+        # 1. ADR 0006: a shared phone does not prove identity, and support signals weigh less than the phone.
+        if not self.documento > self.telefono > max(self.ubicacion, self.identificador_fuente):
+            raise ValueError(MENSAJE_ORDEN_DE_PESOS)
 
 
 # Per-organization thresholds between bands, shown on the review screen.
@@ -137,11 +144,26 @@ def _sobre_el_piso(similitud: float, piso: float) -> float:
     return 0.0 if similitud <= piso else (similitud - piso) / (1.0 - piso)
 
 
+# A location is compared only with finite coordinates inside the valid range; anything else counts as missing.
+def _ubicacion_valida(ubicacion: tuple[float, float] | None) -> bool:
+    if ubicacion is None or len(ubicacion) != 2:
+        return False
+    latitud, longitud = ubicacion
+    return math.isfinite(latitud) and math.isfinite(longitud) and -90 <= latitud <= 90 and -180 <= longitud <= 180
+
+
+# Records from two different entities are never scored against each other; that cross only returns a class.
+def _pueden_compararse(a: RegistroComparable, b: RegistroComparable) -> bool:
+    if a.id == b.id:
+        return False
+    return not a.organizacion_id or not b.organizacion_id or a.organizacion_id == b.organizacion_id
+
+
 # Fuzzy comparison of one text field; None when either side is missing (CL-1).
 def _comparar_texto(campo: str, a: str | None, b: str | None, peso: float, pesos: Pesos) -> Motivo | None:
     normalizar = normalizar_direccion if campo == CAMPO_DIRECCION else normalizar_texto
     texto_a, texto_b = normalizar(a), normalizar(b)
-    if not texto_a or not texto_b:
+    if texto_a in VALORES_DE_RELLENO or texto_b in VALORES_DE_RELLENO:
         return None
     similitud = similitud_token_sort(texto_a, texto_b)
     return Motivo(campo, round(similitud, 4), peso * _sobre_el_piso(similitud, pesos.piso_de_similitud))
@@ -149,7 +171,7 @@ def _comparar_texto(campo: str, a: str | None, b: str | None, peso: float, pesos
 
 # Exact comparison of a pseudonym or blind index; None when either side is missing.
 def _comparar_exacto(campo: str, a: bytes | None, b: bytes | None, peso: float) -> Motivo | None:
-    if a is None or b is None:
+    if not a or not b:
         return None
     igual = a == b
     return Motivo(campo, 1.0 if igual else 0.0, peso if igual else 0.0)
@@ -167,7 +189,8 @@ def _motivos(
         _comparar_texto(CAMPO_DIRECCION, a.direccion, b.direccion, pesos.direccion, pesos),
     ]
     # 1. Location: only the distance in meters goes into the reasons, never the coordinates.
-    if a.ubicacion is not None and b.ubicacion is not None:
+    if _ubicacion_valida(a.ubicacion) and _ubicacion_valida(b.ubicacion):
+        assert a.ubicacion is not None and b.ubicacion is not None
         metros = distancia(a.ubicacion, b.ubicacion)
         cercania = max(0.0, 1.0 - metros / pesos.radio_cercania_m)
         motivos.append(Motivo(CAMPO_UBICACION, round(cercania, 4), pesos.ubicacion * cercania, round(metros, 1)))
@@ -178,14 +201,19 @@ def _motivos(
     return [motivo for motivo in motivos if motivo is not None]
 
 
-# True when the pair has exact evidence or a clearly similar business or representative name.
-def _tiene_evidencia_principal(motivos: Iterable[Motivo], pesos: Pesos) -> bool:
+# True when the pair has a document match or a clearly similar business or representative name.
+def _tiene_evidencia_fuerte(motivos: Iterable[Motivo], pesos: Pesos) -> bool:
     for motivo in motivos:
-        if motivo.campo in (CAMPO_DOCUMENTO, CAMPO_TELEFONO) and motivo.aporte > 0:
+        if motivo.campo == CAMPO_DOCUMENTO and motivo.aporte > 0:
             return True
         if motivo.campo in CAMPOS_DE_NOMBRE and motivo.similitud >= pesos.similitud_de_nombre_evidente:
             return True
     return False
+
+
+# True when the phone matches; alone it lets a pair reach the middle band, never the very high one (CL-4).
+def _coincide_telefono(motivos: Iterable[Motivo]) -> bool:
+    return any(motivo.campo == CAMPO_TELEFONO and motivo.aporte > 0 for motivo in motivos)
 
 
 # --- MAIN -----------------------------------------------------------------
@@ -193,19 +221,27 @@ def _tiene_evidencia_principal(motivos: Iterable[Motivo], pesos: Pesos) -> bool:
 # Pairs worth comparing: same city, or same document pseudonym in any city; voided records never pair (CL-6).
 def pares_candidatos(registros: Iterable[RegistroComparable]) -> list[tuple[RegistroComparable, RegistroComparable]]:
     vigentes = [registro for registro in registros if not registro.anulado]
-    pares = []
-    for a, b in combinations(vigentes, 2):
-        misma_ciudad = normalizar_texto(a.ciudad) == normalizar_texto(b.ciudad) and bool(normalizar_texto(a.ciudad))
-        mismo_documento = a.seudonimo_documento is not None and a.seudonimo_documento == b.seudonimo_documento
-        if misma_ciudad or mismo_documento:
-            pares.append((a, b))
-    return pares
+    # 1. Block by city and by pseudonym, so the work grows with group sizes, not with all pairs of the file.
+    grupos: dict[tuple[str, object], list[int]] = {}
+    for posicion, registro in enumerate(vigentes):
+        ciudad = normalizar_texto(registro.ciudad)
+        if ciudad:
+            grupos.setdefault(("ciudad", ciudad), []).append(posicion)
+        if registro.seudonimo_documento:
+            grupos.setdefault(("documento", registro.seudonimo_documento), []).append(posicion)
+    vistos: set[tuple[int, int]] = set()
+    for posiciones in grupos.values():
+        vistos.update(combinations(posiciones, 2))
+    # 2. Same order as the input, and never two entities or a record with itself.
+    return [(vigentes[i], vigentes[j]) for i, j in sorted(vistos) if _pueden_compararse(vigentes[i], vigentes[j])]
 
 
-# Band for a score; without exact evidence or name similarity the pair stays in the low band (CA-19).
-def banda_de(puntaje: float, umbrales: Umbrales, evidencia_principal: bool = True) -> str:
+# Band for a score; without strong evidence it stays low, with only the phone it stops at the middle (CA-19, CL-4).
+def banda_de(puntaje: float, umbrales: Umbrales, evidencia_principal: bool = True, solo_telefono: bool = False) -> str:
     if not evidencia_principal or puntaje < umbrales.media:
         return BANDA_BAJA
+    if solo_telefono:
+        return BANDA_MEDIA
     return BANDA_MUY_ALTA if puntaje >= umbrales.muy_alta else BANDA_MEDIA
 
 
@@ -224,11 +260,14 @@ def comparar(
     complemento = 1.0
     for motivo in motivos:
         complemento *= 1.0 - motivo.aporte
-    puntaje = round(1.0 - complemento, 4)
-    principal = _tiene_evidencia_principal(motivos, pesos)
-    banda = banda_de(puntaje, umbrales, principal)
-    limitada = not principal and puntaje >= umbrales.media
-    return Coincidencia(a.id, b.id, puntaje, banda, tuple(motivos), pesos.version, limitada_a_baja=limitada)
+    # 1. The band is decided on the exact score; only the stored value is rounded.
+    exacto = 1.0 - complemento
+    fuerte = _tiene_evidencia_fuerte(motivos, pesos)
+    telefono = _coincide_telefono(motivos)
+    principal = fuerte or telefono
+    banda = banda_de(exacto, umbrales, principal, solo_telefono=telefono and not fuerte)
+    limitada = not principal and exacto >= umbrales.media
+    return Coincidencia(a.id, b.id, round(exacto, 4), banda, tuple(motivos), pesos.version, limitada_a_baja=limitada)
 
 
 # Action per match: very high proposes a link unless the record has two very high matches (CL-5).
