@@ -236,8 +236,9 @@ def campos_del_registro() -> dict[str, Any]:
 
     `campos` va en el orden en que el formulario web los pregunta. `obligatorio` es para el
     canal conversacional: allí la clave no se pide (se crea después con el enlace de acceso), y
-    si la persona la da, se valida igual. El documento es opcional, pero si llega uno de los
-    dos campos se exige el otro. `ubicacion_puntual`, si llega, prevalece sobre el barrio.
+    si la persona la da, se valida igual. El documento se pregunta antes del resumen porque el
+    beneficiario actual lo exige; si llega uno de los dos campos, se exige el otro.
+    `ubicacion_puntual`, si llega, prevalece sobre el barrio.
     """
     from . import catalogos, motor
 
