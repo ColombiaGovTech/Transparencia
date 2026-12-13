@@ -3,10 +3,13 @@
 // No asigna apoyos y no usa datos de personas ni registros de TRAZA.
 import { lazy, Suspense, useEffect, useState } from "react";
 import { formatearNumero } from "../comun/formato.js";
-import { Cargando } from "../comun/ui/estado.jsx";
+import { Aviso, Cargando } from "../comun/ui/estado.jsx";
 import { nombreDeCiudad } from "./ciudades.js";
-import { AFECTACIONES, PRIORIDADES, resumenDePrioridad, titularDePrioridad } from "./prioridad-datos.js";
+import { AFECTACIONES, resumenDePrioridad, titularDePrioridad } from "./prioridad-datos.js";
 import ficha from "../zonas/prioridad/ficha.json";
+import { LeyendaDeCapas } from "../zonas/leyenda-capas.jsx";
+import { TarjetasDeCiudad } from "../zonas/tarjetas-ciudad.jsx";
+import { usarDatosDeCapas } from "../zonas/usar-capas-dane.js";
 
 const MapaPrioridad = lazy(() => import("./mapa-prioridad.jsx"));
 const CAPAS = import.meta.glob("../zonas/prioridad/*.geojson", { query: "?url", import: "default", eager: true });
@@ -84,6 +87,8 @@ function BarrasPorPrioridad({ filas, ciudad }) {
 export function Prioridad({ ciudad, limite, geojson }) {
   const filas = resumenDePrioridad(geojson);
   const fuentes = ficha.fuentes_por_ciudad[ciudad];
+  const [capaActiva, setCapaActiva] = useState("prioridad");
+  const { datos, error: errorDeCapas } = usarDatosDeCapas(ciudad);
   return (
     <section aria-labelledby="titulo-prioridad" className="mt-10 border-t border-tinta pt-6">
       <p className="m-0 mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">Dónde buscar primero · datos públicos</p>
@@ -97,18 +102,19 @@ export function Prioridad({ ciudad, limite, geojson }) {
         <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-[3fr_2fr]">
           <div className="min-w-0">
             <Suspense fallback={<Cargando mensaje="Cargando el mapa…" />}>
-              <MapaPrioridad geojson={geojson} limite={limite} ciudad={ciudad} />
+              <MapaPrioridad geojson={geojson} limite={limite} ciudad={ciudad} datos={datos} capaInicial={capaActiva} alCambiarCapa={setCapaActiva} />
             </Suspense>
-            <ul className="m-0 mt-2 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-xs" aria-label="Leyenda de prioridad">
-              {PRIORIDADES.map((p) => (
-                <li key={p.valor} className="flex items-center gap-2">
-                  <span aria-hidden="true" className="inline-block size-4 border border-marca" style={{ background: p.relleno, opacity: p.opacidad + 0.15 }} />
-                  {p.titulo}: {p.detalle}
-                </li>
-              ))}
-            </ul>
+            <LeyendaDeCapas capa={capaActiva} geojson={geojson} datos={datos} ciudad={ciudad} />
+            {errorDeCapas && (
+              <Aviso titulo="No se pudieron cargar los valores de pobreza y daño del sismo.">
+                La prioridad y los negocios siguen disponibles; esas dos capas se muestran sin dato.
+              </Aviso>
+            )}
           </div>
-          <BarrasPorPrioridad filas={filas} ciudad={ciudad} />
+          <div className="grid min-w-0 content-start gap-8">
+            <TarjetasDeCiudad ciudad={ciudad} />
+            <BarrasPorPrioridad filas={filas} ciudad={ciudad} />
+          </div>
         </div>
       )}
 

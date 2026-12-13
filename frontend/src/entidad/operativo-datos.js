@@ -4,6 +4,7 @@
 // un estado de la entrega (CA-3).
 
 import { ESTADOS_DE_ENTREGA } from "../comun/estados-entrega.js";
+import { ciudadDeZona } from "../zonas/capas-dane.js";
 
 export const ETIQUETAS_DE_ESTADO = ESTADOS_DE_ENTREGA;
 
@@ -85,4 +86,16 @@ export function resumenPorJornada(items) {
 
 export function filtrar(items, { jornadaId = "", grupo = "" } = {}) {
   return items.filter((x) => (!jornadaId || x.jornadaId === jornadaId) && (!grupo || x.grupo === grupo));
+}
+
+// Ciudad de las capas de zona por defecto: la de las zonas de las entregas (el código de zona
+// empieza con el nombre de la ciudad, CALI-001). Si hay varias, la que más entregas tiene; sin
+// ninguna reconocible, null.
+export function ciudadDeLasEntregas(items) {
+  const cuenta = new Map();
+  for (const x of items) {
+    const c = ciudadDeZona(x.zona);
+    if (c) cuenta.set(c, (cuenta.get(c) ?? 0) + 1);
+  }
+  return [...cuenta].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
