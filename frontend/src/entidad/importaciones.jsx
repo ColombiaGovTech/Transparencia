@@ -1,4 +1,5 @@
 // Importaciones de archivos CSV y XLSX con mapeo asistido editable y certeza de fuente (#15).
+// Habla el contrato de src/app/modulos/ingesta/rutas.py; las rutas y los campos viven en importaciones-datos.js.
 import { useState } from "react";
 import { enviar } from "../comun/api.js";
 import { formatearFechaHora, formatearNumero } from "../comun/formato.js";
@@ -7,27 +8,13 @@ import { usarConsulta } from "../comun/usar-consulta.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { Encabezado } from "./encabezado.jsx";
-import { agruparPorArchivo } from "./importaciones-datos.js";
+import {
+  agruparPorArchivo, CAMPOS_DESTINO, rotuloDelCampo, CERTEZA_MAXIMA, camposDelEnvio, mapeoInicial, RUTA_IMPORTAR, RUTA_PREVIA,
+} from "./importaciones-datos.js";
 import { TEXTOS } from "./roles.js";
 import { recordarImportacion } from "./importaciones-recientes.js";
 
 const RUTA = "/api/ingesta/registros-ayuda?incluir_anuladas=true";
-const CAMPOS_OPCIONES = [
-  "",
-  "nombre",
-  "documento",
-  "tipo_documento",
-  "negocio",
-  "telefono",
-  "ciudad",
-  "direccion",
-  "tipo_apoyo",
-  "descripcion",
-  "monto_cop",
-  "fecha",
-  "estado_entrega",
-];
-
 export default function Importaciones() {
   const rol = sesionActual()?.rol;
   const puedeOperar = rol === "entidad" || rol === "admin";
@@ -38,26 +25,28 @@ export default function Importaciones() {
   const [certeza, setCerteza] = useState("0.75");
   const [previa, setPrevia] = useState(null);
   const [mapeo, setMapeo] = useState({});
+  const [hoja, setHoja] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [mensaje, setMensaje] = useState(null);
   const [errorForm, setErrorForm] = useState(null);
 
-  async function previsualizar(e) {
-    e.preventDefault();
+  function formulario(campos) {
+    const fd = new FormData();
+    for (const [clave, valor] of campos) fd.append(clave, valor);
+    return fd;
+  }
+
+  async function previsualizar(e, hojaElegida = hoja) {
+    e?.preventDefault?.();
     if (!archivo) return;
     setEnviando(true);
     setErrorForm(null);
     setMensaje(null);
     try {
-      const fd = new FormData();
-      fd.append("archivo", archivo);
-      const r = await enviar("/api/ingesta/importaciones/previsualizar", { cuerpo: fd });
+      const r = await enviar(RUTA_PREVIA, { cuerpo: formulario(camposDelEnvio({ archivo, hoja: hojaElegida })) });
       setPrevia(r);
-      const inicial = {};
-      for (const col of r?.mapeo_propuesto || []) {
-        inicial[col.columna] = col.campo || "";
-      }
-      setMapeo(inicial);
+      setHoja(r?.hoja || hojaElegida || "");
+      setMapeo(mapeoInicial(r));
     } catch (err) {
       setErrorForm(err.message);
     } finally {
@@ -71,15 +60,15 @@ export default function Importaciones() {
     setErrorForm(null);
     setMensaje(null);
     try {
-      const fd = new FormData();
-      fd.append("archivo", archivo);
-      fd.append("certeza", String(Math.min(0.9, Math.max(0, Number(certeza) || 0))));
-      fd.append("mapeo", JSON.stringify(mapeo));
-      const r = await enviar("/api/ingesta/importaciones", { cuerpo: fd });
-      recordarImportacion({ id: r?.importacion_id, filas: r?.guardadas ?? r?.total });
+      const r = await enviar(RUTA_IMPORTAR, { cuerpo: formulario(camposDelEnvio({ archivo, hoja, mapeo, certeza })) });
+      recordarImportacion({ id: r?.importacion_id, filas: r?.guardadas ?? 0 });
       setPrevia(null);
       setArchivo(null);
-      setMensaje(`Importación guardada (${r?.guardadas ?? r?.total ?? 0} filas).`);
+      setHoja("");
+      const filas = (n, una, varias) => `${formatearNumero(n)} ${n === 1 ? una : varias}`;
+      const porRevisar = r?.filas_por_revisar ? `, ${filas(r.filas_por_revisar, "por revisar", "por revisar")}` : "";
+      const yaEstaban = r?.ya_existian ? `, ${filas(r.ya_existian, "ya estaba guardada", "ya estaban guardadas")}` : "";
+      setMensaje(`Importación guardada: ${filas(r?.guardadas ?? 0, "fila nueva", "filas nuevas")}${porRevisar}${yaEstaban}.`);
       recargar();
     } catch (err) {
       setErrorForm(err.message);
@@ -117,6 +106,7 @@ export default function Importaciones() {
                 onChange={(e) => {
                   setArchivo(e.target.files?.[0] ?? null);
                   setPrevia(null);
+                  setHoja("");
                 }}
                 className="mt-1 block text-sm"
               />
@@ -127,7 +117,7 @@ export default function Importaciones() {
                 type="number"
                 step="0.05"
                 min="0"
-                max="0.9"
+                max={CERTEZA_MAXIMA}
                 value={certeza}
                 onChange={(e) => setCerteza(e.target.value)}
                 className="mt-1 block w-32 rounded-md border border-control bg-fondo px-3 py-1.5 text-sm"
@@ -140,25 +130,59 @@ export default function Importaciones() {
 
           {previa && (
             <div className="space-y-3 border-t border-regla pt-3">
+              {previa.hojas?.length > 1 && (
+                <label className="block text-sm text-tinta">
+                  Hoja del libro
+                  <select
+                    value={hoja}
+                    onChange={(e) => { setHoja(e.target.value); previsualizar(null, e.target.value); }}
+                    className="mt-1 block rounded-md border border-control bg-fondo px-3 py-1.5 text-sm"
+                  >
+                    {!hoja && <option value="">Elija una hoja</option>}
+                    {previa.hojas.map((h) => <option key={h} value={h}>{h}</option>)}
+                  </select>
+                </label>
+              )}
               <p className="text-sm font-medium text-tinta">
-                Vista previa ({previa.total_filas ?? 0} filas). Ajuste el mapeo antes de confirmar:
+                Vista previa: {formatearNumero(previa.filas_leidas ?? 0)} filas leídas
+                {previa.filas_listas != null && (
+                  <> · {formatearNumero(previa.filas_listas)} listas · {formatearNumero(previa.filas_por_revisar ?? 0)} por revisar · {formatearNumero(previa.filas_excluidas ?? 0)} excluidas</>
+                )}
+                . Revise el mapeo antes de confirmar.
               </p>
+              {previa.aviso && <p className="text-sm text-secundario">{previa.aviso}</p>}
+              {previa.obligatorios_sin_columna?.length > 0 && (
+                <p role="alert" className="text-sm text-alarma">
+                  Falta asignar: {previa.obligatorios_sin_columna.map(rotuloDelCampo).join(", ")}.
+                </p>
+              )}
               <div className="grid gap-2 sm:grid-cols-2">
-                {Object.keys(mapeo).map((col) => (
-                  <label key={col} className="flex items-center justify-between gap-2 rounded border border-regla bg-fondo px-3 py-2 text-sm">
-                    <span className="truncate font-medium">{col}</span>
+                {(previa.mapeo ?? []).map((a) => (
+                  <label key={a.columna} className="flex items-center justify-between gap-2 rounded border border-regla bg-fondo px-3 py-2 text-sm">
+                    <span className="truncate font-medium">{a.encabezado || `Columna ${Number(a.columna) + 1}`}</span>
                     <select
-                      value={mapeo[col]}
-                      onChange={(e) => setMapeo((prev) => ({ ...prev, [col]: e.target.value }))}
+                      value={mapeo[String(a.columna)] ?? ""}
+                      onChange={(e) => setMapeo((prev) => ({ ...prev, [String(a.columna)]: e.target.value }))}
                       className="rounded border border-control bg-panel px-2 py-1 text-xs"
                     >
-                      {CAMPOS_OPCIONES.map((op) => (
-                        <option key={op} value={op}>{op || "Sin mapear"}</option>
+                      <option value="">Sin asignar</option>
+                      {CAMPOS_DESTINO.map((c) => (
+                        <option key={c.nombre} value={c.nombre}>{c.rotulo}</option>
                       ))}
                     </select>
                   </label>
                 ))}
               </div>
+              {previa.filas_con_problemas?.length > 0 && (
+                <details className="text-sm text-tinta">
+                  <summary className="cursor-pointer">Filas que no se guardarán como listas ({formatearNumero(previa.filas_con_problemas.length)})</summary>
+                  <ul className="mt-2 space-y-1">
+                    {previa.filas_con_problemas.map((f) => (
+                      <li key={f.fila}>Fila {formatearNumero(f.fila)}: {(f.motivos ?? []).join(" ")}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
               <div className="flex gap-2">
                 <Boton onClick={confirmarImportacion} enviando={enviando}>
                   Confirmar importación
