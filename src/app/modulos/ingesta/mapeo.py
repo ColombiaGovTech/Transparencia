@@ -38,9 +38,10 @@ MAX_CANDIDATOS_CATALOGO = 1
 INDICE_PRIMER_CANDIDATO = 0
 MARGEN_UMBRAL_CATALOGO = 0.1
 _PATRON_FECHA = re.compile(r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}")
-_PATRON_TELEFONO = re.compile(r"\+?\d[\d\s\-().]{6,}")
+_PATRON_TELEFONO = re.compile(r"\+?\(?\d[\d\s\-().]{6,}")  # also "(310) 555 0101"
 _PATRON_CORREO = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
-_PATRON_DOCUMENTO = re.compile(r"[\d.\s]{6,14}")
+# An identity number: letters, digits and separators, with at least one digit (CC, CE, NIT with dash, passports).
+_PATRON_DOCUMENTO = re.compile(r"(?=.*\d)[A-Za-z0-9.\-\s]{3,20}")
 _PATRON_MONTO = re.compile(r"[$\s]*\d[\d.,\s]*")
 
 
@@ -58,6 +59,7 @@ class CampoDestino:
 
 
 CAMPOS_DESTINO: tuple[CampoDestino, ...] = (
+    CampoDestino("tipo_documento", "Tipo de documento", ("tipo documento", "tipo de documento", "tipo doc", "tipo de identificacion", "tipo id")),
     CampoDestino("documento", "Documento de identidad", ("documento", "cedula", "identificacion", "nit", "cc"), forma=_PATRON_DOCUMENTO),
     CampoDestino("nombre_beneficiario", "Nombre del beneficiario", ("nombre completo", "nombre", "beneficiario", "representante")),
     CampoDestino("nombre_negocio", "Nombre del negocio", ("nombre del local", "negocio", "local", "establecimiento", "razon social")),
