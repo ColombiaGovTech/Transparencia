@@ -18,7 +18,7 @@ on:
           - info
           - eliminar
       url:
-        description: "URL pública de la API (vacío usa la variable TELEGRAM_WEBHOOK_URL)"
+        description: "URL pública de la API (vacío usa la variable WEBHOOK_TELEGRAM_URL)"
         required: false
         default: ""
         type: string
@@ -43,7 +43,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
-          TELEGRAM_WEBHOOK_URL: ${{ vars.TELEGRAM_WEBHOOK_URL }}
+          TELEGRAM_WEBHOOK_URL: ${{ vars.WEBHOOK_TELEGRAM_URL }}
           ACCION: ${{ inputs.accion }}
           URL_API: ${{ inputs.url }}
           PYTHONPATH: src
@@ -82,7 +82,7 @@ jobs:
             echo "- Environment: \`production\`"
             echo "- Acción: \`${{ inputs.accion }}\`"
             if [ "${{ inputs.accion }}" = "registrar" ]; then
-              echo "- API: \`${{ inputs.url || vars.TELEGRAM_WEBHOOK_URL || 'https://api.arkoiot.com' }}\`"
+              echo "- API: \`${{ inputs.url || vars.WEBHOOK_TELEGRAM_URL || 'https://api.arkoiot.com' }}\`"
             fi
             echo
             echo "Telegram solo está habilitado en production; staging usa \`CANAL_MENSAJERIA=ninguno\`."

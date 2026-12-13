@@ -162,7 +162,7 @@ El workflow manual `telegram-webhook.yml` registra, consulta o elimina el webhoo
 https://api.arkoiot.com/api/conversacion/telegram/webhook
 ```
 
-La URL sale de la variable `TELEGRAM_WEBHOOK_URL` (o del campo `url` al ejecutar el workflow). El secreto viaja como `secret_token` de `setWebhook` y la API lo valida en tiempo constante con `X-Telegram-Bot-Api-Secret-Token`. El token del bot nunca se imprime.
+La URL sale de la variable `WEBHOOK_TELEGRAM_URL` (o del campo `url` al ejecutar el workflow). El secreto viaja como `secret_token` de `setWebhook` y la API lo valida en tiempo constante con `X-Telegram-Bot-Api-Secret-Token`. El token del bot nunca se imprime.
 
 Telegram admite **un solo webhook por bot**, por eso el workflow usa siempre el Environment `production`. En local se usa long polling (`TELEGRAM_POLLING=true`) y no se registra webhook.
 

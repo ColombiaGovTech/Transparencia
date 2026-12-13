@@ -178,9 +178,6 @@ jobs:
                 ;;
             esac
             case "$clave" in
-              TELEGRAM_WEBHOOK_URL)
-                # Es la URL pública del webhook, no un secreto.
-                ;;
               DATABASE_URL|TRAZA_*|TELEGRAM_*|WHATSAPP_*|ANTHROPIC_*|AZURE_SPEECH_*)
                 echo "::error::La variable ${clave} parece un secret; usa un secret del Environment."
                 exit 1
