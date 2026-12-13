@@ -7,7 +7,7 @@ dueño las reemplaza sin cambiar la firma (ver docs/desarrollo/contratos.md).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from ...nucleo.claims import ROL_COMERCIANTE
@@ -181,3 +181,135 @@ def conteos_por_zona(sesion: Sesion) -> dict[str, int]:
         if zona and beneficiario:
             personas_por_zona.setdefault(str(zona), set()).add(str(beneficiario))
     return {zona: len(personas) for zona, personas in personas_por_zona.items()}
+
+
+# --------------------------------------------------- registro por canal conversacional (#23)
+#
+# El chat web y WhatsApp usan el mismo motor que el formulario sin JavaScript (motor.py), por
+# estas tres funciones: así ningún canal importa los internos del módulo. El motor se importa
+# dentro de cada función porque motor.py importa este contrato.
+
+_ETIQUETAS = {
+    "nombre": "Nombre completo",
+    "nombre_negocio": "Nombre del negocio",
+    "ciudad": "Ciudad",
+    "barrio": "Barrio",
+    "direccion": "Dirección del negocio",
+    "afectaciones": "Afectaciones del negocio",
+    "telefono": "Teléfono celular",
+    "clave": "Clave de acceso de 6 dígitos",
+    "clave_confirmacion": "Confirmación de la clave",
+    "necesidades": "Necesidades",
+    "detalle_libre": "Detalle adicional",
+    "tipo_documento": "Tipo de documento",
+    "numero_documento": "Número de documento",
+    "ubicacion_puntual": "Ubicación del negocio (punto)",
+}
+_LISTAS = ("afectaciones", "necesidades")
+_CANALES = ("chat", "whatsapp")
+
+
+def campos_del_registro() -> dict[str, Any]:
+    """Los campos del registro, con su etiqueta, si son obligatorios y su catálogo, y el aviso de tratamiento.
+
+    `campos` va en el orden en que el formulario web los pregunta. `obligatorio` es para el
+    canal conversacional: allí la clave no se pide (se crea después con el enlace de acceso), y
+    si la persona la da, se valida igual. El documento es opcional, pero si llega uno de los
+    dos campos se exige el otro. `ubicacion_puntual`, si llega, prevalece sobre el barrio.
+    """
+    from . import catalogos, motor
+
+    def opciones(pares: tuple[tuple[str, str], ...]) -> list[dict[str, str]]:
+        return [{"codigo": c, "nombre": n} for c, n in pares]
+
+    obligatorios = {"nombre", "nombre_negocio", "ciudad", "barrio", "direccion", "afectaciones", "telefono"}
+    maximos = {
+        "nombre": motor.MAX_NOMBRE, "nombre_negocio": motor.MAX_NEGOCIO, "direccion": motor.MAX_DIRECCION,
+        "detalle_libre": motor.MAX_DETALLE_LIBRE,
+    }
+    campos: dict[str, dict[str, Any]] = {}
+    for nombre, etiqueta in _ETIQUETAS.items():
+        campo: dict[str, Any] = {"etiqueta": etiqueta, "obligatorio": nombre in obligatorios, "lista": nombre in _LISTAS}
+        if nombre in maximos:
+            campo["maximo"] = maximos[nombre]
+        campos[nombre] = campo
+    campos["ciudad"]["opciones"] = [{"codigo": c, "nombre": c} for c in catalogos.CIUDADES]
+    campos["barrio"]["opciones_por_ciudad"] = {
+        ciudad: [{"codigo": b.codigo, "nombre": b.nombre} for b in barrios]
+        for ciudad, barrios in catalogos.BARRIOS_POR_CIUDAD.items()
+    }
+    campos["afectaciones"]["opciones"] = opciones(catalogos.AFECTACIONES)
+    campos["necesidades"]["opciones"] = opciones(catalogos.NECESIDADES)
+    campos["tipo_documento"]["opciones"] = opciones(catalogos.TIPOS_DOCUMENTO)
+    return {
+        "campos": campos,
+        "aviso": {"version": catalogos.AVISO_TRATAMIENTO_VERSION, "texto": catalogos.AVISO_TRATAMIENTO_TEXTO},
+    }
+
+
+def _borrador_de(campos: dict[str, Any], **extra: Any) -> Any:
+    """BorradorRegistro a partir de un dict con sus claves. Rechaza claves que no existen."""
+    from . import motor
+
+    desconocidas = sorted(set(campos) - set(_ETIQUETAS))
+    if desconocidas:
+        raise ValorInvalido(f"Campos desconocidos en el registro: {', '.join(desconocidas)}.")
+    valores: dict[str, Any] = {}
+    for nombre, valor in campos.items():
+        if valor is None:
+            continue
+        if nombre in _LISTAS:
+            valores[nombre] = tuple(str(v) for v in valor) if isinstance(valor, (list, tuple)) else (str(valor),)
+        elif nombre == "ubicacion_puntual":
+            valores[nombre] = valor if isinstance(valor, dict) else None
+        else:
+            valores[nombre] = str(valor)
+    return motor.BorradorRegistro(**valores, **extra)
+
+
+def validar_registro(campos: dict[str, Any], *, exigir_clave: bool = False) -> dict[str, str]:
+    """Los errores por campo del motor, sin tocar la base. Vacío si el registro está completo.
+
+    Por omisión no exige clave (canal conversacional); el formulario web la exige.
+    """
+    from . import motor
+
+    return dict(motor.validar_borrador(_borrador_de(campos), exigir_clave=exigir_clave).errores)
+
+
+def confirmar_registro_de_canal(
+    sesion: Sesion, campos: dict[str, Any], *, canal: Literal["chat", "whatsapp"], clave_idempotencia: str
+) -> dict[str, Any]:
+    """Crea el registro del canal conversacional con el motor único, en la transacción de `sesion`.
+
+    Quien llama ya mostró el aviso de tratamiento y la persona lo aceptó: por eso se confirma
+    con `acepta_tratamiento=True`. Devuelve `estado` ("creado", "duplicado_idempotente",
+    "documento_existente" o "invalido"), `mensaje`, `errores` (solo si es inválido),
+    `beneficiario_id`, `negocio_id`, `zona_codigo`, `qr_emitido` y `aviso_version`. Nunca
+    devuelve el código del QR: la persona lo ve en su perfil. Repetir con la misma clave de
+    idempotencia devuelve el primer resultado. Un fallo al guardar lanza
+    `motor.ErrorPersistenciaRegistro` y la transacción se revierte.
+    """
+    from . import motor
+
+    if canal not in _CANALES:
+        raise ValorInvalido("El canal es 'chat' o 'whatsapp'.")
+    clave = (clave_idempotencia or "").strip()
+    if not clave:
+        raise ValorInvalido("La confirmación por canal exige una clave de idempotencia.")
+    borrador = _borrador_de(campos, acepta_tratamiento=True, clave_idempotencia=f"{canal}:{clave}")
+    resultado, errores = motor.confirmar_registro(sesion, borrador, exigir_clave=False)
+    if resultado is None:
+        return {"estado": "invalido", "mensaje": "Faltan datos o hay datos inválidos.", "errores": errores}
+    sesion.repo("registro").auditar(
+        "registro.canal", "negocio", resultado.negocio_id, {"canal": canal, "estado": resultado.estado}
+    )
+    return {
+        "estado": resultado.estado,
+        "mensaje": resultado.mensaje,
+        "beneficiario_id": resultado.beneficiario_id,
+        "negocio_id": resultado.negocio_id,
+        "zona_codigo": resultado.zona_codigo,
+        "qr_emitido": bool(resultado.qr_codigo),
+        "aviso_version": resultado.aviso_version,
+    }
