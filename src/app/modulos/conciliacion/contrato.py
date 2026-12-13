@@ -60,6 +60,7 @@ from .motor import (
     CAMPO_NEGOCIO,
     CAMPO_REPRESENTANTE,
     CAMPO_TELEFONO,
+    CAMPO_TELEFONO_Y_LOCAL,
     CAMPO_UBICACION,
     CLASE_POSIBLE_COMPLEMENTO,
     CLASE_POSIBLE_DUPLICADO,
@@ -91,6 +92,7 @@ RESOLUCIONES = (ESTADO_CONFIRMADA, ESTADO_RECHAZADA)
 TIPO_EXACTA = "exacta"
 TIPO_DIFUSA = "difusa"
 TIPO_APOYO = "apoyo"
+TIPO_COMBINADA = "combinada"
 TIPO_DE_CAMPO = {
     CAMPO_DOCUMENTO: TIPO_EXACTA,
     CAMPO_TELEFONO: TIPO_EXACTA,
@@ -99,6 +101,7 @@ TIPO_DE_CAMPO = {
     CAMPO_DIRECCION: TIPO_DIFUSA,
     CAMPO_UBICACION: TIPO_APOYO,
     CAMPO_IDENTIFICADOR: TIPO_APOYO,
+    CAMPO_TELEFONO_Y_LOCAL: TIPO_COMBINADA,
 }
 CAMPOS_CON_VALOR_VISIBLE = (CAMPO_NEGOCIO, CAMPO_REPRESENTANTE, CAMPO_DIRECCION)  # the other fields show only similarity
 MENSAJE_UMBRAL_INVALIDO = "Cada umbral es un número entre 0 y 1."
@@ -362,7 +365,8 @@ def _calcular_de_miembro(sesion: Sesion, miembro_id: str) -> list[_Par]:
     return [replace(p, coincidencia=c) for p, c in zip(propios, acciones)]
 
 
-# Reasons of a match as the review screen shows them: similarity and contribution per field, meters for the location.
+# Reasons of a match as the review screen shows them: similarity and contribution per field, meters for the location,
+# and the written reason ("mismo teléfono y mismo local") for the evidence that combines two fields.
 def _motivos_de(par: _Par, *, con_valores: bool) -> list[dict[str, Any]]:
     filas: list[dict[str, Any]] = []
     for m in sorted(par.coincidencia.motivos, key=lambda x: (-x.aporte, x.campo)):
@@ -375,6 +379,8 @@ def _motivos_de(par: _Par, *, con_valores: bool) -> list[dict[str, Any]]:
         }
         if m.distancia_m is not None:
             fila["distancia_m"] = m.distancia_m
+        if m.texto is not None:
+            fila["texto"] = m.texto
         if con_valores and m.campo in CAMPOS_CON_VALOR_VISIBLE:
             fila["valor_registro"] = getattr(par.comparable_registro, m.campo)
             fila["valor_padron"] = getattr(par.comparable_miembro, m.campo)

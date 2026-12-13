@@ -19,6 +19,7 @@ from app.modulos.conciliacion.motor import (
     BANDA_MUY_ALTA,
     CAMPO_DIRECCION,
     CAMPO_NEGOCIO,
+    CAMPO_TELEFONO_Y_LOCAL,
     CAMPO_UBICACION,
     CLASE_POSIBLE_COMPLEMENTO,
     CLASE_POSIBLE_DUPLICADO,
@@ -289,3 +290,90 @@ def test_ids_repetidos_y_seudonimos_vacios_no_coinciden() -> None:
     assert pares_candidatos([_registro("1"), _registro("1")]) == []
     vacio = comparar(_registro("1", seudonimo_documento=b""), _registro("2", seudonimo_documento=b""))
     assert vacio.motivos == ()
+
+
+
+# --- PHONE AND LOCAL (#109) -----------------------------------------------
+
+# Fictitious pair that shares what the test says it shares; the phone is the same blind index when it is given.
+def _par_de_juan(
+    *, telefono_a: str | None = "3000000010", telefono_b: str | None = "3000000010",
+    local_a: str | None = "Donde Juancho", local_b: str | None = "Donde Juancho",
+) -> tuple[RegistroComparable, RegistroComparable]:
+    a = _registro("1", indice_telefono=telefono_a and _telefono(telefono_a), nombre_negocio=local_a)
+    b = _registro("2", indice_telefono=telefono_b and _telefono(telefono_b), nombre_negocio=local_b)
+    return a, b
+
+
+# CA-1 (#109): same phone and same local reach the very high band, with its written reason and as a proposal only.
+# Measured before the change with the same pair: score 0.775, band "media" (0.50 phone + 0.55 name, noisy-OR).
+def test_mismo_telefono_y_mismo_local_sale_como_muy_alta_con_su_motivo() -> None:
+    a, b = _par_de_juan()
+    resultado = comparar(a, b)
+    assert resultado.banda == BANDA_MUY_ALTA and resultado.puntaje == 0.91
+    combinado = next(m for m in resultado.motivos if m.campo == CAMPO_TELEFONO_Y_LOCAL)
+    assert combinado.texto == "mismo teléfono y mismo local" and combinado.aporte == Pesos().telefono_y_local
+    # Phone and name keep their own contributions: the combination is one more reason, not a replacement.
+    assert {m.campo: m.aporte for m in resultado.motivos if m.campo != CAMPO_TELEFONO_Y_LOCAL} == {"telefono": 0.5, "nombre_negocio": 0.55}
+    assert [c.accion for c in conciliar([a, b])] == [ACCION_PROPONER_VINCULACION]
+    assert resultado.version_de_parametros == Pesos().version == "2026-12-13.1"
+
+
+# CA-1: the local is "the same" after normalizing case, accents and punctuation, as in the fuzzy comparison.
+def test_el_mismo_local_escrito_distinto_cuenta_como_el_mismo() -> None:
+    a, b = _par_de_juan(local_a="Panadería  El Sol.", local_b="PANADERIA el sol")
+    assert comparar(a, b).banda == BANDA_MUY_ALTA
+
+
+# CA-2 (#109): the phone alone, or the local alone, never reach the very high band, and neither gets the combined reason.
+@pytest.mark.parametrize(
+    "cambios, banda, puntaje",
+    [
+        ({"local_a": None, "local_b": None}, BANDA_BAJA, 0.5),  # solo el teléfono
+        ({"local_a": "Taller Uno", "local_b": "Peluquería Dos"}, BANDA_BAJA, 0.5),  # teléfono con locales distintos
+        ({"telefono_a": None, "telefono_b": None}, BANDA_BAJA, 0.55),  # solo el local
+        ({"telefono_b": "3000000011"}, BANDA_BAJA, 0.55),  # el mismo local con otro teléfono
+    ],
+)
+def test_solo_el_telefono_o_solo_el_local_no_llegan_a_muy_alta(cambios: dict[str, str | None], banda: str, puntaje: float) -> None:
+    resultado = comparar(*_par_de_juan(**cambios))
+    assert (resultado.banda, resultado.puntaje) == (banda, puntaje)
+    assert all(m.campo != CAMPO_TELEFONO_Y_LOCAL for m in resultado.motivos)
+
+
+# CA-2: a name that is only similar ("Tienda Uno" inside "Tienda Uno Centro") is not "the same local".
+def test_un_local_parecido_pero_no_el_mismo_no_activa_la_combinacion() -> None:
+    resultado = comparar(*_par_de_juan(local_a="Tienda Uno", local_b="Tienda Uno Centro"))
+    assert resultado.banda != BANDA_MUY_ALTA and all(m.campo != CAMPO_TELEFONO_Y_LOCAL for m in resultado.motivos)
+
+
+# The representative is not the local: same phone and same representative does not trigger the combination.
+def test_el_mismo_representante_no_es_el_mismo_local() -> None:
+    a = _registro("1", indice_telefono=_telefono("3000000012"), representante="Juan Pérez")
+    b = _registro("2", indice_telefono=_telefono("3000000012"), representante="Juan Pérez")
+    resultado = comparar(a, b)
+    assert all(m.campo != CAMPO_TELEFONO_Y_LOCAL for m in resultado.motivos) and resultado.banda != BANDA_MUY_ALTA
+
+
+# Filler names ("N/A", "sin dato") never count as the same local (rule 7).
+def test_un_local_de_relleno_no_activa_la_combinacion() -> None:
+    resultado = comparar(*_par_de_juan(local_a="N/A", local_b="N/A"))
+    assert all(m.campo != CAMPO_TELEFONO_Y_LOCAL for m in resultado.motivos) and resultado.banda == BANDA_BAJA
+
+
+# The visible thresholds keep deciding: with a stricter very high threshold the pair goes back to the middle band.
+def test_el_umbral_sigue_mandando_sobre_la_combinacion() -> None:
+    a, b = _par_de_juan()
+    assert comparar(a, b, umbrales=Umbrales(muy_alta=0.95, media=0.60)).banda == BANDA_MEDIA
+    assert comparar(a, b, umbrales=Umbrales(muy_alta=0.90, media=0.60)).banda == BANDA_MUY_ALTA
+
+
+# The document still outweighs phone and local together (ADR 0006), and the weight order is checked.
+def test_el_documento_sigue_pesando_mas_que_telefono_y_local() -> None:
+    por_documento = comparar(
+        _registro("1", seudonimo_documento=_documento("CC", "1000000010")),
+        _registro("2", seudonimo_documento=_documento("CC", "1000000010")),
+    )
+    assert por_documento.puntaje > comparar(*_par_de_juan()).puntaje
+    with pytest.raises(ValueError):
+        Pesos(telefono_y_local=1.0)
