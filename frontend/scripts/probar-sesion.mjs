@@ -102,7 +102,8 @@ test("un 401 al recargar cierra la sesión y deja el aviso", async () => {
   s = await cargar();
   await esperar();
   assert.equal(s.sesionActual(), null);
-  assert.match(s.tomarAviso(), /venció o se cerró/);
+  assert.equal(s.tomarAviso(), "Su sesión venció. Inicie sesión de nuevo.");  // CL-2 del #14
+  assert.equal(globalThis.window.location.hash, "#/entrada", "vuelve a la entrada para repintar");
   assert.equal(llamadas.filter((l) => l.method === "POST").length, 0, "no intenta cerrar lo que el servidor ya rechazó");
   llamadas.splice(0);
 });
@@ -179,4 +180,23 @@ test("un enlace usado o vencido devuelve el mensaje de la API y no deja sesión"
   assert.equal(r.ok, false);
   assert.match(r.mensaje, /ya se usó/);
   assert.equal(s.sesionEsReal(), false);
+});
+
+test("crearClave con la sesión vencida avisa de usted y vuelve a la entrada", async () => {
+  globalThis.window = { location: { hash: "" } };
+  const s = await cargar();
+  respuestas = [[200, { ...SESION_API, rol: "comerciante", csrf: "TOKEN-E", debe_crear_clave: true }]];
+  await s.entrarConEnlace("v1.ENLACE");
+  respuestas = [[401, { detail: "No hay sesión." }]];
+  assert.deepEqual(await s.crearClave("258147"), { ok: false, mensaje: "Su sesión venció. Pida un enlace nuevo." });
+  assert.equal(globalThis.window.location.hash, "#/entrada");
+  assert.equal(s.sesionEsReal(), false);
+});
+
+test("los mensajes propios del cliente tratan de usted", async () => {
+  const texto = await import("node:fs/promises").then((fs) => fs.readFile(new URL(SESION), "utf8"));
+  const codigo = texto.split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const mensajes = [...codigo.matchAll(/"([^"\n]{12,})"/g)].map((m) => m[1]).filter((m) => /[a-záéíóú] /.test(m));
+  const tuteo = /\b(tus?|te|entra|pide|intenta|abre|espera|usa|revisa)\b/i;
+  assert.deepEqual(mensajes.filter((m) => tuteo.test(m)), []);
 });
