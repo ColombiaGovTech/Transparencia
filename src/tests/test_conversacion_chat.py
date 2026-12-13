@@ -145,10 +145,11 @@ def test_el_filtro_conserva_una_direccion_y_propone_el_celular():
 
 # ------------------------------------------------------------------ aviso previo (CA-8, CA-13, CA-14)
 
-def test_el_aviso_nombra_proveedor_y_pais_de_texto_y_de_voz(doble, sesion):
+def test_el_aviso_nombra_los_proveedores_de_texto_y_de_voz(doble, sesion):
     con_ia(capacidades.ExtractorDePrueba(), capacidades.TranscriptorDePrueba())
     texto = contrato.aviso_previo(sesion)["texto"]
-    assert "Anthropic" in texto and "Microsoft (Azure AI Speech)" in texto and texto.count("Estados Unidos") == 2
+    assert "Anthropic" in texto and "Microsoft (Azure AI Speech)" in texto
+    assert "Estados Unidos" not in texto
     assert "TRAZA no guarda el audio" in texto and "campo por campo" in texto
 
 
@@ -250,7 +251,7 @@ def test_el_aviso_de_tratamiento_explica_en_palabras_simples_y_cierra_con_una_pr
 def test_el_aviso_previo_ofrece_la_salida_sin_asistentes_en_lenguaje_cercano(doble, sesion):
     con_ia(capacidades.ExtractorDePrueba(), capacidades.TranscriptorDePrueba())
     texto = contrato.aviso_previo(sesion)["texto"]
-    assert "Para ayudarle a llenar su registro" in texto
+    assert "Para ayudarle con su registro" in texto
     assert "¿Quiere que le ayudemos así?" in texto
     assert "campo por campo" in texto
 
