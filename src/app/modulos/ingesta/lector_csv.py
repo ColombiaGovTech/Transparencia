@@ -56,4 +56,3 @@ def leer_csv(contenido: bytes) -> TablaLeida:
     # 5. Enforce rows, columns and cell length with the shared limits.
     validar_tabla(filas)
     return TablaLeida(filas=filas)
-

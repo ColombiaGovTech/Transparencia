@@ -204,4 +204,3 @@ def emparejar_con_catalogo(valor: str, catalogo: tuple[str, ...]) -> Emparejamie
         return Emparejamiento(None, ESTADO_DUDOSO, por_clave[parecido[0]])
     # 3. Nothing close: leave it unclassified, never invent a value.
     return Emparejamiento(None, ESTADO_SIN_CLASIFICAR)
-

@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 
 from .limites import (
     MAX_BYTES_DESCOMPRIMIDOS,
+    MAX_BYTES_POR_ENTRADA,
     MAX_COLUMNAS,
     MAX_ENTRADAS_ZIP,
     MAX_FILAS,
@@ -57,7 +58,9 @@ def _revisar_zip(archivo: zipfile.ZipFile) -> None:
         # 2. Macros and external links can run code or reach other files, so we refuse them.
         if any(nombre == prohibida or nombre.startswith(prohibida) for prohibida in ENTRADAS_PROHIBIDAS):
             raise ArchivoInvalido(MENSAJE_XLSX_PELIGROSO)
-        # 3. A tiny compressed entry that inflates hugely is a bomb; compare with the declared sizes.
+        # 3. Cap each entry and reject high compression ratios before reading its payload.
+        if entrada.file_size > MAX_BYTES_POR_ENTRADA:
+            raise ArchivoInvalido(MENSAJE_XLSX_PELIGROSO)
         if entrada.file_size and (
             entrada.compress_size == 0 or entrada.file_size / entrada.compress_size > MAX_RAZON_DE_COMPRESION
         ):
@@ -81,7 +84,7 @@ def _leer_entrada(archivo: zipfile.ZipFile, nombre: str, *, obligatoria: bool = 
     if len(datos) > MAX_BYTES_DESCOMPRIMIDOS:
         raise ArchivoInvalido(MENSAJE_XLSX_PELIGROSO)
     # 2. DTDs and entities allow expansion attacks, and no real workbook needs them.
-    cabecera = datos.lower()
+    cabecera = datos.lower().replace(b"\x00", b"")
     if any(marca in cabecera for marca in MARCAS_DE_DTD):
         raise ArchivoInvalido(MENSAJE_XLSX_PELIGROSO)
     return datos

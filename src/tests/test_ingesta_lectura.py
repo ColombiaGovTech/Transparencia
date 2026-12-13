@@ -110,11 +110,25 @@ def test_xlsx_rechaza_macros_vinculos_externos_y_dtd() -> None:
         leer_xlsx(con_dtd)
 
 
+def test_xlsx_rechaza_dtd_codificado_en_utf16() -> None:
+    dtd = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "b">]><sst/>'
+    with pytest.raises(ArchivoInvalido, match="no es seguro"):
+        leer_xlsx(construir_xlsx({"Datos": [["a"], ["b"]]}, extra={"xl/sharedStrings.xml": dtd.encode("utf-16")}))
+
+
 def test_xlsx_zip_bomb_sintetico_es_rechazado() -> None:
     salida = io.BytesIO()
     with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as archivo:
         archivo.writestr("relleno.bin", b"\0" * (limites.MAX_BYTES_DESCOMPRIMIDOS + limites.MIB))
     assert len(salida.getvalue()) < limites.MAX_BYTES_ARCHIVO
+    with pytest.raises(ArchivoInvalido, match="no es seguro"):
+        leer_xlsx(salida.getvalue())
+
+
+def test_xlsx_rechaza_entrada_individual_mayor_al_limite() -> None:
+    salida = io.BytesIO()
+    with zipfile.ZipFile(salida, "w", zipfile.ZIP_STORED) as archivo:
+        archivo.writestr("xl/workbook.xml", b"x" * (limites.MAX_BYTES_POR_ENTRADA + 1))
     with pytest.raises(ArchivoInvalido, match="no es seguro"):
         leer_xlsx(salida.getvalue())
 
