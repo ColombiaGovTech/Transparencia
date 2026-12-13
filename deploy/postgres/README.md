@@ -52,6 +52,8 @@ otro issue.
   `appsettings.json`, ni en argumentos, ni en archivos de la VPS.
 - `traza_conexion` es el único rol con el que se conecta la aplicación; por sí
   mismo no lee nada y usa `SET LOCAL ROLE` en cada transacción.
+- `traza_admin` tiene `BYPASSRLS` para que `pg_dump` pueda leer las tablas con
+  RLS forzado. La aplicación nunca se conecta con ese rol.
 - Nada se borra: las migraciones solo avanzan y el trigger de las tablas lo
   impide.
 - El respaldo diario cifrado a almacenamiento externo y la restauración de

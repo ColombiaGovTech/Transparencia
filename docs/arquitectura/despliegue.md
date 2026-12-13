@@ -161,7 +161,7 @@ Instalado en la VPS el 13 de diciembre de 2026 (UTC), antes de cargar cualquier 
 | Registros | `log_statement=none`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0` |
 | Migraciones aplicadas | 7 por base: 3 del núcleo y 4 de módulos (`identidad`, `registro`, `ingesta`, `entregas`) |
 
-Los cinco roles se crean con `deploy/postgres/roles.sql`, no con las migraciones: `traza_admin` (administrador de migraciones, dueño de los objetos), `traza_conexion` (login de la aplicación), `traza_aplicacion` y `traza_publico` (sin login) y `traza_funciones` (dueño de funciones `SECURITY DEFINER`). Ninguno es superusuario y solo los dos primeros tienen login. `deploy/postgres/provision.sh` crea las bases, extensiones, permisos y contraseñas; `deploy/postgres/instalar.sh` instala y configura el clúster.
+Los cinco roles se crean con `deploy/postgres/roles.sql`, no con las migraciones: `traza_admin` (administrador de migraciones, dueño de los objetos), `traza_conexion` (login de la aplicación), `traza_aplicacion` y `traza_publico` (sin login) y `traza_funciones` (dueño de funciones `SECURITY DEFINER`). Ninguno es superusuario y solo los dos primeros tienen login. `traza_admin` tiene `BYPASSRLS` para que `pg_dump` pueda respaldar tablas con RLS forzado; la aplicación nunca usa ese rol. `deploy/postgres/provision.sh` crea las bases, extensiones, permisos y contraseñas; `deploy/postgres/instalar.sh` instala y configura el clúster.
 
 Como PostgreSQL separa roles por clúster y no por base, ambos entornos comparten los mismos nombres de rol y la misma contraseña de rol; la separación efectiva es por base y por URL de conexión. La separación estricta de credenciales por entorno queda pendiente.
 
