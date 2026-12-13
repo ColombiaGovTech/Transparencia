@@ -16,13 +16,8 @@ env:
 
 jobs:
   tests:
-    name: Tests (Python ${{ matrix.python }})
-    runs-on:
-      group: Default
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.13"]
+    name: Tests (Python 3.14)
+    runs-on: self-hosted
     services:
       db:
         image: postgis/postgis:18-3.7
@@ -50,10 +45,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Setup Python ${{ matrix.python }}
+      - name: Setup Python 3.14
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.14"
           cache: "pip"
           cache-dependency-path: |
             src/requirements.txt
@@ -111,7 +106,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: "pip"
           cache-dependency-path: src/requirements-dev.txt
       - run: |
@@ -127,7 +122,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: "pip"
           cache-dependency-path: src/requirements-dev.txt
       - run: |
@@ -143,7 +138,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - run: |
           python -m pip install --upgrade pip
           python -m pip install pip-audit==2.10.1
@@ -181,7 +176,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Package source
         run: |
           tar -czf api-source.tar.gz \
