@@ -441,6 +441,10 @@ def qr_del_comerciante(sesion: Sesion) -> dict[str, Any]:
         raise Prohibido("El QR lo ve solo el propio comerciante.")
     propios = [b for b in identidad.listar_beneficiarios(sesion) if b.get("usuario_id") == str(sesion.claims.usuario_id)]
     if not propios:
+        # Registro anulado: su QR se anuló con él. Se informa sin mostrar ninguno anterior (CL-3, CL-4).
+        historicos = sesion.repo("registro").listar("identificador_qr", incluir_anuladas=True)
+        if historicos:
+            return {"beneficiario_id": historicos[0]["beneficiario_id"], "codigo": None, "estado": "revocado"}
         raise NoEncontrado("La sesión no tiene un registro de comerciante.")
     beneficiario = propios[0]
     codigo = qr_vigente(sesion, UUID(beneficiario["id"]))

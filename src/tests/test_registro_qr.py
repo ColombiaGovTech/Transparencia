@@ -110,6 +110,16 @@ def test_revocar_exige_motivo_y_un_qr_vigente(personas, ids):
         assert registro.qr_del_comerciante(s) == {"beneficiario_id": ids.juan, "codigo": None, "estado": "revocado"}
 
 
+def test_al_anular_el_registro_su_qr_deja_de_identificarlo_y_se_informa(personas, ids):
+    codigo = vigente_de_juan(personas)
+    with datos.sesion(personas["entidad_a"]) as s:
+        s.repo("identidad").anular("beneficiario", ids.juan, "registro duplicado (FICTICIO)")
+    with datos.sesion(personas["comerciante_a"]) as s:
+        assert registro.qr_del_comerciante(s) == {"beneficiario_id": ids.juan, "codigo": None, "estado": "revocado"}
+    with datos.sesion(personas["entregador_a"]) as s:
+        assert registro.resolver_qr(s, codigo) is None  # CL-3
+
+
 def test_si_falla_la_emision_la_revocacion_no_se_completa(personas, ids, monkeypatch):
     viejo = vigente_de_juan(personas)
 
