@@ -14,11 +14,17 @@ ROL_ENTIDAD = "entidad"
 ROL_ENTREGADOR = "entregador"
 ROL_COMERCIANTE = "comerciante"
 ROL_ADMIN = "admin"
+ROL_CONSULTA = "consulta"
 
-ROLES: tuple[str, ...] = (ROL_ENTIDAD, ROL_ENTREGADOR, ROL_COMERCIANTE, ROL_ADMIN)
+ROLES: tuple[str, ...] = (ROL_ENTIDAD, ROL_ENTREGADOR, ROL_COMERCIANTE, ROL_ADMIN, ROL_CONSULTA)
 
-# Roles que operan el padrón de su organización (ven y escriben lo de su entidad).
-ROLES_DE_ENTIDAD: tuple[str, ...] = (ROL_ENTIDAD, ROL_ADMIN)
+# Roles que leen lo de su organización (traza.es_de_entidad en la base). `consulta`
+# solo lee: el veedor entra con él (decisión del 2026-12-12, CA-27).
+ROLES_DE_ENTIDAD: tuple[str, ...] = (ROL_ENTIDAD, ROL_ADMIN, ROL_CONSULTA)
+
+# Roles que operan el padrón de su organización: escriben y autorizan acciones
+# (traza.opera_su_organizacion en la base).
+ROLES_QUE_OPERAN: tuple[str, ...] = (ROL_ENTIDAD, ROL_ADMIN)
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +44,13 @@ class Claims:
         return self.rol is not None
 
     @property
+    def opera_su_organizacion(self) -> bool:
+        """Puede escribir y autorizar acciones en su organización: operador o administrador."""
+        return self.rol in ROLES_QUE_OPERAN and self.organizacion_id is not None
+
+    @property
     def es_de_entidad(self) -> bool:
+        """Lee lo de su organización: operador, administrador o consulta. No autoriza escrituras."""
         return self.rol in ROLES_DE_ENTIDAD and self.organizacion_id is not None
 
 

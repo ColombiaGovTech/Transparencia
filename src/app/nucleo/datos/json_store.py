@@ -421,7 +421,7 @@ class AccesoJson:
         if duracion <= timedelta(0) or duracion > timedelta(days=7):
             raise ValueError("Vigencia del enlace fuera de rango.")
         claims = self._s.claims
-        if not claims.es_de_entidad or claims.usuario_id is None:
+        if not claims.opera_su_organizacion or claims.usuario_id is None:
             return None
         m = self._membresia(usuario_id)
         if m is None or m["rol"] != "comerciante" or m["organizacion_id"] != str(claims.organizacion_id):

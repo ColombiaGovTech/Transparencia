@@ -117,7 +117,7 @@ TABLAS: dict[str, Tabla] = {
                 _id(),
                 Columna("usuario_id", "uuid", obligatoria=True),
                 _org(),
-                Columna("rol", "text", obligatoria=True, valores=("entidad", "entregador", "comerciante", "admin")),
+                Columna("rol", "text", obligatoria=True, valores=("entidad", "entregador", "comerciante", "admin", "consulta")),
                 Columna("nombre_visible", "text", obligatoria=True, no_vacio=True),
                 *_cola(),
             ),
