@@ -12,12 +12,22 @@ frontend/                     # Sitio Vite (demo "Hello World Colombia GovTech")
   vite.config.js
   package.json
   package-lock.json
-src/                          # API FastAPI
-  app/main.py                 # GET /api/health y /api/hello
+src/                          # API FastAPI (monolito modular)
+  app/main.py                 # /api/health, /api/hello y los routers de los módulos
   app/config.py               # Lee appsettings.json con recarga en caliente
   app/cors.py                 # CORS por Origin
-  requirements.txt            # fastapi, uvicorn
+  app/nucleo/                 # Lo común: configuración validada, datos, eventos, seudónimo, migrador
+  app/modulos/MODULO/         # Ocho módulos: contrato.py, rutas.py y migraciones/
+  app/datos_simulados/        # Datos ficticios en JSON (backend "json")
+  db/migraciones/             # SQL base del núcleo (roles, RLS, auditoría)
+  tests/                      # pytest
+  requirements.txt            # dependencias de la API
+  requirements-dev.txt        # pytest y httpx
   appsettings.example.json
+docker-compose.yml            # PostgreSQL con PostGIS local (127.0.0.1:54340)
+Makefile                      # make dev, db-up, migrar, sembrar, test
+scripts/                      # generador de los datos simulados
+docs/desarrollo/contratos.md  # Módulos, contratos, issues dueños y reglas de la capa de datos
 deploy/vps/
   bootstrap-vps.sh            # Aprovisionamiento inicial del VPS (root)
   transparencia-deploy.sh     # Wrapper instalado en /usr/local/sbin
@@ -79,18 +89,91 @@ npm run preview    # sirve el build
 
 ### API local (FastAPI)
 
-Requiere Python 3.11+. En PowerShell:
+Requiere Python 3.11 o superior. La API arranca con **datos simulados en archivos JSON, sin base de datos**. El entorno virtual va fuera del repositorio y de carpetas sincronizadas (OneDrive, Dropbox).
 
-```powershell
-cd src
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:APPSETTINGS_PATH="appsettings.example.json"
-uvicorn app.main:app --reload --port 5001
+```bash
+make instalar   # crea ~/.venvs/traza e instala src/requirements-dev.txt
+make dev        # http://127.0.0.1:5001/api/health
+make test       # todas las pruebas
 ```
 
-Endpoints locales: `http://127.0.0.1:5001/api/health` y `/api/hello`.
+Sin `make` (PowerShell):
+
+```powershell
+python -m venv $HOME\.venvs\traza
+& $HOME\.venvs\traza\Scripts\pip install -r src\requirements-dev.txt
+cd src
+$env:APPSETTINGS_PATH="appsettings.example.json"
+& $HOME\.venvs\traza\Scripts\python -m uvicorn app.main:app --reload --port 5001
+```
+
+Si existe `src/appsettings.json` (lo ignora git), `make dev` usa ese archivo; si no, `appsettings.example.json`. Sin ninguno, la API arranca con valores locales.
+
+#### Backend de datos, JSON o PostgreSQL
+
+`datos.backend` en `appsettings.json` elige dónde viven los datos. Los módulos no saben cuál está activo: piden una sesión a `app.nucleo.datos` y trabajan con el repositorio de su módulo. `/api/health` informa el backend activo en `datos.backend`.
+
+| Valor | Qué usa | Cuándo |
+| --- | --- | --- |
+| `"json"` (por defecto) | Los archivos de `src/app/datos_simulados/`, en memoria | Local, pruebas y staging mientras no haya base |
+| `"postgres"` | PostgreSQL con PostGIS y RLS real | Cuando la base esté disponible |
+
+Con `json`:
+
+- Los datos son ficticios y cada archivo lo declara en su encabezado. Hay uno por tabla: `organizaciones`, `usuarios`, `entregadores`, `beneficiarios`, `negocios`, `zonas`, `programas`, `jornadas`, `entregas` y `registros_ayuda`. Sus columnas son exactamente las de las tablas SQL, así que pasar a PostgreSQL es cargar esos mismos archivos con `make sembrar`.
+- Las escrituras viven en memoria. Con `datos.json_persistir` en `true` y una ruta en `datos.json_ruta_estado` (fuera del repositorio) se guardan en ese archivo, solo las filas que cambiaron. Los JSON de semilla nunca se reescriben. Para volver al estado inicial se borra el archivo de estado.
+- Las reglas son las mismas que en PostgreSQL: cada organización ve solo lo suyo, nada se borra (se anula con fecha, autor y motivo), la auditoría solo agrega y encadena su hash, y el documento y el contacto nunca están en claro.
+- Para regenerar los archivos de semilla: `make datos-simulados`.
+
+Para usar PostgreSQL en local:
+
+```bash
+make db-up       # docker compose: PostGIS 3.6 en 127.0.0.1:54340 (imagen multiarquitectura)
+make migrar      # aplica src/db/migraciones y las de cada módulo
+make sembrar     # carga los JSON simulados
+cp src/appsettings.example.json src/appsettings.json   # y poner "datos": {"backend": "postgres"}
+make dev
+```
+
+La credencial del administrador de la base solo se usa en `make migrar` y `make sembrar` (variable `TRAZA_ADMIN_DATABASE_URL`); no va en `appsettings.json`. La aplicación se conecta con el rol `traza_conexion`, que por sí mismo no lee nada: cada transacción asume el rol de aplicación y fija los claims. `make db-down` detiene la base y conserva el volumen.
+
+#### Sesión simulada
+
+Mientras el módulo identidad no entrega la autenticación real (issue 3), las rutas leen los claims de tres cabeceras. Solo existe con datos ficticios: el arranque la rechaza con `datos.backend` en `postgres` en producción, y se apaga con `seguridad.sesion_simulada` en `false`.
+
+| Cabecera | Valor |
+| --- | --- |
+| `X-Traza-Usuario` | `usuario_id` del usuario |
+| `X-Traza-Organizacion` | `organizacion_id` |
+| `X-Traza-Rol` | `entidad`, `entregador`, `comerciante` o `admin` |
+
+```bash
+curl http://127.0.0.1:5001/api/identidad/beneficiarios \
+  -H "X-Traza-Usuario: e0381089-5cca-5a3b-9a1f-aece60b587f6" \
+  -H "X-Traza-Organizacion: b595d26b-c236-58b1-baf0-af13cb3b461a" \
+  -H "X-Traza-Rol: entidad"
+```
+
+| Persona ficticia | Rol | `X-Traza-Usuario` | `X-Traza-Organizacion` |
+| --- | --- | --- | --- |
+| Analista de la Alcaldía | `entidad` | `e0381089-5cca-5a3b-9a1f-aece60b587f6` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
+| Administrador de la Alcaldía | `admin` | `68e45615-0412-5f7c-b9fa-0e88e6c0e4e0` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
+| Entregador | `entregador` | `f48cb050-c165-58d8-b2a1-b86f69fffc3b` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
+| Comerciante (Juan) | `comerciante` | `9779a7af-efa4-54cd-bfcc-594ab8a1234c` | `b595d26b-c236-58b1-baf0-af13cb3b461a` |
+| Analista de la Fundación | `entidad` | `b50b8d70-8574-5439-8ac8-191b34215405` | `8437789b-be36-5c2e-8f74-1974fa1e3deb` |
+
+Cada módulo expone hoy sus lecturas bajo `/api/MODULO/...` (por ejemplo `/api/identidad/beneficiarios`, `/api/registro/negocios`, `/api/observatorio/zonas`). Las respuestas nunca incluyen el seudónimo del documento, su versión de llave ni el contacto cifrado.
+
+#### Pruebas y migraciones
+
+```bash
+cd src && pytest                   # JSON siempre; PostgreSQL si hay base (make db-up)
+cd src && pytest -m "not postgres" # solo lo que no necesita base
+```
+
+Las pruebas de PostgreSQL se saltan, con el motivo en el resumen, si no hay base. Crean bases desechables `traza_test_*` a partir de una plantilla y las sueltan al terminar; la base de desarrollo no se toca. `TRAZA_TEST_ADMIN_URL` cambia el servidor de pruebas.
+
+Las migraciones son SQL numerado (`NNNN_descripcion.sql`) que solo avanza: primero `src/db/migraciones/` y luego `app/modulos/MODULO/migraciones/`. Una migración ya aplicada no se edita (se escribe otra) y ninguna puede usar DELETE, TRUNCATE ni DROP TABLE o COLUMN. Detalle de módulos y contratos en [docs/desarrollo/contratos.md](./docs/desarrollo/contratos.md).
 
 ### Consumo de la API desde la UI
 
@@ -120,7 +203,7 @@ Requisitos para que la UI vea los datos:
 
 | Ruta          | Descripción                                                        |
 | ------------- | ------------------------------------------------------------------ |
-| `/api/health` | Estado del servicio, ambiente y timestamp.                         |
+| `/api/health` | Estado del servicio, ambiente, timestamp y backend de datos activo. |
 | `/api/hello`  | Mensaje configurado en `appsettings.json` y features del ambiente. |
 
 ### Cómo se despliega
@@ -185,8 +268,14 @@ Convención de nombres:
 | `greeting`              | `greeting`               |
 | `features.debug`        | `features__debug`        |
 | `database.url`          | `database__url`          |
+| `datos.backend`         | `datos__backend`         |
+| `seguridad.sesion_simulada` | `seguridad__sesion_simulada` |
+| `seguridad.seudonimo.llaves.1` | `seguridad__seudonimo__llaves__1` |
+| `seguridad.cifrado.llaves.1` | `seguridad__cifrado__llaves__1` |
 
 - Las claves anidadas se separan con `__`.
+- Al arrancar, la API valida las claves obligatorias. Si falta alguna se detiene y registra solo sus nombres, nunca sus valores.
+- Las llaves de `appsettings.example.json` son de ejemplo y no protegen nada. Con `datos.backend` en `postgres` en producción, el arranque las rechaza.
 - Las claves del template sin variable conservan su valor.
 - Las variables que no existen como clave en el template se ignoran (`VPS_HOST`, `VPS_USER`, etc.).
 - Los valores se convierten automáticamente: `true`/`false` → booleano, números → número, el resto → string.
