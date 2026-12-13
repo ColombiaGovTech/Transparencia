@@ -38,6 +38,7 @@ FUNCIONES_DEL_DUENO = {
     "acceso_buscar_cuenta", "acceso_registrar_fallo", "acceso_resolver_sesion",
     "acceso_abrir_sesion", "acceso_cerrar_sesion",
     "acceso_emitir_enlace", "acceso_consumir_enlace", "acceso_sesion_sin_clave", "acceso_crear_clave",
+    "resolver_qr", "anular_qr_del_beneficiario",
     "acceso_tomar_membresia",
     "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano",
 }

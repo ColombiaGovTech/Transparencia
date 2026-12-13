@@ -94,6 +94,14 @@ def _del_comerciante(c: Claims, f: Fila, x: Contexto) -> bool:
     )
 
 
+def _qr_del_comerciante(c: Claims, f: Fila, x: Contexto) -> bool:
+    """El QR del beneficiario del comerciante de la sesión. Nadie más lo ve ni lo escribe (#12 CA-18, #24 CA-8)."""
+    return (
+        c.rol == ROL_COMERCIANTE and c.usuario_id is not None
+        and f.get("beneficiario_id") in x.beneficiarios_del_usuario(str(c.usuario_id))
+    )
+
+
 def _admin_de_la_organizacion(c: Claims, f: Fila, x: Contexto) -> bool:
     return c.rol == ROL_ADMIN and c.organizacion_id is not None and f.get("organizacion_id") == str(c.organizacion_id)
 
@@ -131,6 +139,7 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
         _de_entidad,
     ),
     "zona": (lambda c, f, x: c.rol is not None, None),
+    "identificador_qr": (_qr_del_comerciante, _qr_del_comerciante),
 }
 
 
