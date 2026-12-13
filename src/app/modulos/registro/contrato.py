@@ -80,6 +80,16 @@ def _resolver_zona(sesion: Sesion, ubicacion: dict[str, Any] | None) -> str | No
     return None
 
 
+MENSAJE_BENEFICIARIO_NO_DISPONIBLE = "El beneficiario no existe o no está disponible para esta sesión."
+
+
+def _exigir_beneficiario_visible(sesion: Sesion, beneficiario_id: UUID | str) -> None:
+    """Falla con el mismo `NoEncontrado` si el beneficiario no se ve, está anulado o no existe (#43)."""
+    beneficiario = identidad.obtener_beneficiario(sesion, beneficiario_id)
+    if beneficiario is None or beneficiario.get("anulado_en") is not None:
+        raise NoEncontrado(MENSAJE_BENEFICIARIO_NO_DISPONIBLE)
+
+
 def registrar_negocio(
     sesion: Sesion,
     *,
@@ -93,10 +103,15 @@ def registrar_negocio(
     `ubicacion` es un punto GeoJSON. La zona la asigna mediante la malla de zonas del
     módulo observatorio; si no hay zona que contenga el punto, queda `zona_codigo=None`
     y el registro se completa igual (CA-14). La ubicación exacta no sale de la base.
+
+    El beneficiario debe ser visible para quien registra: uno de otra organización, uno anulado o uno
+    que no existe se rechazan con el mismo `NoEncontrado`, para que la respuesta no diga cuál de los
+    tres es (la llave foránea no pasa por RLS y sin esta comprobación serviría de oráculo).
     """
     nombre_limpio = (nombre or "").strip()
     if not nombre_limpio:
         raise ValorInvalido("El nombre del negocio es obligatorio.")
+    _exigir_beneficiario_visible(sesion, beneficiario_id)
     actividad_limpia = actividad.strip() if isinstance(actividad, str) and actividad.strip() else None
     zona_codigo = _resolver_zona(sesion, ubicacion)
     org_id: UUID | str | None = sesion.claims.organizacion_id
