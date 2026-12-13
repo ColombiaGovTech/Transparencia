@@ -8,7 +8,7 @@ import { Encabezado } from "./encabezado.jsx";
 import { agruparPorArchivo } from "./importaciones-datos.js";
 import { TEXTOS } from "./roles.js";
 
-const RUTA = "/api/ingesta/registros-ayuda";
+const RUTA = "/api/ingesta/registros-ayuda?incluir_anuladas=true"; // los anulados también cuentan
 
 export default function Importaciones() {
   const { estado, datos, error, consultadoEn, recargar } = usarConsulta(RUTA);
@@ -18,8 +18,8 @@ export default function Importaciones() {
       <Encabezado titulo="Importaciones" />
       {estado === "cargando" && <Cargando mensaje="Cargando importaciones…" />}
       {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} />}
-      {datos && grupos.length === 0 && <Vacio>{TEXTOS.vacio}</Vacio>}
-      {grupos.length > 0 && (
+      {datos && estado !== "error" && grupos.length === 0 && <Vacio>{TEXTOS.vacio}</Vacio>}
+      {estado !== "error" && grupos.length > 0 && (
         <>
           <p className="m-0 mb-2 text-sm text-secundario">
             {formatearNumero(grupos.length)} {grupos.length === 1 ? "archivo" : "archivos"}
@@ -49,7 +49,7 @@ export default function Importaciones() {
           </div>
         </>
       )}
-      {datos && (
+      {datos && estado !== "error" && (
         <Procedencia>
           Fuente: API de TRAZA, GET {RUTA}, agrupado por archivo de origen. Datos ficticios. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).
         </Procedencia>

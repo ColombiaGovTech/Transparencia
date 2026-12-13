@@ -41,17 +41,10 @@ test("el portal admite los tres roles de entidad y ningún otro (CA-5)", () => {
   }
 });
 
-test("entidad y admin ven todas las áreas; consulta solo las de lectura (CA-1, CA-4)", () => {
+test("los tres roles de entidad ven las pantallas de lectura, como la API (CA-1, #47)", () => {
   const todas = area.paginas.map((p) => p.ruta);
-  assert.deepEqual(menu("entidad"), todas);
-  assert.deepEqual(menu("admin"), todas);
-  const consulta = menu("consulta");
-  for (const r of ["importaciones", "coincidencias", "puntaje"]) {
-    assert.ok(!consulta.includes(r), `consulta no ve ${r} en el menú`);
-    assert.equal(destino("consulta", r), "denegada", `consulta recibe acceso denegado en ${r}`);
-  }
-  for (const r of ["inicio", "registros-ayuda", "jornadas", "entregas", "mapa-operativo"]) assert.ok(consulta.includes(r), r);
-  assert.deepEqual(QUE_OPERAN, ["entidad", "admin"]);
+  for (const rol of ["entidad", "admin", "consulta"]) assert.deepEqual(menu(rol), todas, rol);
+  assert.deepEqual(QUE_OPERAN, ["entidad", "admin"], "las acciones de los issues de cada función quedan para estos roles");
 });
 
 test("una cuenta sin rol no entra a ningún área del portal (CL-5)", () => {
@@ -60,8 +53,14 @@ test("una cuenta sin rol no entra a ningún área del portal (CL-5)", () => {
   assert.equal(destino(null, "inicio"), "denegada");
 });
 
-test("el estado vacío conserva el texto fijado (CL-4)", () => {
+test("los textos fijados del issue están literales en el código (CL-2, CL-4, CL-5, CL-7, CA-4)", async () => {
   assert.equal(TEXTOS.vacio, "Todavía no hay registros en esta área.");
+  const leer = (...p) => readFile(path.join(src, ...p), "utf8");
+  assert.ok((await leer("comun", "api.js")).includes('"Su sesión venció. Inicie sesión de nuevo."'), "CL-2 en api.js");
+  assert.ok((await leer("comun", "ui", "estado.jsx")).includes('"No pudimos conectar con el servidor. Intente de nuevo."'), "CL-7");
+  const app = await leer("comun", "aplicacion.jsx");
+  assert.ok(app.includes("Su cuenta no tiene un rol asignado en esta organización. Pida a la persona que administra su organización que le asigne uno."), "CL-5");
+  assert.ok(app.includes('titulo="Acceso denegado"'), "CA-4");
 });
 
 test("ningún archivo del área trae datos, HTML crudo ni un botón Borrar", async () => {

@@ -22,11 +22,11 @@ export default function Inicio() {
 
   return (
     <section aria-labelledby="titulo-pagina">
+      {!datos || estado === "error" ? <Encabezado titulo="Inicio" /> : <Encabezado titulo={organizacion?.nombre ?? "Organización sin nombre registrado"} />}
       {estado === "cargando" && !datos && <Cargando mensaje="Cargando su organización…" />}
       {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} />}
-      {datos && (
+      {datos && estado !== "error" && (
         <>
-          <Encabezado titulo={organizacion?.nombre ?? "Organización sin nombre registrado"} />
           <p className="text-secundario">
             {sesion?.nombre} · {nombreDeRol(sesion?.rol)}.
             {sesion?.rol === "consulta" && " Este rol consulta la información de la organización y no la modifica."}

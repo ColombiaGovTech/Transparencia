@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.main import crear_app
 from app.nucleo.claims import Claims
 
-# Listados que abre el portal (una página por ruta; ver frontend/src/entidad/catalogo.js).
+# Listados que abre el portal (una página por ruta; ver frontend/src/entidad/area.js).
 LISTADOS = (
     "/api/identidad/organizaciones",
     "/api/ingesta/registros-ayuda",
@@ -117,3 +117,11 @@ def test_peticiones_simultaneas_de_dos_entidades_no_se_cruzan(api, personas, ids
 
     with ThreadPoolExecutor(max_workers=8) as grupo:
         assert all(grupo.map(pedir, trabajos))
+
+
+@pytest.mark.parametrize("ruta", LISTADOS)
+def test_consulta_lee_solo_lo_de_su_entidad(api, ids, consulta_a, ruta):
+    """El veedor (rol consulta, #47) lee las pantallas del portal, y solo con lo de su organización."""
+    r = api.get(ruta, headers=cabeceras(consulta_a))
+    assert r.status_code == 200, r.text
+    assert all(org_de(f, ruta) == ids.org_a for f in r.json()["datos"])
