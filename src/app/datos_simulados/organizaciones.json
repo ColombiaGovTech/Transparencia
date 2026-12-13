@@ -29,6 +29,24 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "nombre": "Secretaría Ficticia de Desarrollo Económico de Pereira (FICTICIO)",
+      "tipo": "alcaldia",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "nombre": "Secretaría Ficticia de Desarrollo Económico de Manizales (FICTICIO)",
+      "tipo": "alcaldia",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

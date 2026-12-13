@@ -38,11 +38,14 @@ def test_el_corte_publico_se_cachea_un_intervalo_y_no_pone_cookies(api):
 def test_el_corte_trae_totales_por_ciudad_con_la_supresion_aplicada(api):
     corte = api.get("/api/observatorio/cifras").json()
     assert corte["ciudades"], "faltan los totales por ciudad"
+    desgloses = [f["valor"] for c in corte["ciudades"] for filas in c.get("desgloses", {}).values() for f in filas]
     for fila in [*corte["datos"], *corte["ciudades"]]:
         for clave, valor in fila.items():
-            if clave in ("zona_codigo", "ciudad"):
+            if clave in ("zona_codigo", "ciudad", "desgloses"):
                 continue
             assert valor in SUPRIMIDAS or (isinstance(valor, int) and (valor == 0 or valor >= corte["k"])), (clave, valor)
+    for valor in desgloses:
+        assert valor in SUPRIMIDAS or (isinstance(valor, int) and valor >= corte["k"]), valor
 
 
 def test_la_geometria_del_corte_es_la_que_sirve_el_sitio(api):

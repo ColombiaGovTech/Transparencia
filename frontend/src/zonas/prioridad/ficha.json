@@ -1,0 +1,15 @@
+{
+  "metodo_version": "hex400-v1",
+  "corte": "2026-12-12",
+  "radio_m": 400,
+  "pesos": {
+    "negocios": 0.4,
+    "vulnerabilidad": 0.3,
+    "golpe": 0.3
+  },
+  "fuentes_por_ciudad": {
+    "Cali": "DANE (negocios 2021, IPM, censo 2018); daño: Microsoft, ICube-SERTIT y evaluación satelital Cali (datos.gov.co); USGS",
+    "Pereira": "DANE (negocios 2021, IPM, censo 2018); daño: Microsoft, ICube-SERTIT y habitabilidad Alcaldía de Pereira; USGS",
+    "Manizales": "DANE (negocios 2021, IPM, censo 2018); daño: UNOSAT, ICube-SERTIT y encuesta Cámara de Comercio de Manizales; USGS"
+  }
+}

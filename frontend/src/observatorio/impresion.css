@@ -1,0 +1,8 @@
+/* Informe impreso o guardado como PDF desde "Imprimir o guardar PDF": solo el contenido del
+   observatorio, sin menú ni controles, y con los mapas y tablas sin cortes a mitad de fila. */
+@media print {
+  .franja, nav, .no-imprimir, .leaflet-control-container { display: none !important; }
+  body { background: #ffffff; }
+  figure, tr, li { break-inside: avoid; }
+  a[href]::after { content: none !important; }
+}

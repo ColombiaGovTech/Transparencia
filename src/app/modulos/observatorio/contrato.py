@@ -12,7 +12,7 @@ corte válido. El real lo calcula la base y lo guarda en una tabla propia.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -22,6 +22,8 @@ from . import _calculo, geometria
 
 ISSUES = (14, 20)
 VERSION_DEL_CORTE = "simulado-1"
+TIPOS_DE_ENTIDAD = {"alcaldia": "Alcaldía o secretaría municipal", "fundacion": "Fundación", "gobernacion": "Gobernación",
+                    "nacional": "Entidad nacional", "ciudadania": "Registro ciudadano"}
 
 
 def listar_zonas(sesion: Sesion) -> list[Fila]:
@@ -49,6 +51,10 @@ def _hechos(sesion: Sesion) -> dict[str, Any]:
     filas_de_zona: list[Fila] = []
     negocios: dict[str, tuple[str, str]] = {}  # por id: lo del registro ciudadano lo ven todas las entidades
     con_entrega_confirmada: set[str] = set()
+    desgloses: list[tuple[str, str, str, str, str]] = []  # (ciudad, dimensión, categoría, persona, grupo)
+    nombres_org: dict[str, str] = {}
+    con_alguna_entrega: set[str] = set()    # programada, reportada o confirmada: "con apoyo" del embudo
+    con_entrega_hecha: set[str] = set()     # reportada o confirmada: "entregados" del embudo
     entregas_hechas: list[tuple[str, str, str]] = []
     for _, s in simulacion.sesiones_por_organizacion(sesion):
         if not zonas:
@@ -65,11 +71,32 @@ def _hechos(sesion: Sesion) -> dict[str, Any]:
             if jornada is None or grupo is None or e["beneficiario_id"] not in persona:
                 continue
             entregas_hechas.append((jornada["zona_codigo"], grupo, persona[e["beneficiario_id"]]))
+            con_alguna_entrega.add(persona[e["beneficiario_id"]])
+            ciudad = zonas.get(jornada["zona_codigo"])
+            if ciudad and grupo in ("entregas_reportadas", "entregas_confirmadas"):
+                quien = persona[e["beneficiario_id"]]
+                programa = entregas.obtener_programa(s, jornada["programa_id"])
+                org_id = str(jornada["organizacion_id"])
+                if org_id not in nombres_org:
+                    org = identidad.obtener_organizacion(s, org_id)
+                    # Por tipo de entidad, no por nombre: el corte público no lleva textos de registros.
+                    nombres_org[org_id] = TIPOS_DE_ENTIDAD.get(org["tipo"], "Otra entidad") if org else "sin dato"
+                fecha = date.fromisoformat(str(jornada["fecha"])[:10])
+                lunes = fecha - timedelta(days=fecha.weekday())
+                desgloses += [
+                    (ciudad, "que", programa["tipo_apoyo"] if programa else "sin dato", quien, grupo),
+                    (ciudad, "quien_entrega", nombres_org[org_id], quien, grupo),
+                    (ciudad, "cuando", f"Semana del {lunes.isoformat()}", quien, grupo),
+                ]
+            if grupo in ("entregas_reportadas", "entregas_confirmadas"):
+                con_entrega_hecha.add(persona[e["beneficiario_id"]])
             if e["estado"] == "confirmada":
                 con_entrega_confirmada.add(persona[e["beneficiario_id"]])
     pares = list(negocios.values())
     atendidas = {(z, p) for z, p in pares if p in con_entrega_confirmada}
-    return {"zonas": zonas, "negocios": pares, "atendidas": atendidas, "entregas": entregas_hechas, "filas_de_zona": filas_de_zona}
+    con_apoyo = {(z, p) for z, p in pares if p in con_alguna_entrega}
+    con_entrega = {(z, p) for z, p in pares if p in con_entrega_hecha}
+    return {"zonas": zonas, "negocios": pares, "atendidas": atendidas, "con_apoyo": con_apoyo, "con_entrega": con_entrega, "desgloses": desgloses, "entregas": entregas_hechas, "filas_de_zona": filas_de_zona}
 
 
 def _publicar(sesion: Sesion) -> dict[str, Any]:

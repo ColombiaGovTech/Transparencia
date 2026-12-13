@@ -638,8 +638,12 @@ def test_las_marcas_de_anulacion_las_pone_quien_anula_en_los_dos_backends(entorn
 
 
 def test_la_lista_de_receptoras_es_del_admin_y_trae_solo_id_nombre_y_tipo(entorno, ids, semilla, personas, admin_a, admin_b):
-    fundacion = next(f for f in semilla["organizacion"] if f["id"] == ids.org_b)
-    esperado = [{"id": ids.org_b, "nombre": fundacion["nombre"], "tipo": fundacion["tipo"]}]
+    def receptoras_de(propia: str) -> list[dict]:
+        """Todas las organizaciones vigentes de la semilla menos la propia y el registro ciudadano, por nombre."""
+        filas = [f for f in semilla["organizacion"] if f["id"] != propia and f["tipo"] != "ciudadania" and not f["anulado_en"]]
+        return [{"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"]} for f in sorted(filas, key=lambda f: f["nombre"])]
+
+    esperado = receptoras_de(ids.org_a)
 
     def lista(claims: Claims) -> list[dict]:
         with entorno.sesion(claims) as s:
@@ -647,8 +651,8 @@ def test_la_lista_de_receptoras_es_del_admin_y_trae_solo_id_nombre_y_tipo(entorn
 
     assert lista(admin_a) == esperado, "ni la propia ni el registro ciudadano"
     tercera = entorno.crear_organizacion("Aaa tercera (FICTICIA)")
-    assert [f["id"] for f in lista(admin_a)] == [tercera, ids.org_b], "por nombre"
-    assert [f["id"] for f in lista(admin_b)] == [tercera, ids.org_a]
+    assert [f["id"] for f in lista(admin_a)] == [tercera, *(f["id"] for f in esperado)], "por nombre"
+    assert [f["id"] for f in lista(admin_b)] == [tercera, *(f["id"] for f in receptoras_de(ids.org_b))]
     entorno.anular_organizacion(tercera)
     assert lista(admin_a) == esperado, "una organización anulada no recibe"
     for claims in (personas["entidad_a"], de(ids.org_a, "consulta"), personas["entregador_a"], personas["comerciante_a"], SIN_CLAIMS):

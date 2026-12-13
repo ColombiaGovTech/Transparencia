@@ -216,7 +216,7 @@ def test_la_ruta_publica_responde_sin_sesion_y_solo_con_agregados(api):
     r = api.get("/api/observatorio/cifras")
     assert r.status_code == 200
     cuerpo = r.json()
-    assert cuerpo["k"] == 5 and cuerpo["total"] == 7 and cuerpo["simulado"] is True
+    assert cuerpo["k"] == 5 and cuerpo["total"] == 21 and cuerpo["simulado"] is True
     assert {"zona_codigo", "ciudad", *_calculo.METRICAS} == set(cuerpo["datos"][0])
     for zona in cuerpo["datos"]:
         for m in _calculo.METRICAS:
@@ -243,3 +243,161 @@ def test_publicar_por_la_api_exige_una_entidad(api, personas):
     assert api.post("/api/observatorio/cortes", headers=cab(personas["comerciante_a"])).status_code == 403
     r = api.post("/api/observatorio/cortes", headers=cab(personas["entidad_a"]))
     assert r.status_code == 201 and r.json()["publicado"] is True and r.json()["problemas"] == []
+
+
+# ------------------------------------------------- embudo por ciudad (pasos I4 y C2)
+
+def embudo(c, ciudad: str = "Cali") -> dict:
+    total = next(x for x in c["ciudades"] if x["ciudad"] == ciudad)["cifras"]
+    return {m: total[m] for m in _calculo.EMBUDO}
+
+
+def corte_con_embudo(registradas: int, con_apoyo: int, con_entrega: int, atendidas: int):
+    """Una ciudad de dos zonas grandes; cada paso del embudo toma a los primeros del anterior."""
+    negocios = personas_en("Z1", registradas)
+    zonas = {"Z1": "Cali"}
+    return _calculo.calcular(
+        zonas, negocios, set(negocios[:atendidas]), [], 5,
+        con_apoyo=set(negocios[:con_apoyo]), con_entrega=set(negocios[:con_entrega]),
+    )
+
+
+def test_el_embudo_cuenta_personas_y_cada_paso_cabe_en_el_anterior():
+    c = corte_con_embudo(30, 24, 18, 12)
+    assert [v["valor"] for v in embudo(c).values()] == [30, 24, 18, 12]
+    assert _calculo.verificar(c) == []
+
+
+def test_el_embudo_usa_las_mismas_celdas_de_la_tira_de_la_ciudad():
+    c = corte_con_embudo(30, 24, 18, 12)
+    total = c["ciudades"][0]["cifras"]
+    assert embudo(c)["personas_registradas"] is total["personas_registradas"]
+    assert embudo(c)["personas_atendidas"] is total["personas_atendidas"]
+
+
+def test_un_paso_a_menos_de_cinco_personas_del_anterior_oculta_los_dos_pasos_del_medio():
+    c = corte_con_embudo(28, 24, 13, 13)
+    pasos = embudo(c)
+    for m in _calculo.SOLO_CIUDAD:
+        assert pasos[m]["valor"] is None and pasos[m]["etiqueta"] == "reservado"
+    assert [pasos[m]["valor"] for m in ("personas_registradas", "personas_atendidas")] == [28, 13]
+    assert _calculo.verificar(c) == []
+
+
+def test_ante_una_diferencia_chica_se_protege_el_paso_del_medio_y_la_tira_conserva_lo_confirmado():
+    c = corte_con_embudo(30, 20, 15, 12)
+    assert embudo(c)["personas_con_entrega"]["suprimida"] == _calculo.COMPLEMENTO
+    assert c["ciudades"][0]["cifras"]["personas_atendidas"]["valor"] == 12
+    assert _calculo.verificar(c) == []
+
+
+def test_si_lo_confirmado_se_protege_en_la_tira_el_embudo_tampoco_lo_publica():
+    c = corte_con_embudo(8, 8, 8, 5)
+    assert c["ciudades"][0]["cifras"]["personas_atendidas"]["valor"] is None
+    assert embudo(c)["personas_atendidas"]["valor"] is None
+    assert _calculo.verificar(c) == []
+
+
+def test_los_pasos_del_medio_no_se_publican_por_zona():
+    c = corte_con_embudo(30, 24, 18, 12)
+    for z in c["zonas"]:
+        assert not set(_calculo.SOLO_CIUDAD) & set(z["cifras"])
+
+
+def test_la_prueba_de_reidentificacion_detecta_una_diferencia_chica_en_el_embudo():
+    c = corte_con_embudo(30, 24, 18, 12)
+    c["ciudades"][0]["cifras"]["personas_con_entrega"] = {"valor": 21, "etiqueta": "21", "suprimida": None}
+    assert any("personas_con_apoyo menos personas_con_entrega deja 3" in p for p in _calculo.verificar(c))
+
+
+def test_pereira_y_manizales_tienen_zonas_y_embudo_en_el_corte_de_la_semilla(personas):
+    with datos.sesion(personas["entidad_a"]) as s:
+        resultado = observatorio.publicar_corte(s)
+    assert resultado["publicado"] and resultado["problemas"] == []
+    c = resultado["corte"]
+    assert {x["ciudad"] for x in c["ciudades"]} == {"Cali", "Manizales", "Pereira"}
+    for ciudad in ("Pereira", "Manizales"):
+        assert sum(1 for z in c["zonas"] if z["ciudad"] == ciudad) == 7
+    assert [v["valor"] for v in embudo(c, "Pereira").values()] == [29, 29, 21, 16]
+    manizales = embudo(c, "Manizales")
+    assert [manizales[m]["etiqueta"] for m in _calculo.SOLO_CIUDAD] == ["reservado", "reservado"]
+    assert [manizales[m]["valor"] for m in ("personas_registradas", "personas_atendidas")] == [28, 13]
+
+
+def test_un_total_oculto_no_se_reconstruye_sumando_las_zonas():
+    """Revisión del 13-dic: confirmados de la ciudad ocultos y zonas 5, 0 y 6 publicadas dejaban sumar 11."""
+    zonas = {"Z1": "X", "Z2": "X", "Z3": "X"}
+    negocios = personas_en("Z1", 5) + personas_en("Z2", 2) + personas_en("Z3", 6)
+    conf = set(personas_en("Z1", 5) + personas_en("Z3", 6))
+    rep = set(personas_en("Z2", 2))
+    entregas_ = [(z, "entregas_confirmadas", p) for z, p in conf] + [(z, "entregas_reportadas", p) for z, p in rep]
+    c = _calculo.calcular(zonas, negocios, conf, entregas_, 5, con_apoyo=conf | rep, con_entrega=conf | rep)
+    assert _calculo.verificar(c) == []
+    ciudad = c["ciudades"][0]["cifras"]["personas_atendidas"]
+    if ciudad["valor"] is None:
+        assert any(z["cifras"]["personas_atendidas"]["valor"] is None for z in c["zonas"])
+
+
+def test_las_cotas_de_las_entregas_no_dejan_deducir_un_grupo_chico():
+    """Revisión del 13-dic: registrados 28, con apoyo reservado y 24 entregas dejaban deducir exactamente 4."""
+    conocidos = {"personas_registradas": 28, "personas_con_apoyo": None, "personas_con_entrega": 13, "personas_atendidas": 13,
+                 "entregas_programadas": 11, "entregas_reportadas": 0, "entregas_confirmadas": 13}
+    conocidos["personas_con_entrega"] = None
+    assert _calculo.fugas_del_embudo(conocidos, {"personas_con_apoyo", "personas_con_entrega"}, 5) == []
+    # Con 27 entregas y nada más oculto, la diferencia exacta con registrados sí queda a la vista.
+    exacto = {**conocidos, "personas_con_apoyo": None, "personas_con_entrega": 27, "personas_atendidas": 27,
+              "entregas_programadas": 0, "entregas_reportadas": 0, "entregas_confirmadas": 27}
+    assert _calculo.fugas_del_embudo(exacto, {"personas_con_apoyo"}, 5)
+
+
+@pytest.mark.parametrize("semilla", range(300))
+def test_ningun_corte_al_azar_deja_deducir_un_grupo_chico(semilla):
+    import random
+    azar = random.Random(semilla)
+    zonas = {f"Z{i}": "X" for i in range(azar.randint(1, 4))}
+    negocios, atendidas, apoyo, entrega, entregas_ = [], set(), set(), set(), []
+    for z in zonas:
+        for n in range(azar.choice([0, 1, 2, 3, 5, 6, 8, 12])):
+            persona = (z, f"{z}-{n}")
+            negocios.append(persona)
+            estado = azar.choice(["-", "p", "r", "c", "c"])
+            if estado != "-":
+                apoyo.add(persona)
+                grupo = {"p": "entregas_programadas", "r": "entregas_reportadas", "c": "entregas_confirmadas"}[estado]
+                entregas_.append((z, grupo, persona[1]))
+            if estado in "rc" and estado != "-":
+                entrega.add(persona)
+            if estado == "c":
+                atendidas.add(persona)
+    desgloses = [("X", dim, azar.choice(["a", "b", "c"]), p, g) for z, g, p in entregas_ if g != "entregas_programadas"
+                 for dim in _calculo.DESGLOSES]
+    c = _calculo.calcular(zonas, negocios, atendidas, entregas_, 5, con_apoyo=apoyo, con_entrega=entrega, desgloses=desgloses)
+    assert _calculo.verificar(c) == []
+
+
+def test_el_desglose_de_entregas_cuida_k_y_no_deja_restar_contra_el_total():
+    hechos = ([("X", "que", "kit", f"a{i}", "entregas_confirmadas") for i in range(8)]
+              + [("X", "que", "bono", f"b{i}", "entregas_confirmadas") for i in range(3)])
+    d = _calculo.desglosar(hechos, {"X": 11}, 5)["X"]["que"]
+    por = {f["categoria"]: f for f in d}
+    assert por["bono"]["etiqueta"] == "menos de 5"
+    assert por["kit"]["valor"] is None, "11 menos 8 dejaría 3: se oculta también la más pequeña publicada"
+
+
+def test_el_corte_de_la_semilla_responde_que_quien_y_cuando_sin_nombres(personas):
+    with datos.sesion(personas["entidad_a"]) as s:
+        resultado = observatorio.publicar_corte(s)
+    assert resultado["publicado"] and resultado["problemas"] == []
+    pereira = next(c for c in resultado["corte"]["ciudades"] if c["ciudad"] == "Pereira")
+    assert set(pereira["desgloses"]) == set(_calculo.DESGLOSES)
+    assert [f["categoria"] for f in pereira["desgloses"]["quien_entrega"]] == ["Alcaldía o secretaría municipal"]
+    assert "FICTICIO" not in json.dumps(resultado["corte"], ensure_ascii=False)
+
+
+def test_sin_total_en_la_tira_ninguna_dimension_sale_completa():
+    """Cali, 13-dic: "qué" sumaba 28 y dejaba deducir 3 reportadas que la tira mostraba como "menos de 5"."""
+    hechos = ([("X", "que", "bono", f"a{i}", "c") for i in range(12)] + [("X", "que", "kit", f"b{i}", "c") for i in range(10)]
+              + [("X", "quien_entrega", "Alcaldía", f"a{i}", "c") for i in range(22)])
+    d = _calculo.desglosar(hechos, {"X": None}, 5)["X"]
+    for dim in ("que", "quien_entrega"):
+        assert any(f["valor"] is None for f in d[dim] if f["etiqueta"] != "0")

@@ -54,11 +54,13 @@ def lee_a(api, claims: Claims, ids) -> int:
 def test_el_admin_escoge_la_receptora_de_una_lista_con_id_nombre_y_tipo(api, ids, personas, admin_a, admin_b):
     r = api.get("/api/identidad/receptoras-de-concesion", headers=cab(admin_a))
     assert r.status_code == 200
-    (fundacion,) = r.json()["datos"]
-    assert set(fundacion) == {"id", "nombre", "tipo"} and fundacion["id"] == ids.org_b
-    assert r.json()["total"] == 1, "ni la propia organización ni el registro ciudadano"
-    de_b = api.get("/api/identidad/receptoras-de-concesion", headers=cab(admin_b)).json()["datos"]
-    assert [f["id"] for f in de_b] == [ids.org_a]
+    receptoras = r.json()["datos"]
+    assert all(set(f) == {"id", "nombre", "tipo"} for f in receptoras)
+    ids_a = {f["id"] for f in receptoras}
+    assert ids.org_b in ids_a and r.json()["total"] == len(receptoras)
+    assert ids.org_a not in ids_a and ids.org_ciudadana not in ids_a, "ni la propia organización ni el registro ciudadano"
+    de_b = {f["id"] for f in api.get("/api/identidad/receptoras-de-concesion", headers=cab(admin_b)).json()["datos"]}
+    assert ids.org_a in de_b and ids.org_b not in de_b and ids.org_ciudadana not in de_b
     for quien in (personas["entidad_a"], de(ids.org_a, "consulta"), personas["entregador_a"], personas["comerciante_a"]):
         assert api.get("/api/identidad/receptoras-de-concesion", headers=cab(quien)).json() == {"datos": [], "total": 0}, quien.rol
 

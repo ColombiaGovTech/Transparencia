@@ -110,3 +110,86 @@ test("el intervalo de renovación es el max-age de la API (ADR 0010)", async () 
   const segundos = Number(/INTERVALO_SEGUNDOS = (\d+)/.exec(rutas)?.[1]);
   assert.equal(d.INTERVALO_CORTE_MS, segundos * 1000);
 });
+
+test("embudo: cinco pasos, verificados sin dato y barra solo para números", () => {
+  const pasos = d.pasosDe({ personas_registradas: 28, personas_con_apoyo: "reservado", personas_con_entrega: 13, personas_atendidas: 13 });
+  assert.deepEqual(pasos.map((p) => p.titulo), ["Registrados", "Verificados", "Con apoyo", "Entregados", "Confirmados por quien recibe"]);
+  assert.equal(d.textoDeCifra(pasos[1].valor), "sin dato");
+  assert.equal(pasos[1].ancho, null);
+  assert.equal(d.textoDeCifra(pasos[2].valor), d.DATO_PROTEGIDO);
+  assert.equal(pasos[2].ancho, null, "una cifra protegida no se dibuja como barra");
+  assert.deepEqual([pasos[0].ancho, pasos[3].ancho, pasos[4].ancho], [100, 46, 46]);
+});
+
+test("embudo: sin registrados publicados no hay barras", () => {
+  const pasos = d.pasosDe({ personas_registradas: "menos de 5", personas_con_apoyo: 0, personas_con_entrega: 0, personas_atendidas: 0 });
+  assert.ok(pasos.every((p) => p.ancho === null));
+});
+
+test("cada ciudad tiene su límite municipal oficial con DIVIPOLA y fuente, y nada más", async () => {
+  const carpeta = path.join(src, "zonas", "limites");
+  const esperado = { cali: "76001", pereira: "66001", manizales: "17001" };
+  const archivos = (await readdir(carpeta)).filter((f) => f.endsWith(".geojson")).sort();
+  assert.deepEqual(archivos, ["cali.geojson", "manizales.geojson", "pereira.geojson"]);
+  for (const archivo of archivos) {
+    const g = JSON.parse(await readFile(path.join(carpeta, archivo), "utf8"));
+    assert.equal(g.features.length, 1);
+    const p = g.features[0].properties;
+    assert.deepEqual(Object.keys(p).sort(), ["consultado", "divipola", "fuente", "municipio", "simplificacion"]);
+    assert.equal(p.divipola, esperado[archivo.replace(".geojson", "")]);
+    assert.match(p.fuente, /^DANE, Marco Geoestadístico Nacional/);
+  }
+});
+
+const ex = await import(pathToFileURL(path.join(src, "observatorio", "exportar.js")).href);
+const pr = await import(pathToFileURL(path.join(src, "observatorio", "prioridad-datos.js")).href);
+
+test("comparación: proporción solo con dos cifras publicadas", () => {
+  const filas = d.proporciones([
+    { ciudad: "Pereira", personas_registradas: 29, personas_atendidas: 16 },
+    { ciudad: "Cali", personas_registradas: 39, personas_atendidas: "reservado" },
+  ]);
+  assert.deepEqual(filas.map((f) => f.porcentaje), [55, null]);
+});
+
+test("CSV de la vista: mismo corte, cifras protegidas con su rótulo y sin sumar celdas", () => {
+  const texto = ex.csvDeLaVista({
+    corte: { generado_en: "2026-12-13T11:50:00+00:00", k: 5, geometria: "abc" },
+    ciudad: "Manizales",
+    total: { personas_registradas: 28, personas_con_apoyo: "reservado", personas_con_entrega: 13, personas_atendidas: 13 },
+    zonas: [{ zona_codigo: "MANIZALES-004", personas_registradas: "menos de 5" }],
+    prioridad: { features: [{ properties: { zona: "MZL-H-0001", comuna: "Comuna 1; centro", prioridad: 1, puntaje: 0.9, negocios_estimados: null, afectacion: "alta" } }] },
+    fichaPrioridad: { metodo_version: "hex400-v1", corte: "2026-12-12", fuentes_por_ciudad: { Manizales: "DANE" } },
+  });
+  assert.ok(texto.startsWith("﻿"));
+  assert.match(texto, /Con apoyo;Dato protegido/);
+  assert.match(texto, /Verificados;sin dato/);
+  assert.match(texto, /MANIZALES-004;sin dato;menos de 5/);
+  assert.match(texto, /"Comuna 1; centro"/, "un separador dentro del texto va entre comillas");
+  assert.match(texto, /menos de 5 o sin dato/);
+  assert.ok(!/seudonimo|documento|telefono/i.test(texto));
+  assert.equal(ex.nombreDeArchivo("Manizales", { generado_en: "2026-12-13T11:50:00+00:00" }), "traza-observatorio-manizales-2026-12-13.csv");
+});
+
+test("prioridad: resumen por prioridad y afectación, y titular que concluye", async () => {
+  const g = JSON.parse(await readFile(path.join(src, "zonas", "prioridad", "pereira.geojson"), "utf8"));
+  const filas = pr.resumenDePrioridad(g);
+  assert.equal(filas.reduce((s, f) => s + f.total, 0), g.features.length);
+  for (const f of filas) assert.equal(Object.values(f.porAfectacion).reduce((a, b) => a + b, 0), f.total);
+  assert.match(pr.titularDePrioridad(g, "Pereira"), /^\d+ de las \d+ zonas de prioridad 1 en Pereira tienen daño alto observado$/);
+  for (const ciudad of ["cali", "pereira", "manizales"]) {
+    const capa = JSON.parse(await readFile(path.join(src, "zonas", "prioridad", `${ciudad}.geojson`), "utf8"));
+    for (const f of capa.features) {
+      assert.deepEqual(Object.keys(f.properties).sort(), ["afectacion", "comuna", "negocios_estimados", "prioridad", "puntaje", "zona"]);
+      assert.ok(f.properties.negocios_estimados === null || f.properties.negocios_estimados >= 5);
+    }
+  }
+});
+
+test("cinco preguntas: barras por desglose, semana legible y cifra protegida sin barra", () => {
+  const total = { desgloses: { cuando: [{ categoria: "Semana del 2026-12-07", valor: 18 }, { categoria: "Semana del 2026-11-30", valor: "reservado" }] } };
+  const filas = d.barrasDe(total, "cuando");
+  assert.deepEqual(filas.map((f) => f.rotulo), ["Semana del 07/12/2026", "Semana del 30/11/2026"]);
+  assert.deepEqual(filas.map((f) => f.ancho), [100, null]);
+  assert.deepEqual(d.barrasDe({}, "que"), []);
+});

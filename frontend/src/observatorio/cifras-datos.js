@@ -99,3 +99,60 @@ export function serieDeEntregas(total, cortos) {
 export function hayCifrasOcultas(filas) {
   return filas.some((f) => METRICAS.some((m) => ["protegido", "menos"].includes(tipoDeCifra(f?.[m.clave]))));
 }
+
+// Embudo por ciudad (pasos I4 y C2). Cada paso cuenta personas distintas y es parte del anterior.
+// "Verificados" no existe como dato: el registro no guarda una verificación del negocio, así que
+// se muestra "sin dato" y no se calcula. Las cifras llegan ya suprimidas desde la API.
+export const PASOS_DEL_EMBUDO = [
+  { clave: "personas_registradas", titulo: "Registrados", detalle: "Personas con un negocio registrado" },
+  { clave: null, titulo: "Verificados", detalle: "Sin dato: el registro todavía no guarda la verificación del negocio" },
+  { clave: "personas_con_apoyo", titulo: "Con apoyo", detalle: "Con al menos una entrega programada, reportada o confirmada" },
+  { clave: "personas_con_entrega", titulo: "Entregados", detalle: "La entidad reportó la entrega o quien recibe la confirmó" },
+  { clave: "personas_atendidas", titulo: "Confirmados por quien recibe", detalle: "Confirmaron con su QR que la recibieron" },
+];
+
+// Pasos con su valor y el ancho de su barra en porcentaje del primer paso. Solo hay barra cuando
+// el paso y "registrados" son números; una cifra protegida nunca se dibuja como barra ni como cero.
+export function pasosDe(total) {
+  const base = total?.personas_registradas;
+  return PASOS_DEL_EMBUDO.map((p) => {
+    const valor = p.clave ? total?.[p.clave] : undefined;
+    const ancho = esNumero(valor) && esNumero(base) && base > 0 ? Math.round((valor / base) * 100) : null;
+    return { ...p, valor, ancho };
+  });
+}
+
+// Comparación entre ciudades: confirmados sobre registrados, solo si las dos cifras se publicaron.
+export function proporciones(ciudades) {
+  return (ciudades ?? []).map((c) => {
+    const reg = c.personas_registradas;
+    const conf = c.personas_atendidas;
+    const ok = esNumero(reg) && esNumero(conf) && reg > 0;
+    return { ciudad: c.ciudad, reg, conf, porcentaje: ok ? Math.round((conf / reg) * 100) : null };
+  });
+}
+
+// Las cinco preguntas por ciudad (portada I1 y paso C2): qué, quién entrega y cuándo llegan de la API
+// como desgloses de las entregas hechas (reportadas o confirmadas), ya suprimidos.
+export const DIMENSIONES = [
+  { clave: "que", pregunta: "Qué se entrega", detalle: "Entregas hechas por tipo de apoyo" },
+  { clave: "quien_entrega", pregunta: "Quién entrega", detalle: "Entregas hechas por tipo de entidad" },
+  { clave: "cuando", pregunta: "Cuándo", detalle: "Entregas hechas por semana de la jornada" },
+];
+
+export function rotuloDeCategoria(dimension, categoria) {
+  const semana = /^Semana del (\d{4})-(\d{2})-(\d{2})$/.exec(categoria);
+  if (dimension === "cuando" && semana) return `Semana del ${semana[3]}/${semana[2]}/${semana[1]}`;
+  return categoria.charAt(0).toUpperCase() + categoria.slice(1);
+}
+
+// Filas con su ancho en porcentaje de la mayor cifra publicada de la misma dimensión.
+export function barrasDe(total, dimension) {
+  const filas = total?.desgloses?.[dimension] ?? [];
+  const maximo = Math.max(0, ...filas.map((f) => (esNumero(f.valor) ? f.valor : 0)));
+  return filas.map((f) => ({
+    ...f,
+    rotulo: rotuloDeCategoria(dimension, f.categoria),
+    ancho: esNumero(f.valor) && maximo > 0 ? Math.round((f.valor / maximo) * 100) : null,
+  }));
+}

@@ -38,6 +38,24 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "2b3411d7-1707-5e70-80d5-28d61bd4d546",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "usuario_id": "f362d72a-7b3e-5afb-b526-bad2f086d50c",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "0244fee8-f75e-5aef-9625-2f56770beb1c",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "usuario_id": "a991d479-997c-5e0e-b355-5e429af5fa04",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

@@ -70,7 +70,7 @@ function ajustarTacto(m, ampliado) {
   }
 }
 
-export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSeleccionar }) {
+export default function Mapa({ geojson, limite, zonas, metrica, ciudad, seleccion, alSeleccionar }) {
   const nodo = useRef(null);
   const figura = useRef(null);
   const boton = useRef(null);
@@ -140,6 +140,28 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
       encuadrada.current = geojson;
     }
   }, [geojson, zonas, metrica, alSeleccionar]);
+
+  // Límite municipal oficial: solo un trazo, sin relleno ni interacción, debajo de las zonas.
+  useEffect(() => {
+    const m = mapa.current;
+    if (!m) return undefined;
+    if (!m.getPane("limite")) {
+      m.createPane("limite");
+      m.getPane("limite").style.zIndex = 350; // debajo de las zonas (400) y encima de las teselas
+      m.getPane("limite").style.pointerEvents = "none";
+    }
+    if (!limite) return undefined;
+    const trazo = L.geoJSON(limite, {
+      pane: "limite",
+      interactive: false,
+      style: { color: "#1c2b2a", weight: 2, opacity: 0.8, fill: false, dashArray: "6 4" },
+    }).addTo(m);
+    selector.current?.addOverlay(trazo, "Límite municipal (DANE)");
+    return () => {
+      selector.current?.removeLayer(trazo);
+      trazo.remove();
+    };
+  }, [limite]);
 
   useEffect(() => {
     capa.current?.eachLayer((layer) => {
@@ -235,6 +257,12 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
           <span aria-hidden="true" className="inline-block size-4 border border-dashed border-control" />
           sin dato
         </li>
+        {limite && (
+          <li className="flex items-center gap-2">
+            <span aria-hidden="true" className="inline-block w-5 border-t-2 border-dashed border-tinta" />
+            límite municipal oficial
+          </li>
+        )}
       </ul>
     </figure>
   );
