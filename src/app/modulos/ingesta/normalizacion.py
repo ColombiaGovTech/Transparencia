@@ -18,9 +18,9 @@ from .mapeo import (
     CIUDADES,
     ESTADO_DUDOSO,
     ESTADO_EXACTO,
-    TIPOS_DE_APOYO,
     PropuestaDeMapeo,
     emparejar_con_catalogo,
+    emparejar_tipo_de_apoyo,
 )
 
 # --- CONSTANTS ------------------------------------------------------------
@@ -64,9 +64,8 @@ def _parece_documento_o_telefono(texto: str) -> bool:
 
 # Matches a city or support type against the TRAZA catalog and flags uncertain values.
 def _normalizar_con_catalogo(resultado: FilaNormalizada, campo: str, celda: str) -> None:
-    catalogo = CIUDADES if campo == "ciudad" else TIPOS_DE_APOYO
     etiqueta = "ciudad" if campo == "ciudad" else "tipo de apoyo"
-    emparejamiento = emparejar_con_catalogo(celda, catalogo)
+    emparejamiento = emparejar_con_catalogo(celda, CIUDADES) if campo == "ciudad" else emparejar_tipo_de_apoyo(celda)
     if emparejamiento.estado == ESTADO_EXACTO:
         resultado.valores[campo] = emparejamiento.valor
     elif emparejamiento.estado == ESTADO_DUDOSO:

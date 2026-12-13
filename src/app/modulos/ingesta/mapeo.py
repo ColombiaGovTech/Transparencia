@@ -6,21 +6,13 @@ import difflib
 import re
 from dataclasses import dataclass, replace
 
+from ...nucleo.catalogos import TIPOS_DE_APOYO, normalizar_tipo_apoyo
 from .formas import clave_de_comparacion
 
 # --- CONSTANTS ------------------------------------------------------------
 
-# PENDIENTE-REVISION: nucleo/catalogos.py aún no existe en main; cuando exista se usa su catálogo de tipos de apoyo
-# (ver el traspaso del #15 y el issue 03). Mientras tanto "Mercado" y otros sinónimos quedan por revisar.
+# Support types come from the single catalog of TRAZA (nucleo/catalogos.py), with its synonyms.
 CIUDADES = ("Cali", "Pereira", "Manizales")
-TIPOS_DE_APOYO = (
-    "alimentos",
-    "herramientas",
-    "kit de recuperación",
-    "dinero",
-    "kit de alimentos",
-    "bono de arriendo",
-)
 UMBRAL_DE_MAPEO = 0.60
 CERTEZA_ENCABEZADO_EXACTO = 0.90
 CERTEZA_ENCABEZADO_PARCIAL = 0.70
@@ -195,6 +187,14 @@ def proponer_mapeo(encabezados: list[str], filas: list[list[str]]) -> PropuestaD
         valores = [fila[columna] for fila in filas[:MUESTRA_DE_FILAS] if columna < len(fila)]
         asignaciones.append(_asignar_columna(columna, encabezado, valores))
     return PropuestaDeMapeo(tuple(asignaciones))
+
+
+# Matches a support type with the single catalog: canonical value or synonym; a close spelling is only a suggestion.
+def emparejar_tipo_de_apoyo(valor: str) -> Emparejamiento:
+    canonico = normalizar_tipo_apoyo(valor)
+    if canonico is not None:
+        return Emparejamiento(canonico, ESTADO_EXACTO)
+    return emparejar_con_catalogo(valor, TIPOS_DE_APOYO)
 
 
 # Matches a file value against the TRAZA catalog locally; file values never leave the server.

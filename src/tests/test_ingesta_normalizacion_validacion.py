@@ -67,7 +67,7 @@ def test_nombre_sin_espacios_dobles_y_con_particulas_en_minuscula() -> None:
 # Tests the behavior of this case.
 def test_fila_normalizada_conserva_el_original_enmascarado() -> None:
     fila = normalizar_fila(1, FILA_BASE, _mapeo())
-    assert fila.valores["ciudad"] == "Cali" and fila.valores["tipo_apoyo"] == "alimentos"
+    assert fila.valores["ciudad"] == "Cali" and fila.valores["tipo_apoyo"] == "kit de alimentos"  # "alimentos" es sinónimo del catálogo único
     assert fila.valores["fecha"] == "2026-04-03" and fila.valores["telefono"] == "3105550101"
     assert fila.original_enmascarado[3] == "cali" and not fila.problemas
 

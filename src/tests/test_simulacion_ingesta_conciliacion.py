@@ -81,9 +81,8 @@ def test_un_titulo_antes_de_los_encabezados_no_los_confunde(personas):
     assert c["encabezados"][0] == "NIT / CC" and c["filas_leidas"] == 8
 
 
-# Las filas en blanco las salta el lector y ya no se cuentan; "Mercado" no está en el catálogo de tipos de apoyo
-# (PENDIENTE-REVISION) y queda por revisar, así que la Fundación pasa de 6 a 5 filas listas.
-@pytest.mark.parametrize("nombre,leidas,validas", [(COMA, 14, 5), (PUNTO_Y_COMA, 11, 6), (XLSX, 8, 4)])
+# Las filas en blanco las salta el lector y ya no se cuentan.
+@pytest.mark.parametrize("nombre,leidas,validas", [(COMA, 14, 6), (PUNTO_Y_COMA, 11, 6), (XLSX, 8, 4)])
 def test_las_filas_con_errores_quedan_marcadas_y_el_resto_pasa(personas, nombre, leidas, validas):
     with datos.sesion(personas["entidad_b"]) as s:
         prev = previsualizar(s, nombre)
@@ -101,8 +100,7 @@ def test_los_errores_tipicos_se_nombran_con_su_motivo(personas):
 
     assert motivos(COMA) == {
         "La fecha «31/02/2026» no es válida.", "El monto no es válido.", "Falta la ciudad.", "Falta el tipo de apoyo.",
-        "El tipo de apoyo «Mercado» no se pudo clasificar.", "El documento no es válido.", "El teléfono no es válido.",
-        "Duplicada de la fila 4.",
+        "El documento no es válido.", "El teléfono no es válido.", "Duplicada de la fila 4.",
     }
     assert motivos(PUNTO_Y_COMA) == {
         "El tipo de documento «X» no es válido.", "El documento no es válido.", "La fecha «ayer» no es válida.",
@@ -147,7 +145,7 @@ def test_importar_guarda_solo_las_filas_sin_problemas_con_su_origen_y_certeza(pe
         importacion = importar(s, COMA, certeza=0.95)
         registros = ingesta.registros_de_importacion(s, importacion)
         resumen = ingesta.resumen_importacion(s, importacion)
-    assert len(registros) == 5 == resumen["guardadas"] and resumen["con_problemas"] == 9
+    assert len(registros) == 6 == resumen["guardadas"] and resumen["con_problemas"] == 8
     assert {r["archivo_origen"] for r in registros} == {COMA}
     assert {r["certeza"] for r in registros} == {0.9}, "la certeza de la fuente se topa en 0,90"
     assert {r["organizacion_id"] for r in registros} == {str(personas["entidad_b"].organizacion_id)}
@@ -171,8 +169,8 @@ def test_importar_guarda_el_documento_como_seudonimo_y_el_contacto_cifrado(perso
 def test_los_tipos_de_apoyo_y_formatos_distintos_se_normalizan(personas):
     with datos.sesion(personas["entidad_b"]) as s:
         registros = ingesta.registros_de_importacion(s, importar(s, COMA))
-    assert {r["tipo_apoyo"] for r in registros} == {"kit de alimentos", "bono de arriendo"}  # "Mercado" queda por revisar
-    assert {r["fecha"] for r in registros} == {"2026-12-02", "2026-12-03", "2026-12-01", "2026-11-28", "2026-12-04"}
+    assert {r["tipo_apoyo"] for r in registros} == {"kit de alimentos", "bono de arriendo"}  # "Mercado" es kit de alimentos
+    assert {r["fecha"] for r in registros} == {"2026-12-02", "2026-12-03", "2026-12-05", "2026-12-01", "2026-11-28", "2026-12-04"}
     assert {r["monto_cop"] for r in registros} == {150000, 300000}  # "$ 150.000" y "300.000,00"
 
 
@@ -184,7 +182,7 @@ def test_repetir_la_importacion_no_duplica_registros(personas):
         despues = len(ingesta.listar_registros_de_ayuda(s))
         resumen = ingesta.resumen_importacion(s, segunda)
     assert primera == segunda and antes == despues
-    assert (resumen["guardadas"], resumen["ya_existian"]) == (0, 5)
+    assert (resumen["guardadas"], resumen["ya_existian"]) == (0, 6)
 
 
 def test_otro_contenido_o_otra_organizacion_es_otra_importacion(personas):

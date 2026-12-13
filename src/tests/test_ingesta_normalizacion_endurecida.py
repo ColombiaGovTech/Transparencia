@@ -105,3 +105,26 @@ def test_la_marca_de_formula_sigue_a_su_fila_aunque_haya_titulo() -> None:
     assert resultado.filas_de_titulo == 1
     assert [f.estado for f in resultado.informe.filas] == ["lista", "por_revisar"]
     assert "fórmula" in resultado.informe.filas[1].motivos[0]
+
+
+# --- CATÁLOGO ÚNICO DE TIPOS DE APOYO ---------------------------------------
+
+# A support type goes through the single catalog of TRAZA (nucleo/catalogos.py): canonical value or synonym.
+@pytest.mark.parametrize(
+    "texto,canonico",
+    [("Mercado", "kit de alimentos"), ("alimentos", "kit de alimentos"), ("KIT DE RECUPERACIÓN", "kit de recuperación"),
+     ("kit de herramientas", "kit de recuperación"), ("Efectivo", "dinero"), ("arriendo", "bono de arriendo"), ("herramientas", "herramientas")],
+)
+def test_el_tipo_de_apoyo_sale_con_el_valor_canonico_del_catalogo_unico(texto: str, canonico: str) -> None:
+    mapeo = proponer_mapeo(["Ciudad", "Tipo de ayuda"], [["Cali", texto]])
+    fila = normalizar_fila(1, ["Cali", texto], mapeo)
+    assert fila.valores["tipo_apoyo"] == canonico and not fila.problemas
+
+
+# A close spelling is only a suggestion and an unknown text is not guessed: both wait for a person.
+def test_un_tipo_de_apoyo_parecido_se_sugiere_y_uno_desconocido_no_se_adivina() -> None:
+    mapeo = proponer_mapeo(["Ciudad", "Tipo de ayuda"], [["Cali", "kit de alimentos"]])
+    parecido = normalizar_fila(1, ["Cali", "kit de alimento"], mapeo)
+    assert "tipo_apoyo" not in parecido.valores and parecido.problemas == ["El tipo de apoyo «kit de alimento» es dudoso; ¿es «kit de alimentos»?"]
+    desconocido = normalizar_fila(2, ["Cali", "bicicleta"], mapeo)
+    assert "tipo_apoyo" not in desconocido.valores and desconocido.problemas == ["El tipo de apoyo «bicicleta» no se pudo clasificar."]
