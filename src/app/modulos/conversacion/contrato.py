@@ -289,10 +289,9 @@ def aviso_de_voz() -> str:
     """Aviso previo a la primera nota de voz fuera del registro: adónde viaja el audio y que no se guarda."""
     voz = configuracion.voz()
     return (
-        f"Si quiere hablar, toque el micrófono y hable con calma. Su voz se envía a {voz.proveedor}, "
-        f"que la convierte en texto en {voz.pais} y no la conserva después de transcribirla (ADR 0005). "
-        "TRAZA tampoco guarda el audio. No diga su documento, su celular ni su clave. "
-        "Hablar es opcional: si prefiere, escriba su pregunta."
+        f"Toque el micrófono y hable con calma. Su voz se envía a {voz.proveedor}, "
+        "que la convierte en texto y no la conserva. TRAZA tampoco guarda el audio. "
+        "No diga su documento, su celular ni su clave. Hablar es opcional: también puede escribir."
     )
 
 
