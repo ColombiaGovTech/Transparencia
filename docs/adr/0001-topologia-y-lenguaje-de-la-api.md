@@ -1,6 +1,6 @@
 # ADR-0001: Topología híbrida por sensibilidad del dato y API en Python
 
-- **Estado:** Aceptado
+- **Estado:** Aceptado, reemplazado en parte por [0012](./0012-interfaz-unica-en-cloudflare-pages.md)
 - **Fecha:** 2026-12-12
 - **Issue / PR:** #9
 

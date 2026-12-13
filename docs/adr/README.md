@@ -12,6 +12,7 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 
 - `Propuesto`: en discusión o pendiente de aprobación en PR.
 - `Aceptado`: decisión vigente que debe respetarse en el proyecto.
+- `Aceptado, reemplazado en parte por ADR-XXXX`: sigue vigente, salvo la decisión que reemplaza el ADR posterior.
 - `Reemplazado por ADR-XXXX`: sustituido por una decisión posterior.
 - `Deprecado`: ya no aplica porque el componente o requisito dejó de existir.
 
@@ -19,7 +20,7 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 
 | ID | Título | Estado | Fecha | Issue / PR |
 | -- | ------ | ------ | ----- | ---------- |
-| [0001](./0001-topologia-y-lenguaje-de-la-api.md) | Topología híbrida por sensibilidad del dato y API en Python | Aceptado | 2026-12-12 | #9 |
+| [0001](./0001-topologia-y-lenguaje-de-la-api.md) | Topología híbrida por sensibilidad del dato y API en Python | Aceptado, reemplazado en parte por 0012 | 2026-12-12 | #9 |
 | [0002](./0002-postgresql-con-permisos-en-la-base.md) | PostgreSQL en la VPS con permisos por fila y sin borrados | Aceptado | 2026-12-12 | #9 |
 | [0003](./0003-configuracion-y-secretos.md) | Configuración en appsettings.json y llaves solo como secrets | Aceptado | 2026-12-12 | #9 |
 | [0004](./0004-canal-conversacional.md) | Chat web propio en el MVP y adaptador de WhatsApp por webhook | Aceptado | 2026-12-12 | #9 |
@@ -30,3 +31,4 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 | [0009](./0009-mapas-y-graficas.md) | Mapas con Leaflet y zonas hexagonales, gráficas con Chartist | Aceptado | 2026-12-12 | #9 |
 | [0010](./0010-actualizacion-en-vivo.md) | Observatorio por cortes cacheados y mapa operativo con eventos del servidor | Aceptado | 2026-12-12 | #9 |
 | [0011](./0011-modelo-de-lenguaje-para-la-extraccion.md) | Claude de Anthropic por API para la extracción de campos, con inferencia en Estados Unidos | Aceptado | 2026-12-12 | #9 |
+| [0012](./0012-interfaz-unica-en-cloudflare-pages.md) | Interfaz única en Cloudflare Pages que consume la API con CORS y credenciales | Aceptado | 2026-12-12 | #28, #30 |
