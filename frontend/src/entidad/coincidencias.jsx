@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { sesionActual } from "../comun/sesion.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Estado } from "../comun/ui/estado.jsx";
+import { Cargando, Vacio } from "../comun/ui/estado.jsx";
 import { TEXTOS } from "./roles.js";
 
 export default function Coincidencias() {
@@ -222,9 +222,9 @@ export default function Coincidencias() {
       <section className="rounded-xl border border-regla bg-panel p-4">
         <h2 className="font-semibold text-tinta">Señales de registros ciudadanos</h2>
         {cargando ? (
-          <Estado tipo="cargando" mensaje="Cargando señales..." />
+          <Cargando mensaje="Cargando señales..." />
         ) : senales.length === 0 ? (
-          <Estado tipo="vacio" mensaje={TEXTOS.vacio} />
+          <Vacio>{TEXTOS.vacio}</Vacio>
         ) : (
           <div className="mt-3 space-y-2">
             {senales.map((s) => (

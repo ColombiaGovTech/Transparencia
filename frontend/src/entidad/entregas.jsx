@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { sesionActual } from "../comun/sesion.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Estado } from "../comun/ui/estado.jsx";
+import { Cargando, Vacio } from "../comun/ui/estado.jsx";
 import { TEXTOS } from "./roles.js";
 
 export default function Entregas() {
@@ -95,9 +95,9 @@ export default function Entregas() {
       )}
 
       {cargando ? (
-        <Estado tipo="cargando" mensaje="Cargando entregas..." />
+        <Cargando mensaje="Cargando entregas..." />
       ) : visibles.length === 0 ? (
-        <Estado tipo="vacio" mensaje={TEXTOS.vacio} />
+        <Vacio>{TEXTOS.vacio}</Vacio>
       ) : (
         <div className="space-y-3">
           {visibles.map((f) => (

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { sesionActual } from "../comun/sesion.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Estado } from "../comun/ui/estado.jsx";
+import { Cargando, Vacio } from "../comun/ui/estado.jsx";
 import { TEXTOS } from "./roles.js";
 
 export default function Jornadas() {
@@ -282,9 +282,9 @@ export default function Jornadas() {
       )}
 
       {cargando ? (
-        <Estado tipo="cargando" mensaje="Cargando jornadas..." />
+        <Cargando mensaje="Cargando jornadas..." />
       ) : jornadas.length === 0 ? (
-        <Estado tipo="vacio" mensaje={TEXTOS.vacio} />
+        <Vacio>{TEXTOS.vacio}</Vacio>
       ) : (
         <div className="space-y-3">
           {jornadas.map((j) => (

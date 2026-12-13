@@ -17,7 +17,7 @@ from app.modulos.entregas import contrato as entregas
 from app.modulos.identidad import contrato as identidad
 from app.nucleo import datos, simulacion
 from app.nucleo.claims import Claims
-from app.nucleo.datos.protocolo import Conflicto, ErrorDeDatos, Prohibido
+from app.nucleo.datos.protocolo import ErrorDeDatos, Prohibido
 
 pytestmark = pytest.mark.usefixtures("llaves_de_ejemplo")
 

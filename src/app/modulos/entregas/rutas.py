@@ -409,64 +409,6 @@ async def aceptar_apoyo_web(
     )
 
 
-class PosicionEntrada(BaseModel):
-    lat: float
-    lon: float
-
-
-@router.post("/posicion")
-def reportar_posicion(entrada: PosicionEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
-    """El entregador reporta su ubicación durante una jornada activa (#21)."""
-    with errores_http(), datos.sesion(claims) as s:
-        return contrato.registrar_posicion_entregador(s, lat=entrada.lat, lon=entrada.lon)
-
-
-@router.get("/posiciones")
-def listar_posiciones(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
-    """Posiciones vigentes de los entregadores de la entidad para el mapa operativo (#21)."""
-    with errores_http(), datos.sesion(claims) as s:
-        filas = contrato.posiciones_activas(s)
-    return {"datos": filas, "total": len(filas)}
-
-
-@router.get("/eventos")
-async def flujo_eventos_operativos(
-    claims: Claims = Depends(claims_actuales),
-    una_vez: bool = Query(default=False),
-) -> StreamingResponse:
-    """Flujo SSE del mapa operativo filtrado por organización (ADR 0010, #21).
-
-    Requiere sesión de entidad (`entidad`, `admin` o `consulta`). Envía un evento inicial con el
-    resumen de entregas y posiciones vigentes de su organización y `Cache-Control: no-store`.
-    """
-    import asyncio
-    import json
-
-    if not claims.es_de_entidad or claims.organizacion_id is None:
-        raise HTTPException(status_code=403, detail="Los eventos operativos son solo para la entidad.")
-
-    async def generador():
-        with datos.sesion(claims) as s:
-            posiciones = contrato.posiciones_activas(s)
-            entregas_org = contrato.listar_entregas(s)
-        carga = json.dumps(
-            {"tipo": "snapshot", "entregas": len(entregas_org), "posiciones": len(posiciones)},
-            ensure_ascii=False,
-        )
-        yield f"event: actualizado\ndata: {carga}\n\n"
-        if una_vez:
-            return
-        for _ in range(3):
-            await asyncio.sleep(15)
-            yield "event: latido\ndata: {}\n\n"
-
-    return StreamingResponse(
-        generador(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
-    )
-
-
 @router.post("/web/mis-apoyos/{id}/observar", response_class=HTMLResponse, name="observar_apoyo_web", include_in_schema=False)
 async def observar_apoyo_web(
     id: UUID,

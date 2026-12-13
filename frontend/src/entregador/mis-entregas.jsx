@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Estado } from "../comun/ui/estado.jsx";
+import { Cargando, Vacio } from "../comun/ui/estado.jsx";
 
 function claveIdem() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -327,9 +327,9 @@ export default function MisEntregas() {
       )}
 
       {cargando ? (
-        <Estado tipo="cargando" mensaje="Cargando entregas asignadas..." />
+        <Cargando mensaje="Cargando entregas asignadas..." />
       ) : entregas.length === 0 ? (
-        <Estado tipo="vacio" mensaje="Aquí aparecerán las entregas que le asignen en una jornada." />
+        <Vacio>Aquí aparecerán las entregas que le asignen en una jornada.</Vacio>
       ) : (
         <div className="space-y-3">
           {entregas.map((item) => (

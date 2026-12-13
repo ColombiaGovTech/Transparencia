@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Estado } from "../comun/ui/estado.jsx";
+import { Cargando } from "../comun/ui/estado.jsx";
 
 function claveIdem() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -134,7 +134,7 @@ export default function MiRegistro() {
       )}
 
       {cargando ? (
-        <Estado tipo="cargando" mensaje="Cargando su QR y sus apoyos..." />
+        <Cargando mensaje="Cargando su QR y sus apoyos..." />
       ) : (
         <>
           {pendientes.length > 0 && (

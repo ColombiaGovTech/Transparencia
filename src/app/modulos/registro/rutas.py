@@ -649,7 +649,7 @@ async def revocar_mi_qr_web(
             html.render_mi_qr(estado="sin_registro", codigo=None, svg=None, csrf_token=csrf_token),
             status_code=403,
         )
-    campos = await _leer_formulario(request)
+    campos = (await _leer_envio(request)).campos
     motivo = _uno(campos, "motivo").strip()
     if not motivo:
         with errores_http(), datos.sesion(claims) as s:

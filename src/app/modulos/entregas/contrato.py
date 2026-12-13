@@ -972,65 +972,6 @@ def aceptar_confirmacion_como_beneficiario(
     return resultado
 
 
-# ----------------------------------------- posiciones de entregadores en jornada (#21)
-
-VIGENCIA_POSICION_MINUTOS = 30
-
-
-def registrar_posicion_entregador(sesion: Sesion, *, lat: float, lon: float) -> Fila:
-    """Registra la ubicación vigente del entregador durante una jornada activa (#21).
-
-    Solo el rol `entregador` con al menos una entrega activa (`asignada` o `en_camino`).
-    La ubicación se asocia únicamente a su organización y nunca sale al observatorio público.
-    """
-    if sesion.claims.rol != ROL_ENTREGADOR or sesion.claims.usuario_id is None or sesion.claims.organizacion_id is None:
-        raise Prohibido("Solo un entregador autenticado puede reportar su ubicación.")
-    if not (-90.0 <= float(lat) <= 90.0 and -180.0 <= float(lon) <= 180.0):
-        raise ValorInvalido("Coordenadas fuera de rango geográfico válido.")
-    activas = [e for e in mis_entregas(sesion) if e.get("estado") in ("asignada", "en_camino")]
-    if not activas:
-        raise Conflicto("Solo se registra ubicación mientras tiene entregas activas en una jornada.")
-    entregador_id = str(sesion.claims.usuario_id)
-    registro_pos: Fila = {
-        "entregador_usuario_id": entregador_id,
-        "organizacion_id": str(sesion.claims.organizacion_id),
-        "lat": round(float(lat), 5),
-        "lon": round(float(lon), 5),
-        "actualizado_en": datetime.now(timezone.utc).isoformat(),
-    }
-    with simulacion.lock:
-        simulacion.posiciones_entregador[entregador_id] = registro_pos
-    auditoria.registrar(
-        sesion, "entrega.posicion", "entregador", entregador_id,
-        {"entregas_activas": len(activas)},
-    )
-    return dict(registro_pos)
-
-
-def posiciones_activas(sesion: Sesion) -> list[Fila]:
-    """Posiciones vigentes de los entregadores de la organización de la sesión (#21).
-
-    Solo visible para usuarios de la entidad (`entidad`, `admin`, `consulta`) y únicamente para
-    su propia organización (regla 5). Otros roles reciben lista vacía.
-    """
-    if not sesion.claims.es_de_entidad or sesion.claims.organizacion_id is None:
-        return []
-    org = str(sesion.claims.organizacion_id)
-    limite_tiempo = datetime.now(timezone.utc) - timedelta(minutes=VIGENCIA_POSICION_MINUTOS)
-    visibles: list[Fila] = []
-    with simulacion.lock:
-        for pos in simulacion.posiciones_entregador.values():
-            if pos.get("organizacion_id") != org:
-                continue
-            try:
-                instante = datetime.fromisoformat(str(pos.get("actualizado_en")))
-            except ValueError:
-                continue
-            if instante >= limite_tiempo:
-                visibles.append(dict(pos))
-    return visibles
-
-
 def _observacion_vigente(historial: list[Fila]) -> tuple[Fila | None, bool]:
     """(el evento que dejó la entrega en observada, si ya tiene una resolución)."""
     ultimo = None
