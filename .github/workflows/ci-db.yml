@@ -30,8 +30,21 @@ concurrency:
 jobs:
   migraciones:
     name: Migraciones y esquema
-    runs-on:
-      group: Default
+    runs-on: ubuntu-latest
+    services:
+      postgis:
+        image: imresamu/postgis:17-3.6.1-bookworm
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci
+          POSTGRES_DB: traza
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 30
     env:
       GIT_DEFAULT_HASH: sha256
       PGPASSWORD: postgres_ci
@@ -58,10 +71,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements-dev.txt
 
-      - name: Start PostGIS container
-        shell: pwsh
-        run: pwsh -NoProfile -File scripts/iniciar_postgis_ci.ps1
-
       - name: Validar JSON contra el esquema
         run: python scripts/verificar_esquema_json.py
 
@@ -81,8 +90,3 @@ jobs:
       - name: Pruebas de PostgreSQL (contrato, RLS y migrador)
         working-directory: ./src
         run: python -m pytest -q --durations=20 -m "ci_db and postgres"
-
-      - name: Stop PostGIS container
-        if: always()
-        shell: pwsh
-        run: docker rm -f traza-postgis-ci 2>$null | Out-Null
