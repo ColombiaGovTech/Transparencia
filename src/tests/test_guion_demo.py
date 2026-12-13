@@ -97,7 +97,7 @@ SENSIBLES = ("seudonimo_documento", "contacto_cifrado", "version_llave")
 # Quien cierra uno de esos issues quita su etapa de aquí: desde ese momento la prueba
 # falla si la etapa vuelve a correr simulada.
 ETAPAS_SIMULADAS: dict[str, str] = {
-    "registro": "[05] #13, [06] #23 y [03] #12",
+    "beneficiario": "[03] #12 y [06] #23",
     "qr": "[07] #24",
     "importacion": "[09] #15",
     "conciliacion": "[10] #16",
@@ -277,46 +277,52 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     # --- 1. Juan se registra por chat; su audio llega transcrito ----------------------
     # La transcripción (ADR 0005) y la extracción con modelo (ADR 0011) son del issue [06];
     # aquí entra el resumen que Juan ya confirmó. La entidad del padrón es la alcaldía.
-    def registrar_simulado() -> dict[str, Any]:
-        def hacer(s):
+    # Sin la ruta del chat, el paso usa los dos contratos por separado: el beneficiario
+    # es de identidad ([03] #12) y el negocio de registro ([05] #13, ya real).
+    if g.montada("registrar"):
+        registrado = g.ejecutar(
+            "1. registro por chat",
+            etapa="beneficiario",
+            ruta="registrar",
+            por_api=lambda: g.http("POST", RUTAS["registrar"][1], juan, json={
+                "canal": "chat", "tipo_documento": JUAN_DOCUMENTO[0], "numero_documento": JUAN_DOCUMENTO[1],
+                "contacto": JUAN_CONTACTO, "negocio": JUAN_NEGOCIO, "acepta_tratamiento": True,
+            }),
+            simulacion=lambda: pytest.fail("la ruta del chat está montada"),
+        )
+        juan_id = str(registrado["beneficiario_id"])
+    else:
+        def beneficiario_simulado(s) -> dict[str, Any]:
             b_id = str(uuid.uuid4())
             seudonimo, version = seudonimo_documento(*JUAN_DOCUMENTO)
             contacto = cifrar_campo(json.dumps(JUAN_CONTACTO), tabla="beneficiario", campo="contacto_cifrado", id_fila=b_id)
-            beneficiario = s.repo("identidad").insertar("beneficiario", {
+            return s.repo("identidad").insertar("beneficiario", {
                 "id": b_id, "organizacion_id": str(alcaldia.organizacion_id), "usuario_id": str(JUAN_USUARIO),
                 "seudonimo_documento": seudonimo, "version_llave": version, "contacto_cifrado": contacto,
             })
-            negocio = s.repo("registro").insertar("negocio", {
-                "organizacion_id": str(alcaldia.organizacion_id), "beneficiario_id": b_id,
-                "zona_codigo": ZONA_JUAN, **JUAN_NEGOCIO,
-            })
-            return {"beneficiario_id": beneficiario["id"], "negocio_id": negocio["id"]}
 
-        return g.en_sesion(alcaldia, hacer)
-
-    def registrar_por_contrato() -> dict[str, Any]:
-        def hacer(s):
-            b = identidad.crear_beneficiario(
+        beneficiario = g.ejecutar(
+            "1a. beneficiario por chat",
+            etapa="beneficiario",
+            contrato=lambda: g.en_sesion(alcaldia, lambda s: identidad.crear_beneficiario(
                 s, tipo_documento=JUAN_DOCUMENTO[0], numero_documento=JUAN_DOCUMENTO[1],
-                contacto=JUAN_CONTACTO, usuario_id=JUAN_USUARIO,
-            )
-            n = registro.registrar_negocio(s, beneficiario_id=UUID(b["id"]), **JUAN_NEGOCIO)
-            return {"beneficiario_id": b["id"], "negocio_id": n["id"]}
+                contacto=JUAN_CONTACTO, usuario_id=JUAN_USUARIO)),
+            simulacion=lambda: g.en_sesion(alcaldia, beneficiario_simulado),
+        )
+        juan_id = str(beneficiario["id"])
+        g.ejecutar(
+            "1b. negocio con su zona",
+            etapa="negocio",
+            contrato=lambda: g.en_sesion(alcaldia, lambda s: registro.registrar_negocio(
+                s, beneficiario_id=UUID(juan_id), **JUAN_NEGOCIO)),
+            simulacion=lambda: g.en_sesion(alcaldia, lambda s: s.repo("registro").insertar("negocio", {
+                "organizacion_id": str(alcaldia.organizacion_id), "beneficiario_id": juan_id,
+                "zona_codigo": ZONA_JUAN, **JUAN_NEGOCIO})),
+        )
 
-        return g.en_sesion(alcaldia, hacer)
-
-    registrado = g.ejecutar(
-        "1. registro por chat",
-        etapa="registro",
-        ruta="registrar",
-        por_api=lambda: g.http("POST", RUTAS["registrar"][1], juan, json={
-            "canal": "chat", "tipo_documento": JUAN_DOCUMENTO[0], "numero_documento": JUAN_DOCUMENTO[1],
-            "contacto": JUAN_CONTACTO, "negocio": JUAN_NEGOCIO, "acepta_tratamiento": True,
-        }),
-        contrato=registrar_por_contrato,
-        simulacion=registrar_simulado,
-    )
-    juan_id = str(registrado["beneficiario_id"])
+    # El otro canal del paso 1, el formulario web sin JavaScript del #39, responde por la API.
+    formulario = api.get("/api/registro/web")
+    assert formulario.status_code == 200 and "<form" in formulario.text
 
     # Juan ve su perfil por la API y no salen columnas sensibles.
     perfil = g.leer(f"/api/identidad/beneficiarios/{juan_id}", juan)

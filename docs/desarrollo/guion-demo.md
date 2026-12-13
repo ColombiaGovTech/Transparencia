@@ -27,7 +27,7 @@ Las rutas de escritura no están fijadas en ningún issue. Las de la tabla son l
 | # | Qué pasa | Quién y en qué pantalla | Ruta de la API | Lectura que lo verifica | Lo hace real |
 |---|---|---|---|---|---|
 | 0 | Corte público antes de empezar | Ciudadano, observatorio público | `GET /api/observatorio/cifras` (sin sesión) | la misma | [14] #20 |
-| 1 | Juan se registra por chat y envía un audio con los daños de su local; confirma el resumen | Juan, chat web (pantalla nueva del área comerciante) | `POST /api/registro/registros` | `GET /api/identidad/beneficiarios/{id}` como Juan; `GET /api/registro/negocios` como entidad | [05] #13, [06] #23, [03] #12 |
+| 1 | Juan se registra por chat y envía un audio con los daños de su local; confirma el resumen | Juan, chat web (pantalla nueva del área comerciante) | `POST /api/registro/registros` | `GET /api/identidad/beneficiarios/{id}` como Juan; `GET /api/registro/negocios` como entidad, con la zona que asigna el contrato; `GET /api/registro/web` responde el formulario | beneficiario [03] #12, chat [06] #23; el negocio y su zona son reales desde el #39 |
 | 2 | Recibe su perfil y su QR | Juan, área comerciante, mi registro | `POST /api/identidad/beneficiarios/{id}/qr` | el QR resuelve a Juan y no contiene documento, teléfono, nombre ni id | [07] #24 |
 | 3a | La fundación sube su archivo sin adaptarlo | Analista Fundación, área entidad (pantalla de importación nueva) | `POST /api/ingesta/importaciones` (multipart) | `GET /api/ingesta/registros-ayuda` sin columnas sensibles | [09] #15 |
 | 3b | El motor propone que Juan aparece con un kit de alimentos | Analista Fundación, revisión de coincidencias | `GET /api/conciliacion/importaciones/{id}/coincidencias` | banda muy alta o media | [10] #16 |
@@ -79,7 +79,7 @@ La prueba se armó con los contratos de `main` al 12 de diciembre de 2026. Estos
 
 | Paso | Necesidad | Dónde |
 |---|---|---|
-| 1 | El comerciante que se registra solo no puede escribir `beneficiario` ni `negocio`: la política lo permite solo a la entidad, y `crear_beneficiario` usa la organización de la sesión. El contrato no dice a qué organización entra un registro por chat | `politicas.py`, `identidad.crear_beneficiario` |
+| 1 | El comerciante que se registra solo no puede escribir `beneficiario` ni `negocio`: la política lo permite solo a la entidad, y `crear_beneficiario` usa la organización de la sesión. La organización del registro propio quedó decidida en #12 ("Registro ciudadano") y su implementación está en #43 | `politicas.py`, `identidad.crear_beneficiario` |
 | 2 | Juan no puede leer su propio negocio: la política de `negocio` no incluye al comerciante dueño | `politicas.py` |
 | 3d | `puntaje_de` devuelve una fila sin columnas definidas; la prueba lee `probabilidad` | `puntaje.contrato` |
 | 3b, 3d | El puntaje de la alcaldía usa evidencia de la fundación; con permisos por organización hace falta una vía de la base para ese cruce que no exponga la fila ajena | [10] #16, [11] #17 |
