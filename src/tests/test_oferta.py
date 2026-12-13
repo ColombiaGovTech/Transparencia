@@ -120,6 +120,14 @@ def test_cruce_excluye_lo_que_no_cumple(cambio, negocio):
     assert reglas.cruzar({**OFERTA, **cambio}, negocio) is None
 
 
+@pytest.mark.parametrize("actividad, esperado", [
+    ("tienda de barrio", {"comercio"}), ("venta de frutas", {"comercio", "plaza_mercado"}), ("peluquería", {"belleza"}),
+    ("algunas cosas", set()), ("taller de ventanas", {"servicios"}), ("inventario", set()), ("Europa", set()),
+])
+def test_el_sector_sale_de_palabras_completas(actividad, esperado):
+    assert reglas.sectores_de(actividad) == esperado
+
+
 def test_lo_que_traza_no_sabe_queda_por_confirmar():
     oferta = {**OFERTA, "formalidad_minima": "registro_mercantil", "requiere_rud": "si", "poblaciones": "mujer",
               "verificacion": "por_verificar"}
@@ -209,3 +217,25 @@ def test_no_hay_dos_avisos_vigentes_de_la_misma_oferta_y_negocio(almacen, person
     _confirmar(almacen, personas, ids)
     with pytest.raises(Conflicto):
         _confirmar(almacen, personas, ids)
+
+
+@pytest.mark.postgres
+def test_en_la_base_un_aviso_solo_cambia_sus_marcas_de_anulacion(personas, ids, base_pg):
+    from psycopg import errors
+
+    from app.nucleo import db
+
+    almacen = AlmacenPostgres(base_pg.pool)
+    aviso = _confirmar(almacen, personas, ids)
+    # SQL directo con el rol y los claims de la aplicación: lo frena la base, no el repositorio.
+    with pytest.raises(errors.InsufficientPrivilege):
+        with db.transaccion(personas["entidad_a"], pool=base_pg.pool) as conn:
+            conn.execute("UPDATE traza.aviso_oferta SET motivos = 'otro motivo' WHERE id = %s", (aviso["id"],))
+
+
+def test_consulta_no_anula_avisos(almacen, personas, ids, semilla):
+    aviso = _confirmar(almacen, personas, ids)
+    veedor = next(f for f in semilla["usuario_organizacion"] if f["rol"] == "consulta" and f["organizacion_id"] == ids.org_a)
+    consulta = Claims(uuid.UUID(veedor["usuario_id"]), uuid.UUID(ids.org_a), "consulta")
+    with pytest.raises(Prohibido), almacen.sesion(consulta) as s:
+        s.repo("oferta").anular("aviso_oferta", aviso["id"], "intento desde consulta")

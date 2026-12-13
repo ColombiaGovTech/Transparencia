@@ -14,6 +14,7 @@ Reglas que excluyen (si no se cumplen, la oferta no sale):
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Mapping
 from typing import Any
@@ -73,11 +74,11 @@ _PALABRAS_SECTOR: tuple[tuple[str, str], ...] = (
     ("cafeteria", "gastronomia"), ("panaderia", "gastronomia"), ("restaurante", "gastronomia"),
     ("comida", "gastronomia"), ("asadero", "gastronomia"), ("heladeria", "gastronomia"),
     ("peluqueria", "belleza"), ("barberia", "belleza"), ("salon de belleza", "belleza"), ("estetica", "belleza"),
-    ("unas", "belleza"),
-    ("hotel", "turismo"), ("hostal", "turismo"), ("turismo", "turismo"), ("artesania", "turismo"),
+    ("manicure", "belleza"),
+    ("hotel", "turismo"), ("hostal", "turismo"), ("turismo", "turismo"), ("artesania", "turismo"), ("artesanias", "turismo"),
     ("tienda", "comercio"), ("miscelanea", "comercio"), ("papeleria", "comercio"), ("ferreteria", "comercio"),
     ("venta", "comercio"), ("almacen", "comercio"), ("drogueria", "comercio"), ("artesania", "comercio"),
-    ("minimercado", "comercio"), ("frutas", "comercio"), ("ropa", "comercio"),
+    ("minimercado", "comercio"), ("frutas", "comercio"), ("ropa", "comercio"), ("artesanias", "comercio"),
     ("frutas", "plaza_mercado"), ("ambulante", "venta_ambulante"),
     ("lavanderia", "servicios"), ("reparacion", "servicios"), ("taller", "servicios"),
 )
@@ -97,7 +98,8 @@ def lista(valor: str | None) -> list[str]:
 def sectores_de(actividad: str | None) -> set[str]:
     """Sectores que sugiere la actividad declarada; vacío si no se reconoce."""
     a = normalizar(actividad)
-    return {sector for palabra, sector in _PALABRAS_SECTOR if palabra in a}
+    # Palabra completa, con plural opcional: "venta" o "ventas", nunca "inventario" ni "ventanas".
+    return {sector for palabra, sector in _PALABRAS_SECTOR if re.search(rf"\b{re.escape(palabra)}(s|es)?\b", a)}
 
 
 def ciudad(nombre: str | None) -> tuple[str, str, str] | None:

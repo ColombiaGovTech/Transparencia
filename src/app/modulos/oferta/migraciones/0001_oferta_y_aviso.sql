@@ -66,9 +66,32 @@ CREATE POLICY aviso_oferta_ver ON traza.aviso_oferta FOR SELECT TO traza_aplicac
 CREATE POLICY aviso_oferta_ver_propio ON traza.aviso_oferta FOR SELECT TO traza_aplicacion
     USING (traza.claim_rol() = 'comerciante' AND beneficiario_id IN (
         SELECT b.id FROM traza.beneficiario b WHERE b.usuario_id = traza.claim_usuario()));
+-- Confirma y anula quien opera la entidad (consulta solo lee), a su nombre, sobre un negocio que
+-- ve y con el beneficiario de ese negocio.
 CREATE POLICY aviso_oferta_insertar ON traza.aviso_oferta FOR INSERT TO traza_aplicacion
-    WITH CHECK (organizacion_id = traza.claim_organizacion() AND traza.es_de_entidad()
-                AND confirmado_por = traza.claim_usuario() AND anulado_en IS NULL);
-CREATE POLICY aviso_oferta_actualizar ON traza.aviso_oferta FOR UPDATE TO traza_aplicacion
-    USING (organizacion_id = traza.claim_organizacion() AND traza.es_de_entidad())
-    WITH CHECK (organizacion_id = traza.claim_organizacion() AND traza.es_de_entidad());
+    WITH CHECK (organizacion_id = traza.claim_organizacion() AND traza.opera_su_organizacion()
+                AND confirmado_por = traza.claim_usuario() AND anulado_en IS NULL
+                AND EXISTS (SELECT 1 FROM traza.negocio n
+                            WHERE n.id = negocio_id AND n.beneficiario_id = aviso_oferta.beneficiario_id));
+CREATE POLICY aviso_oferta_anular ON traza.aviso_oferta FOR UPDATE TO traza_aplicacion
+    USING (organizacion_id = traza.claim_organizacion() AND traza.opera_su_organizacion())
+    WITH CHECK (organizacion_id = traza.claim_organizacion() AND traza.opera_su_organizacion()
+                AND (anulado_por IS NULL OR anulado_por = traza.claim_usuario()));
+
+-- La política da el permiso por fila; el disparador lo acota por columna: de un aviso solo
+-- cambian las marcas de anulación. Qué oferta, qué negocio, quién confirmó y por qué quedan.
+CREATE OR REPLACE FUNCTION traza.aviso_oferta_solo_anula() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    IF (to_jsonb(NEW) - 'anulado_en' - 'anulado_por' - 'anulado_motivo')
+       IS DISTINCT FROM (to_jsonb(OLD) - 'anulado_en' - 'anulado_por' - 'anulado_motivo') THEN
+        RAISE EXCEPTION 'De un aviso de oferta solo cambian las marcas de anulación.'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER trg_aviso_oferta_solo_anula BEFORE UPDATE ON traza.aviso_oferta
+    FOR EACH ROW EXECUTE FUNCTION traza.aviso_oferta_solo_anula();

@@ -51,9 +51,13 @@ function Malla({ semilla }) {
 
 const FOCOS = ["credito", "dinero", "garantia", "especie", "punto_de_venta", "comercializacion", "asistencia_tecnica", "formacion", "proteccion_social", "otro"];
 
-// Portada: imagen del foco si existe en /oferta/<foco>.webp; si no, portada tipográfica.
+// Tipos de apoyo con imagen propia en public/oferta/<foco>.webp. Vacío: todas usan la portada
+// tipográfica y no se pide ningún archivo que no existe.
+const FOCOS_CON_IMAGEN = new Set([]);
+
+// Portada: imagen del foco si está en FOCOS_CON_IMAGEN; si no, portada tipográfica.
 export function Portada({ foco, etiqueta }) {
-  const [conImagen, setConImagen] = useState(true);
+  const [conImagen, setConImagen] = useState(FOCOS_CON_IMAGEN.has(foco));
   return (
     <div className="of-portada">
       {conImagen && <img src={`/oferta/${foco}.webp`} alt="" loading="lazy" onError={() => setConImagen(false)} />}

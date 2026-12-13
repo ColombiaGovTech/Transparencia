@@ -154,7 +154,7 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
     # Catálogo público de ofertas (ADR 0016): lo lee cualquiera, también sin sesión; nadie lo escribe desde la API.
     "oferta": (lambda c, f, x: True, None),
     # Aviso confirmado: lo ve y lo escribe la entidad dueña; el comerciante ve los suyos, sin escribirlos.
-    "aviso_oferta": (lambda c, f, x: _de_entidad(c, f, x) or _del_comerciante(c, f, x), _de_entidad),
+    "aviso_oferta": (lambda c, f, x: _de_entidad(c, f, x) or _del_comerciante(c, f, x), _toma_de_la_entidad),
 }
 
 

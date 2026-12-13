@@ -99,7 +99,7 @@ def test_cada_modulo_con_tablas_expone_su_lectura(api):
             "/api/entregas/entregas", "/api/observatorio/zonas", "/api/auditoria/eventos"} <= set(rutas)
 
 
-RUTAS_PUBLICAS = {"/api/observatorio/cifras", "/api/conversacion/aviso", "/api/oferta/ofertas"}  # oferta: catálogo público con fuente (ADR 0016)  # observatorio: solo agregados; aviso del chat (#23): texto de configuración, sin datos
+RUTAS_PUBLICAS = {"/api/observatorio/cifras", "/api/conversacion/aviso", "/api/oferta/ofertas"}  # observatorio: solo agregados; oferta: catálogo público con fuente (ADR 0016); aviso del chat (#23): texto de configuración, sin datos
 
 
 def test_sin_sesion_no_se_sirve_ningun_dato(api):
