@@ -35,6 +35,10 @@ def config_de_prueba(**cambios: Any) -> dict[str, Any]:
             "sesion_simulada": True,
             "seudonimo": {"version_activa": 1, "llaves": {"1": llave_aleatoria(32)}},
             "cifrado": {"version_activa": 1, "llaves": {"1": llave_aleatoria(32)}},
+            "indice_ciego": {"version_activa": 1, "llaves": {"1": llave_aleatoria(32)}},
+            "sesion": {"version_activa": 1, "llaves": {"1": llave_aleatoria(32)}},
+            # scrypt barato solo en pruebas; el valor real lo fija appsettings (2^17).
+            "acceso": {"scrypt_n": 1024},
         },
     }
     for ruta, valor in cambios.items():

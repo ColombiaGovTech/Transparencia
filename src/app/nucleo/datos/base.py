@@ -17,7 +17,7 @@ from uuid import UUID, uuid4
 from ..claims import Claims
 from . import esquema
 from .esquema import INMUTABLES, Tabla
-from .protocolo import Fila, NoEncontrado, Prohibido, RegistroAnulado, TablaAjena, ValorInvalido
+from .protocolo import Acceso, Fila, NoEncontrado, Prohibido, RegistroAnulado, TablaAjena, ValorInvalido
 
 MODULO_AUDITORIA = "auditoria"
 _COLUMNAS_DE_ANULACION = ("anulado_en", "anulado_por", "anulado_motivo")
@@ -37,6 +37,10 @@ class SesionBase(ABC):
     def repo(self, modulo: str) -> RepositorioBase:
         """Repositorio de un módulo dentro de esta misma transacción."""
         return RepositorioBase(self, modulo)
+
+    @abstractmethod
+    def acceso(self) -> Acceso:
+        """Cuentas y sesiones de inicio de sesión (solo `nucleo.sesion`)."""
 
     # -- primitivas de lectura (las políticas de acceso ya aplicadas)
     @abstractmethod

@@ -34,6 +34,14 @@ _DEFAULT_SIN_ARCHIVO: dict[str, Any] = {
             "version_activa": 1,
             "llaves": {"1": "RUpFTVBMTy1JTlNFR1VSTy1jaWZyYWRvLXYxLTAwMDA="},
         },
+        "indice_ciego": {
+            "version_activa": 1,
+            "llaves": {"1": "RUpFTVBMTy1JTlNFR1VSTy1OTy1VU0FSLWluZGljZS1jaWVnby12MQ=="},
+        },
+        "sesion": {
+            "version_activa": 1,
+            "llaves": {"1": "RUpFTVBMTy1JTlNFR1VSTy1OTy1VU0FSLWZpcm1hLXNlc2lvbi12MQ=="},
+        },
     },
 }
 

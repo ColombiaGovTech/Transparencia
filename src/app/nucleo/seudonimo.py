@@ -31,6 +31,8 @@ _ENCABEZADO = struct.Struct(">BH")  # formato, versión de llave
 _SEPARADOR = b"\x1f"
 _ETIQUETA_DOCUMENTO = b"traza/documento"
 _ETIQUETA_CAMPO = b"traza/campo"
+_ETIQUETA_CIEGO = b"traza/indice-ciego"
+TIPOS_CIEGOS = ("telefono", "correo")
 
 
 class DocumentoInvalido(ValueError):
@@ -83,6 +85,55 @@ def seudonimos_candidatos(tipo: str, numero: str) -> list[tuple[bytes, int]]:
     """El seudónimo con cada versión de llave configurada, para buscar tras una rotación."""
     _, todas = configuracion.llaves("seudonimo")
     return [seudonimo_documento(tipo, numero, version=v) for v in sorted(todas)]
+
+
+# --------------------------------------------------------------- índice ciego
+# Permite buscar un teléfono o un correo sin guardarlo en claro: HMAC-SHA256 del
+# valor normalizado con la llave `indice_ciego`, distinta de la del documento.
+
+class ContactoInvalido(ValueError):
+    pass
+
+
+def normalizar_telefono(telefono: str) -> str:
+    """Solo dígitos; un número colombiano con indicativo 57 pierde el indicativo."""
+    digitos = re.sub(r"[^0-9]", "", str(telefono or ""))
+    if len(digitos) == 12 and digitos.startswith("57"):
+        digitos = digitos[2:]
+    if not 7 <= len(digitos) <= 15:
+        raise ContactoInvalido("El teléfono debe tener de 7 a 15 dígitos.")
+    return digitos
+
+
+def normalizar_correo(correo: str) -> str:
+    valor = str(correo or "").strip().lower()
+    if len(valor) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", valor):
+        raise ContactoInvalido("El correo no tiene una forma válida.")
+    return valor
+
+
+def _normalizar_ciego(tipo: str, valor: str) -> str:
+    if tipo == "telefono":
+        return normalizar_telefono(valor)
+    if tipo == "correo":
+        return normalizar_correo(valor)
+    raise ContactoInvalido(f"Tipo de índice ciego desconocido: {tipo!r}.")
+
+
+def indice_ciego(tipo: str, valor: str, *, version: int | None = None) -> tuple[bytes, int]:
+    """Devuelve (índice de 32 bytes, versión de la llave usada) del teléfono o el correo."""
+    activa, todas = configuracion.llaves("indice_ciego")
+    usada = activa if version is None else version
+    if usada not in todas:
+        raise configuracion.ConfigInvalida([f"seguridad.indice_ciego.llaves.{usada}"], [])
+    mensaje = _SEPARADOR.join((_ETIQUETA_CIEGO, tipo.encode(), _normalizar_ciego(tipo, valor).encode()))
+    return hmac.new(todas[usada], mensaje, hashlib.sha256).digest(), usada
+
+
+def indices_ciegos_candidatos(tipo: str, valor: str) -> list[tuple[bytes, int]]:
+    """El índice con cada versión de llave configurada, para buscar tras una rotación."""
+    _, todas = configuracion.llaves("indice_ciego")
+    return [indice_ciego(tipo, valor, version=v) for v in sorted(todas)]
 
 
 # -------------------------------------------------------------------- cifrado

@@ -17,6 +17,31 @@ from ..config import get_config
 log = logging.getLogger("traza.configuracion")
 
 BACKENDS = ("json", "postgres")
+# La sesión simulada y las cuentas ficticias solo existen en estos entornos, que
+# trabajan siempre con datos ficticios. Production queda fuera con cualquier backend.
+ENTORNOS_FICTICIOS = ("local", "test", "staging")
+# Llaves versionadas: (nombre, longitud exacta o None, longitud mínima).
+BLOQUES_DE_LLAVES = (
+    ("seudonimo", None, 32),     # HMAC del documento
+    ("cifrado", 32, 0),          # AES-256-GCM por campo
+    ("indice_ciego", None, 32),  # HMAC del teléfono y el correo, distinta de la del documento
+    ("sesion", None, 32),        # firma de sesiones, CSRF y pimienta de las claves
+)
+# Parámetros de acceso con su valor por defecto (issue #12) y sus límites.
+ACCESO_POR_DEFECTO = {
+    "duracion_sesion_horas": 12,
+    "intentos_maximos": 5,
+    "bloqueo_minutos": 15,
+    "vigencia_enlace_horas": 24,
+    "scrypt_n": 2**17,  # OWASP: scrypt N=2^17, r=8, p=1
+}
+_ACCESO_LIMITES = {
+    "duracion_sesion_horas": (1, 24 * 30),
+    "intentos_maximos": (1, 100),
+    "bloqueo_minutos": (1, 24 * 60),
+    "vigencia_enlace_horas": (1, 24 * 7),
+    "scrypt_n": (2**10, 2**20),
+}
 # Las llaves de ejemplo del repositorio llevan este prefijo al decodificarlas.
 PREFIJO_LLAVE_DE_EJEMPLO = b"EJEMPLO-INSEGURO"
 LONGITUD_MINIMA_HMAC = 32
@@ -118,20 +143,37 @@ def validar(config: dict[str, Any] | None = None) -> None:
     if simulada is not None and not isinstance(simulada, bool):
         invalidas.append("seguridad.sesion_simulada")
 
-    ejemplos = _validar_llaves(config, "seudonimo", None, LONGITUD_MINIMA_HMAC, faltantes, invalidas)
-    ejemplos += _validar_llaves(config, "cifrado", LONGITUD_CIFRADO, 0, faltantes, invalidas)
+    ejemplos: list[str] = []
+    for nombre, exacta, minima in BLOQUES_DE_LLAVES:
+        ejemplos += _validar_llaves(config, nombre, exacta, minima, faltantes, invalidas)
 
-    # Con datos reales (PostgreSQL en producción) no se aceptan llaves de ejemplo
-    # ni sesión simulada. Con datos ficticios (JSON) solo se advierte.
-    datos_reales = backend == "postgres" and config.get("environment") == "production"
+    acceso = _obtener(config, "seguridad.acceso")
+    if acceso is not None and not isinstance(acceso, dict):
+        invalidas.append("seguridad.acceso")
+    elif isinstance(acceso, dict):
+        for clave, valor in acceso.items():
+            limites = _ACCESO_LIMITES.get(clave)
+            if limites is None or isinstance(valor, bool) or not isinstance(valor, int) \
+                    or not limites[0] <= valor <= limites[1]:
+                invalidas.append(f"seguridad.acceso.{clave}")
+
+    # Con datos reales (PostgreSQL en producción) no se aceptan llaves de ejemplo.
+    # Con datos ficticios solo se advierte.
+    entorno_cfg = config.get("environment") or "local"
+    datos_reales = backend == "postgres" and entorno_cfg == "production"
     if ejemplos:
         if datos_reales:
             invalidas.extend(f"{ruta} (llave de ejemplo)" for ruta in ejemplos)
         else:
             log.warning("Se usan llaves de ejemplo en: %s", ", ".join(ejemplos))
+    # La sesión simulada solo vale en local, pruebas y staging, que trabajan con
+    # datos ficticios. En production se rechaza con cualquier backend, y en un
+    # entorno desconocido también: ante la duda, no hay sesión simulada.
     if simulada is True:
-        if datos_reales:
-            invalidas.append("seguridad.sesion_simulada (no se admite con datos reales)")
+        if entorno_cfg not in ENTORNOS_FICTICIOS:
+            invalidas.append(
+                f"seguridad.sesion_simulada (solo se admite en {', '.join(ENTORNOS_FICTICIOS)})"
+            )
         else:
             log.warning("La sesión simulada está activa: solo para datos ficticios.")
 
@@ -149,8 +191,20 @@ def backend_datos() -> str:
     return _obtener(get_config(), "datos.backend") or "json"
 
 
+def entorno_ficticio() -> bool:
+    """Local, pruebas o staging: datos ficticios, admite sesión simulada y cuentas de prueba."""
+    return entorno() in ENTORNOS_FICTICIOS
+
+
 def sesion_simulada() -> bool:
-    return _obtener(get_config(), "seguridad.sesion_simulada") is True
+    # Doble cerrojo: además de la validación al arrancar, nunca fuera de un entorno ficticio.
+    return _obtener(get_config(), "seguridad.sesion_simulada") is True and entorno_ficticio()
+
+
+def acceso() -> dict[str, int]:
+    """Parámetros de inicio de sesión y bloqueo, con sus valores por defecto."""
+    propios = _obtener(get_config(), "seguridad.acceso") or {}
+    return {clave: int(propios.get(clave, defecto)) for clave, defecto in ACCESO_POR_DEFECTO.items()}
 
 
 def datos_json() -> dict[str, Any]:
@@ -171,7 +225,7 @@ def database() -> dict[str, Any]:
 
 
 def llaves(nombre: str) -> tuple[int, dict[int, bytes]]:
-    """Versión activa y todas las llaves decodificadas de `seudonimo` o `cifrado`."""
+    """Versión activa y todas las llaves decodificadas de un bloque de `BLOQUES_DE_LLAVES`."""
     config = get_config()
     base = f"seguridad.{nombre}"
     activa = _obtener(config, f"{base}.version_activa")

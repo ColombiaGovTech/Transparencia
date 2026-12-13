@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import base64
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import psycopg
@@ -27,7 +27,8 @@ from . import esquema
 from .base import SesionBase, reloj_utc
 from .esquema import Tabla
 from .protocolo import (
-    Conflicto, ErrorDeDatos, Fila, NoEncontrado, Prohibido, RegistroAnulado, ValorInvalido,
+    Conflicto, CuentaAcceso, ErrorDeDatos, Fila, NoEncontrado, Prohibido, RegistroAnulado, SesionAcceso,
+    ValorInvalido,
 )
 
 _GEOMETRIAS = ("punto", "poligono")
@@ -134,6 +135,78 @@ def cargar_semilla(conn: psycopg.Connection, datos: dict[str, list[Fila]]) -> di
     return conteo
 
 
+def crear_cuenta_acceso(
+    conn: psycopg.Connection, *, usuario_id: str, tipo: str, indice: bytes, version_indice: int, hash_clave: str,
+) -> str | None:
+    """Crea una cuenta con una conexión del administrador (semilla y pruebas). Idempotente por usuario.
+
+    La aplicación no crea cuentas por aquí: no tiene permisos sobre la tabla.
+    """
+    fila = conn.execute(
+        "INSERT INTO traza.cuenta_acceso (usuario_id, tipo, indice_ciego, version_indice, hash_clave)"
+        " VALUES (%s::uuid, %s, %s, %s, %s)"
+        " ON CONFLICT (usuario_id) WHERE anulado_en IS NULL DO NOTHING RETURNING id",
+        (usuario_id, tipo, indice, version_indice, hash_clave),
+    ).fetchone()
+    if fila is None:
+        return None
+    valor = fila["id"] if isinstance(fila, dict) else fila[0]
+    return str(valor)
+
+
+def _sesion_acceso(fila: dict[str, Any] | None) -> SesionAcceso | None:
+    if fila is None:
+        return None
+    return SesionAcceso(
+        id=str(fila["sesion_id"]), cuenta_id=str(fila["cuenta_id"]), usuario_id=str(fila["usuario_id"]),
+        organizacion_id=str(fila["organizacion_id"]), rol=fila["rol"], nombre_visible=fila["nombre_visible"],
+        vence_en=fila["vence_en"].astimezone(timezone.utc),
+    )
+
+
+class AccesoPostgres:
+    """Cuentas y sesiones por las funciones del dueño (migración 0002 de identidad)."""
+
+    def __init__(self, sesion: SesionPostgres) -> None:
+        self._s = sesion
+
+    def buscar_cuenta(self, tipo: str, indices: Sequence[bytes]) -> CuentaAcceso | None:
+        fila = self._s._ejecutar(
+            sql.SQL("SELECT * FROM traza.acceso_buscar_cuenta(%s, %s::bytea[])"), (tipo, list(indices))
+        ).fetchone()
+        if fila is None:
+            return None
+        hasta = fila["bloqueada_hasta"]
+        return CuentaAcceso(
+            id=str(fila["cuenta_id"]), usuario_id=str(fila["usuario_id"]), hash_clave=fila["hash_clave"],
+            bloqueada_hasta=None if hasta is None else hasta.astimezone(timezone.utc),
+        )
+
+    def registrar_fallo(self, cuenta_id: str, maximo: int, bloqueo: timedelta) -> datetime | None:
+        fila = self._s._ejecutar(
+            sql.SQL("SELECT traza.acceso_registrar_fallo(%s::uuid, %s, %s) AS hasta"), (cuenta_id, maximo, bloqueo)
+        ).fetchone()
+        hasta = None if fila is None else fila["hasta"]
+        return None if hasta is None else hasta.astimezone(timezone.utc)
+
+    def abrir_sesion(self, cuenta_id: str, token_hmac: bytes, version: int, duracion: timedelta) -> SesionAcceso | None:
+        return _sesion_acceso(self._s._ejecutar(
+            sql.SQL("SELECT * FROM traza.acceso_abrir_sesion(%s::uuid, %s, %s::smallint, %s)"),
+            (cuenta_id, token_hmac, version, duracion),
+        ).fetchone())
+
+    def resolver_sesion(self, token_hmac: bytes) -> SesionAcceso | None:
+        return _sesion_acceso(self._s._ejecutar(
+            sql.SQL("SELECT * FROM traza.acceso_resolver_sesion(%s)"), (token_hmac,)
+        ).fetchone())
+
+    def cerrar_sesion(self, token_hmac: bytes, motivo: str) -> str | None:
+        fila = self._s._ejecutar(
+            sql.SQL("SELECT traza.acceso_cerrar_sesion(%s, %s) AS id"), (token_hmac, motivo)
+        ).fetchone()
+        return None if fila is None or fila["id"] is None else str(fila["id"])
+
+
 # ------------------------------------------------------------------- almacén
 
 class AlmacenPostgres:
@@ -159,6 +232,9 @@ class SesionPostgres(SesionBase):
     def __init__(self, conn: psycopg.Connection, claims: Claims, reloj: Callable[[], datetime]) -> None:
         super().__init__(claims, reloj)
         self._c = conn
+
+    def acceso(self) -> AccesoPostgres:
+        return AccesoPostgres(self)
 
     def _ejecutar(self, consulta: sql.Composable, params: list[Any] | tuple[Any, ...] = ()) -> psycopg.Cursor:
         """Corre en un savepoint y traduce los errores de la base."""

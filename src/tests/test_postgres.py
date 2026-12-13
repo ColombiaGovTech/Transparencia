@@ -30,6 +30,17 @@ from .conftest import CLAVE_CONEXION, SRC
 
 pytestmark = pytest.mark.postgres
 
+# Tablas fuera del registro de esquema: la auditoría, la de control del migrador y
+# las internas de acceso (identidad, migración 0002), que la aplicación no lee ni
+# escribe: solo las opera por funciones del dueño.
+SIN_PERMISOS_DE_LA_APLICACION = {"migracion_aplicada", "cuenta_acceso", "sesion_acceso"}
+FUERA_DEL_REGISTRO = {"auditoria"} | SIN_PERMISOS_DE_LA_APLICACION
+FUNCIONES_DEL_DUENO = {
+    "encadenar_auditoria", "verificar_cadena_auditoria",
+    "acceso_buscar_cuenta", "acceso_registrar_fallo", "acceso_resolver_sesion",
+    "acceso_abrir_sesion", "acceso_cerrar_sesion",
+}
+
 
 def tablas_del_esquema(conn) -> list[str]:
     return [
@@ -78,7 +89,7 @@ def test_con_set_role_pero_sin_claims_no_se_ve_ninguna_fila(base_pg):
     with base_pg.conexion() as conn, base_pg.admin() as admin:
         conn.execute("SET ROLE traza_aplicacion")
         for tabla in tablas_del_esquema(admin):
-            if tabla == "migracion_aplicada":
+            if tabla in SIN_PERMISOS_DE_LA_APLICACION:
                 with pytest.raises(errors.InsufficientPrivilege):
                     conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(tabla)))
                 continue
@@ -147,7 +158,7 @@ def test_las_funciones_con_privilegios_del_dueno_estan_endurecidas(base_pg):
             "SELECT has_function_privilege('traza_aplicacion', 'traza.proteger_tabla(regclass, text)', 'EXECUTE'),"
             " has_function_privilege('traza_publico', 'traza.proteger_tabla(regclass, text)', 'EXECUTE')"
         ).fetchone()
-    assert {f[0] for f in definer} == {"encadenar_auditoria", "verificar_cadena_auditoria"}
+    assert {f[0] for f in definer} == FUNCIONES_DEL_DUENO
     for nombre, config, publico, conexion in definer:
         busqueda = next(c for c in config if c.startswith("search_path="))
         assert busqueda.endswith("pg_temp"), f"{nombre}: pg_temp debe ir al final del search_path"
@@ -161,6 +172,16 @@ def test_delete_y_truncate_fallan_en_toda_tabla(base_pg, personas, mecanismo):
     with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
         conn.execute("INSERT INTO traza.auditoria (accion, entidad) VALUES ('prueba', 'prueba')")
     with base_pg.admin() as admin:
+        # Y una cuenta con su sesión, para las tablas internas de acceso.
+        cuenta = admin.execute(
+            "INSERT INTO traza.cuenta_acceso (usuario_id, tipo, indice_ciego, version_indice, hash_clave)"
+            " VALUES (%s, 'correo', %s, 1, 'scrypt$v1$prueba') RETURNING id",
+            (str(personas["admin_a"].usuario_id), b"\x01" * 32),
+        ).fetchone()[0]
+        admin.execute(
+            "INSERT INTO traza.sesion_acceso (cuenta_id, token_hmac, version_llave, vence_en)"
+            " VALUES (%s, %s, 1, now() + interval '1 hour')", (cuenta, b"\x02" * 32),
+        )
         tablas = tablas_del_esquema(admin)
         antes = {t: admin.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(t))).fetchone()[0] for t in tablas}
         assert all(n > 0 for n in antes.values()), antes
@@ -256,7 +277,7 @@ _TIPOS_SQL = {
 
 def test_el_registro_de_esquema_coincide_con_las_columnas_de_la_base(base_pg):
     with base_pg.admin() as conn:
-        assert set(tablas_del_esquema(conn)) == set(esquema.TABLAS) | {"auditoria", "migracion_aplicada"}
+        assert set(tablas_del_esquema(conn)) == set(esquema.TABLAS) | FUERA_DEL_REGISTRO
         for t in esquema.TABLAS.values():
             reales = conn.execute(
                 "SELECT column_name, data_type, is_nullable FROM information_schema.columns"
