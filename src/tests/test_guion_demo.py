@@ -15,6 +15,10 @@ Cada escritura se intenta en tres niveles, en este orden:
 Las verificaciones de cada paso van siempre por la API con la sesión simulada (cabeceras
 X-Traza-*), de modo que la prueba pasa hoy y sigue pasando cuando cada carril reemplace
 su simulación. Con `pytest -s` imprime qué nivel corrió cada paso.
+
+Una etapa solo puede correr simulada si figura en `ETAPAS_SIMULADAS`; quien cierra su
+issue la quita de la lista y desde entonces la prueba exige la versión real. Con
+`TRAZA_GUION_ESTRICTO=1` falla si queda cualquier etapa simulada.
 """
 
 from __future__ import annotations
@@ -22,7 +26,9 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import secrets
+import warnings
 import uuid
 from collections.abc import Callable
 from datetime import date
@@ -87,6 +93,26 @@ RUTAS: dict[str, tuple[str, str]] = {
 
 SENSIBLES = ("seudonimo_documento", "contacto_cifrado", "version_llave")
 
+# Etapas que hoy pueden correr simuladas, con el issue que las hace reales (spec y GitHub).
+# Quien cierra uno de esos issues quita su etapa de aquí: desde ese momento la prueba
+# falla si la etapa vuelve a correr simulada.
+ETAPAS_SIMULADAS: dict[str, str] = {
+    "registro": "[05] #13, [06] #23 y [03] #12",
+    "qr": "[07] #24",
+    "importacion": "[09] #15",
+    "conciliacion": "[10] #16",
+    "puntaje": "[11] #17",
+    "jornada": "[12] #18",
+    "candidatos": "[12] #18 y [11] #17",
+    "estado": "[13] #19",
+    "confirmacion": "[13] #19 y [15] #25",
+    "observatorio": "[14] #20",
+}
+
+# Con TRAZA_GUION_ESTRICTO=1 la prueba falla si alguna etapa corrió simulada. En modo
+# simulado las reglas se comprueban contra la simulación y no prueban nada del sistema.
+ESTRICTO = "TRAZA_GUION_ESTRICTO"
+
 
 def cabeceras(claims: Claims | None) -> dict[str, str]:
     if claims is None:
@@ -114,6 +140,7 @@ class Guion:
     def __init__(self, api: TestClient) -> None:
         self.api = api
         self.bitacora: list[tuple[str, str]] = []
+        self.simuladas: set[str] = set()
         # Estado de las simulaciones: desaparece cuando el contrato real existe.
         self._qr: dict[str, str] = {}
         self._evidencias: dict[str, list[tuple[str, float]]] = {}
@@ -131,7 +158,7 @@ class Guion:
         self,
         paso: str,
         *,
-        issue: str,
+        etapa: str,
         simulacion: Callable[[], Any],
         ruta: str | None = None,
         por_api: Callable[[], Any] | None = None,
@@ -148,8 +175,27 @@ class Guion:
             else:
                 self.bitacora.append((paso, "contrato"))
                 return resultado
-        self.bitacora.append((paso, f"SIMULADO hasta {issue}"))
+        self.simulada(etapa, paso)
         return simulacion()
+
+    def simulada(self, etapa: str, paso: str) -> None:
+        """Anota que una etapa corrió simulada; falla si su issue ya no figura como pendiente."""
+        if etapa not in ETAPAS_SIMULADAS:
+            pytest.fail(f"La etapa {etapa!r} ({paso}) ya no figura en ETAPAS_SIMULADAS y sigue simulada.")
+        self.simuladas.add(etapa)
+        self.bitacora.append((paso, f"SIMULADO hasta {ETAPAS_SIMULADAS[etapa]}"))
+
+    def cerrar(self) -> None:
+        """Modo estricto y aviso de etapas que ya no necesitan figurar como simuladas."""
+        if os.environ.get(ESTRICTO) == "1" and self.simuladas:
+            detalle = ", ".join(f"{e} ({ETAPAS_SIMULADAS[e]})" for e in sorted(self.simuladas))
+            pytest.fail(f"{ESTRICTO}=1 y corrieron simuladas: {detalle}")
+        sobrantes = set(ETAPAS_SIMULADAS) - self.simuladas
+        if sobrantes:
+            warnings.warn(
+                f"Etapas que ya corren reales y pueden salir de ETAPAS_SIMULADAS: {', '.join(sorted(sobrantes))}",
+                stacklevel=2,
+            )
 
     def rechaza(self, paso: str, **niveles: Any) -> bool:
         """True si la operación se rechaza en el nivel que corra."""
@@ -196,6 +242,7 @@ class Guion:
         try:
             encontrado = self.en_sesion(self.entidad_de_juan, lambda s: identidad.resolver_qr(s, codigo))
         except NotImplementedError:
+            self.simulada("qr", "   resolver QR")
             return self._qr.get(codigo)
         return None if encontrado is None else str(encontrado)
 
@@ -218,7 +265,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     def cifras_publicas(paso: str) -> list[dict[str, Any]]:
         return g.ejecutar(
             paso,
-            issue="[14] #20",
+            etapa="observatorio",
             ruta="cifras",
             por_api=lambda: g.http("GET", RUTAS["cifras"][1], None)["datos"],
             contrato=lambda: g.en_sesion(admin, observatorio.cifras_por_zona),
@@ -260,7 +307,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     registrado = g.ejecutar(
         "1. registro por chat",
-        issue="[05] #13, [06] #23 y [03] #12",
+        etapa="registro",
         ruta="registrar",
         por_api=lambda: g.http("POST", RUTAS["registrar"][1], juan, json={
             "canal": "chat", "tipo_documento": JUAN_DOCUMENTO[0], "numero_documento": JUAN_DOCUMENTO[1],
@@ -286,7 +333,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     qr = g.ejecutar(
         "2. QR del beneficiario",
-        issue="[07] #24",
+        etapa="qr",
         ruta="emitir_qr",
         por_api=lambda: g.http("POST", RUTAS["emitir_qr"][1].format(id=juan_id), juan)["codigo"],
         contrato=lambda: g.en_sesion(alcaldia, lambda s: identidad.emitir_qr(s, UUID(juan_id))),
@@ -324,7 +371,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     importacion_id = g.ejecutar(
         "3a. importación de la fundación",
-        issue="[09] #15",
+        etapa="importacion",
         ruta="importar",
         por_api=lambda: g.http("POST", RUTAS["importar"][1], fundacion,
                                files={"archivo": (ARCHIVO_FUNDACION, contenido, "text/csv")},
@@ -348,7 +395,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     coincidencias = g.ejecutar(
         "3b. conciliación propone a Juan",
-        issue="[10] #16",
+        etapa="conciliacion",
         ruta="coincidencias",
         por_api=lambda: g.http("GET", RUTAS["coincidencias"][1].format(id=importacion_id), fundacion)["datos"],
         contrato=lambda: g.en_sesion(fundacion, lambda s: conciliacion.buscar_coincidencias(s, UUID(str(importacion_id)))),
@@ -365,7 +412,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     g.ejecutar(
         "3c. una persona confirma la coincidencia",
-        issue="[10] #16",
+        etapa="conciliacion",
         ruta="resolver",
         por_api=lambda: g.http("POST", RUTAS["resolver"][1].format(id=coincidencia["id"]), fundacion,
                                json={"resolucion": "confirmada"}),
@@ -377,7 +424,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     def puntaje_de(beneficiario_id: str, tipo_apoyo: str, programa_id: str) -> float:
         return g.ejecutar(
             f"   puntaje de {tipo_apoyo}",
-            issue="[11] #17",
+            etapa="puntaje",
             ruta="puntaje",
             por_api=lambda: probabilidad(g.http(
                 "GET", RUTAS["puntaje"][1].format(id=beneficiario_id), alcaldia,
@@ -399,7 +446,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
                      "nombre": "Jornada guion demo (FICTICIO)", "fecha": date(2026, 12, 20)}
     jornada = g.ejecutar(
         "4a. crear jornada",
-        issue="[12] #18",
+        etapa="jornada",
         ruta="crear_jornada",
         por_api=lambda: g.http("POST", RUTAS["crear_jornada"][1], alcaldia,
                                json={**jornada_datos, "fecha": jornada_datos["fecha"].isoformat()}),
@@ -422,11 +469,12 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
             return [str(b) for b in g.en_sesion(alcaldia, lambda s: puntaje.ordenar_por_puntaje(
                 s, UUID(ids.programa_a), [UUID(b) for b in en_zona]))]
         except NotImplementedError:
+            g.simulada("puntaje", "   ordenar por puntaje")
             return sorted(en_zona, key=lambda b: g.sim_puntaje(b, TIPO_RECUPERACION))
 
     candidatos = g.ejecutar(
         "4b. candidatos ordenados por puntaje",
-        issue="[12] #18 y [11] #17",
+        etapa="candidatos",
         ruta="candidatos",
         por_api=lambda: [c["beneficiario_id"] for c in
                          g.http("GET", RUTAS["candidatos"][1].format(id=jornada_id), alcaldia)["datos"]],
@@ -439,7 +487,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     entrega = g.ejecutar(
         "4c. incluir a Juan en la jornada",
-        issue="[12] #18",
+        etapa="jornada",
         ruta="incluir",
         por_api=lambda: g.http("POST", RUTAS["incluir"][1].format(id=jornada_id), alcaldia,
                                json={"beneficiario_ids": [juan_id]})["datos"][0],
@@ -456,7 +504,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     g.ejecutar(
         "5. asignar entregador",
-        issue="[12] #18",
+        etapa="jornada",
         ruta="asignar",
         por_api=lambda: g.http("POST", RUTAS["asignar"][1].format(id=entrega_id), alcaldia,
                                json={"entregador_id": ids.entregador}),
@@ -472,7 +520,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     # --- 6. Inicia la ruta (el mapa operativo es diferenciador, [16] #21) ---------------
     g.ejecutar(
         "6. iniciar ruta",
-        issue="[13] #19",
+        etapa="estado",
         ruta="estado",
         por_api=lambda: g.http("POST", RUTAS["estado"][1].format(id=entrega_id), entregador,
                                json={"estado": "en_camino"}),
@@ -498,7 +546,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     def confirmar(paso: str, codigo: str, clave: str) -> dict[str, Any]:
         return g.ejecutar(
             paso,
-            issue="[13] #19 y [15] #25",
+            etapa="confirmacion",
             ruta="confirmar",
             por_api=lambda: g.http("POST", RUTAS["confirmar"][1].format(id=entrega_id), entregador,
                                    json={"codigo_qr": codigo}, headers={"Idempotency-Key": clave}),
@@ -507,7 +555,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
         )
 
     assert g.rechaza(
-        "8a. QR ajeno se rechaza", issue="[13] #19", ruta="confirmar",
+        "8a. QR ajeno se rechaza", etapa="confirmacion", ruta="confirmar",
         por_api=lambda: g.http("POST", RUTAS["confirmar"][1].format(id=entrega_id), entregador,
                                json={"codigo_qr": "qr-que-no-existe"}, headers={"Idempotency-Key": "guion-ajeno"}),
         contrato=lambda: g.en_sesion(entregador, lambda s: entregas.confirmar_con_qr(
@@ -536,7 +584,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     # --- 9. El observatorio se actualiza en el siguiente corte ---------------------------
     g.ejecutar(
         "9a. publicar corte",
-        issue="[14] #20",
+        etapa="observatorio",
         contrato=lambda: g.en_sesion(admin, observatorio.publicar_corte),
         simulacion=lambda: None,
     )
@@ -557,6 +605,20 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
         print("\n\nGuion de demo: nivel que corrió cada paso")
         for paso, nivel in g.bitacora:
             print(f"  {paso:<45} {nivel}")
+    g.cerrar()
+
+
+def test_modo_estricto_falla_si_queda_una_etapa_simulada(api, monkeypatch):
+    g = Guion(api)
+    g.simulada("qr", "2. QR del beneficiario")
+    monkeypatch.setenv(ESTRICTO, "1")
+    with pytest.raises(pytest.fail.Exception, match=r"qr \(\[07\] #24\)"):
+        g.cerrar()
+
+
+def test_etapa_que_salio_de_la_lista_no_puede_correr_simulada(api):
+    with pytest.raises(pytest.fail.Exception, match="ya no figura"):
+        Guion(api).simulada("etapa_cerrada", "paso de prueba")
 
 
 def simular_corte(g: Guion, entidades: tuple[Claims, ...]) -> list[dict[str, Any]]:
