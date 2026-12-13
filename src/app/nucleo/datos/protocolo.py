@@ -194,6 +194,16 @@ class Sesion(Protocol):
         """Id de la organización de registro ciudadano, dueña de lo que un comerciante registra por su cuenta."""
         ...
 
+    def solicitud_por_numero_y_telefono(
+        self, numero: str, indices: Sequence[bytes]
+    ) -> tuple[str, str] | None:
+        """(beneficiario_id, organizacion_id) de una solicitud con número y teléfono correctos.
+
+        La búsqueda la hace una función con permisos propios: no requiere sesión y no revela
+        nada cuando el número no existe o el teléfono no coincide.
+        """
+        ...
+
     def organizaciones_receptoras(self) -> list[Fila]:
         """Organizaciones a las que el administrador de la sesión puede concederles lectura (CA-26).
 

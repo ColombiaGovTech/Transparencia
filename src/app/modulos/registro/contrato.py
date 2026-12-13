@@ -307,7 +307,7 @@ def confirmar_registro_de_canal(
     Quien llama ya mostró el aviso de tratamiento y la persona lo aceptó: por eso se confirma
     con `acepta_tratamiento=True`. Devuelve `estado` ("creado", "duplicado_idempotente",
     "documento_existente" o "invalido"), `mensaje`, `errores` (solo si es inválido),
-    `beneficiario_id`, `negocio_id`, `zona_codigo`, `qr_emitido` y `aviso_version`. Nunca
+    `beneficiario_id`, `negocio_id`, `zona_codigo`, `numero_solicitud`, `qr_emitido` y `aviso_version`. Nunca
     devuelve el código del QR: la persona lo ve en su perfil. Repetir con la misma clave de
     idempotencia devuelve el primer resultado. Un fallo al guardar lanza
     `motor.ErrorPersistenciaRegistro` y la transacción se revierte.
@@ -332,6 +332,7 @@ def confirmar_registro_de_canal(
         "beneficiario_id": resultado.beneficiario_id,
         "negocio_id": resultado.negocio_id,
         "zona_codigo": resultado.zona_codigo,
+        "numero_solicitud": resultado.numero_solicitud,
         "qr_emitido": bool(resultado.qr_codigo),
         "aviso_version": resultado.aviso_version,
     }

@@ -109,6 +109,13 @@ function Resumen({ estado, ocupado, alCorregir, alDocumento, alConfirmar }) {
   );
 }
 
+function formatearSolicitud(numero) {
+  const cuerpo = String(numero || "").replace(/^SOL/, "");
+  if (cuerpo.length === 10) return `SOL-${cuerpo.slice(0, 5)}-${cuerpo.slice(5)}`;
+  if (cuerpo.length === 8) return `SOL-${cuerpo.slice(0, 4)}-${cuerpo.slice(4)}`;
+  return String(numero || "");
+}
+
 const TIPOS_DOCUMENTO = [
   { codigo: "CC", etiqueta: "Cédula de ciudadanía (CC)" },
   { codigo: "CE", etiqueta: "Cédula de extranjería (CE)" },
@@ -337,7 +344,16 @@ export default function Chat() {
           {estado.fase === "confirmado" && (
             <div role="status" className="mt-6 border-t-2 border-tinta pt-4">
               <p className="m-0 font-semibold">Registro guardado.</p>
+              {estado.resultado?.numero_solicitud && (
+                <p className="m-0 mt-1">
+                  Su número de solicitud:{" "}
+                  <strong>{formatearSolicitud(estado.resultado.numero_solicitud)}</strong>
+                </p>
+              )}
               {estado.resultado?.qr_emitido && <p className="m-0 mt-1 text-sm">Su código QR quedó creado.</p>}
+              <p className="m-0 mt-2 text-sm">
+                <a href="#/registro/seguir">Seguir mi apoyo</a> con este número y su teléfono.
+              </p>
             </div>
           )}
           <Procedencia>Datos ficticios. El chat no guarda el audio; el registro solo se crea cuando usted confirma.</Procedencia>

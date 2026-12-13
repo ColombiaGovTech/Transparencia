@@ -278,6 +278,20 @@ class SesionJson(SesionBase):
         ciudadanas = [f for f in self._a._tablas["organizacion"].values() if f["tipo"] == "ciudadania" and f["anulado_en"] is None]
         return min(ciudadanas, key=lambda f: (f["creado_en"], f["id"]))["id"] if ciudadanas else None
 
+    def solicitud_por_numero_y_telefono(
+        self, numero: str, indices: Sequence[bytes]
+    ) -> tuple[str, str] | None:
+        """Emula traza.solicitud_por_numero_y_telefono: solo el número y el teléfono correctos."""
+        buscados = {base64.b64encode(i).decode("ascii") for i in indices}
+        for b in self._a._tablas["beneficiario"].values():
+            if (
+                b["anulado_en"] is None
+                and b.get("numero_solicitud") == numero
+                and b.get("telefono_indice_ciego") in buscados
+            ):
+                return str(b["id"]), str(b["organizacion_id"])
+        return None
+
     def organizaciones_receptoras(self) -> list[Fila]:
         """Equivale a traza.organizaciones_receptoras(): solo para un administrador, y solo id, nombre y tipo."""
         c = self.claims

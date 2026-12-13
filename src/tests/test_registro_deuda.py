@@ -263,6 +263,24 @@ def test_el_contacto_guardado_usa_las_credenciales_y_el_indice_del_nucleo(entorn
     assert contacto["telefono_indice_version"] == str(version)
 
 
+def test_el_registro_muestra_el_numero_y_se_puede_consultar_sin_cuenta(entorno):
+    """#108: al confirmar se muestra el número y con número + teléfono se consulta el estado."""
+    r = registrar(entorno.api)
+    assert r.status_code == 200, r.text
+    encontrado = re.search(r'data-numero-solicitud="([^"]+)"', r.text)
+    assert encontrado is not None, "la confirmación no muestra el número de solicitud"
+    numero = encontrado.group(1)
+    assert numero.startswith("SOL")
+
+    consulta = entorno.api.post(
+        "/api/registro/seguimiento",
+        json={"numero_solicitud": numero, "telefono": "312 345-6789"},
+    )
+    assert consulta.status_code == 200, consulta.text
+    assert consulta.json()["numero_solicitud"].startswith("SOL-")
+    assert "beneficiario_id" not in consulta.json()
+
+
 def test_sin_documento_el_registro_real_pide_el_documento_y_no_guarda_nada(entorno, identidades_de_registro):
     """Hoy el beneficiario exige un documento (pedido al carril 1): sin él, error junto al campo y nada guardado."""
     r = registrar(entorno.api, tipo_documento="", numero_documento="")

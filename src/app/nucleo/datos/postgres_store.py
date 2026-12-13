@@ -156,13 +156,25 @@ def cargar_semilla(conn: psycopg.Connection, datos: dict[str, list[Fila]]) -> di
     """Inserta los datos simulados con una conexión del administrador. Es idempotente.
 
     No carga la auditoría: la semilla no tiene. Si el rol administrador no salta RLS,
-    `semilla.main` lo envuelve en `sin_rls_para_semilla`.
+    `semilla.main` lo envuelve en `sin_rls_para_semilla`. Una jornada que ya fue
+    cancelada en la base no vuelve a recibir sus entregas de semilla: la cancelación
+    es un cambio de estado posterior y la semilla no la revierte.
     """
     conteo: dict[str, int] = {}
     with conn.transaction():
+        jornadas_canceladas: set[str] = set()
+        if datos.get("entrega"):
+            filas = conn.execute(
+                "SELECT id FROM traza.jornada WHERE anulado_en IS NOT NULL"
+            ).fetchall()
+            jornadas_canceladas = {
+                str(f["id"] if isinstance(f, dict) else f[0]) for f in filas
+            }
         for nombre, t in esquema.TABLAS.items():
             conteo[nombre] = 0
             for fila in datos.get(nombre, []):
+                if nombre == "entrega" and str(fila.get("jornada_id")) in jornadas_canceladas:
+                    continue
                 if _insertar(conn, t, fila, ignorar_existente=True) is not None:
                     conteo[nombre] += 1
     return conteo
@@ -349,6 +361,20 @@ class SesionPostgres(SesionBase):
     def organizacion_ciudadana(self) -> str | None:
         fila = self._ejecutar(sql.SQL("SELECT traza.organizacion_ciudadana() AS id")).fetchone()
         return None if fila is None or fila["id"] is None else str(fila["id"])
+
+    def solicitud_por_numero_y_telefono(
+        self, numero: str, indices: Sequence[bytes]
+    ) -> tuple[str, str] | None:
+        """Busca una solicitud por número y teléfono con la función de permisos propios (#108)."""
+        if not indices:
+            return None
+        fila = self._ejecutar(
+            sql.SQL("SELECT * FROM traza.solicitud_por_numero_y_telefono(%s, %s::bytea[])"),
+            (numero, list(indices)),
+        ).fetchone()
+        if fila is None:
+            return None
+        return str(fila["beneficiario_id"]), str(fila["organizacion_id"])
 
     def organizaciones_receptoras(self) -> list[Fila]:
         filas = self._ejecutar(sql.SQL("SELECT id, nombre, tipo FROM traza.organizaciones_receptoras()")).fetchall()

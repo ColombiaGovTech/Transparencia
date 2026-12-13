@@ -37,8 +37,8 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from ...nucleo import datos, limite
-from ...nucleo.claims import ROL_COMERCIANTE, Claims
+from ...nucleo import datos, limite, seudonimo
+from ...nucleo.claims import ROL_COMERCIANTE, ROL_CONSULTA, SIN_CLAIMS, Claims
 from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http, router_de_lectura
@@ -489,6 +489,100 @@ async def confirmar_web(request: Request, claims: Claims | None = Depends(_claim
     return _respuesta_html(html.render_perfil(resultado), envio, status_code=200)
 
 
+# --------------------------------------------------- seguir mi apoyo sin cuenta (#108)
+
+def _consultar_solicitud(numero_solicitud: str, telefono: str) -> dict[str, Any] | None:
+    """Estado de las entregas de una solicitud, o None si el número o el teléfono no coinciden.
+
+    La búsqueda se hace sin sesión a través de `identidad.buscar_solicitud` (función con
+    permisos propios) y devuelve solo la vista pública: estado, entidad, apoyo y fecha.
+    """
+    numero = identidad.normalizar_numero_solicitud(numero_solicitud)
+    try:
+        indices = [indice for indice, _ in seudonimo.indices_ciegos_candidatos("telefono", telefono)]
+    except (seudonimo.ContactoInvalido, ValueError):
+        indices = []
+    if numero is None or not indices:
+        return None
+    with datos.sesion(SIN_CLAIMS) as s:
+        encontrado = identidad.buscar_solicitud(s, numero, indices)
+    if encontrado is None:
+        return None
+    beneficiario_id, organizacion_id = encontrado
+    from ..entregas import contrato as entregas_contrato
+
+    with datos.sesion(Claims(organizacion_id=UUID(organizacion_id), rol=ROL_CONSULTA)) as s:
+        apoyos = entregas_contrato.estado_de_solicitud(s, UUID(beneficiario_id))
+    return {
+        "numero_solicitud": identidad.formatear_numero_solicitud(numero),
+        "apoyos": [
+            {"estado": a["estado"], "entidad": a["entidad"], "apoyo": a["apoyo"], "fecha": a["fecha"]}
+            for a in apoyos
+        ],
+    }
+
+
+class SeguimientoEntrada(BaseModel):
+    numero_solicitud: str = Field(min_length=1, max_length=32)
+    telefono: str = Field(min_length=1, max_length=20)
+
+
+@router.post("/seguimiento")
+def seguir_mi_apoyo(entrada: SeguimientoEntrada, request: Request, response: Response) -> dict[str, Any]:
+    """Consulta pública del estado de una solicitud con número y teléfono (#108).
+
+    La misma respuesta (404 y el mismo texto) para un número inexistente y para uno
+    correcto con teléfono equivocado. Limitada por IP.
+    """
+    response.headers["cache-control"] = "no-store"
+    permitido, espera = _SEGUIMIENTO_POR_IP.verificar(limite.ip_cliente(request))
+    if not permitido:
+        raise _demasiadas(espera)
+    resultado = _consultar_solicitud(entrada.numero_solicitud, entrada.telefono)
+    if resultado is None:
+        raise HTTPException(status_code=404, detail=MENSAJE_SEGUIMIENTO_NO_ENCONTRADO)
+    return resultado
+
+
+@router.get("/web/seguimiento", response_class=HTMLResponse, name="seguimiento_web", include_in_schema=False)
+def ver_seguimiento_web() -> HTMLResponse:
+    """Formulario sin JavaScript para "seguir mi apoyo" con número y teléfono (#108)."""
+    return _respuesta_html(html.render_seguimiento_form())
+
+
+@router.post("/web/seguimiento", response_class=HTMLResponse, name="consultar_seguimiento_web", include_in_schema=False)
+async def consultar_seguimiento_web(request: Request) -> HTMLResponse:
+    """Consulta sin JavaScript. Sin CSRF: no escribe nada; el origen y el límite por IP la protegen."""
+    envio = await _leer_envio(request)
+    if not seguridad.origen_permitido(
+        origen=request.headers.get("origin"),
+        host=request.headers.get("host"),
+        sec_fetch_site=request.headers.get("sec-fetch-site"),
+    ):
+        return _respuesta_html(
+            html.render_seguimiento_form(error="Solicitud rechazada: el envío no salió de esta página."),
+            status_code=403,
+        )
+    permitido, espera = _SEGUIMIENTO_POR_IP.verificar(limite.ip_cliente(request))
+    if not permitido:
+        return _respuesta_html(
+            html.render_seguimiento_form(error=MENSAJE_SEGUIMIENTO_OCUPADO),
+            status_code=429,
+            headers={"Retry-After": str(espera)},
+        )
+    numero = _uno(envio.campos, "numero_solicitud")
+    telefono = _uno(envio.campos, "telefono")
+    resultado = await run_in_threadpool(_consultar_solicitud, numero, telefono)
+    if resultado is None:
+        return _respuesta_html(
+            html.render_seguimiento_form(
+                numero=numero, telefono=telefono, error=MENSAJE_SEGUIMIENTO_NO_ENCONTRADO
+            ),
+            status_code=404,
+        )
+    return _respuesta_html(html.render_seguimiento_resultado(resultado))
+
+
 # ------------------------------------------------------------------ registro propio en JSON (SIMULADO)
 
 @router.get("/negocios/de-beneficiario/{beneficiario_id}")
@@ -543,6 +637,13 @@ def registrar(entrada: RegistroEntrada, claims: Claims = Depends(claims_actuales
 # Valores iniciales del issue (CL-6): 20 resoluciones por minuto por sesión y 5 por IP sin sesión.
 _RESOLUCION_POR_SESION = seguridad.LimitadorFrecuencia(limite=20, ventana_segundos=60)
 _RESOLUCION_POR_IP = seguridad.LimitadorFrecuencia(limite=5, ventana_segundos=60)
+# Seguimiento sin cuenta (#108): 10 intentos por IP cada 15 minutos. La misma
+# respuesta para número y teléfono incorrectos, exista o no el número.
+_SEGUIMIENTO_POR_IP = seguridad.LimitadorFrecuencia(limite=10, ventana_segundos=900)
+MENSAJE_SEGUIMIENTO_NO_ENCONTRADO = (
+    "No encontramos una solicitud con esos datos. Revise el número y el teléfono e intente de nuevo."
+)
+MENSAJE_SEGUIMIENTO_OCUPADO = "Demasiadas consultas seguidas. Espere unos minutos e intente de nuevo."
 
 
 def _demasiadas(espera: int) -> HTTPException:

@@ -44,7 +44,7 @@ FUNCIONES_DEL_DUENO = {
     "acceso_tomar_membresia",
     "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano",
     "tiene_concesion", "organizaciones_receptoras",
-    "organizaciones_para_simulacion",
+    "organizaciones_para_simulacion", "solicitud_por_numero_y_telefono",
 }
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from html import escape
 
+from ..identidad import contrato as identidad
 from . import catalogos, imagen_qr
 from .motor import DatosValidados, ResultadoConfirmacion
 
@@ -332,13 +333,96 @@ def render_perfil(resultado: ResultadoConfirmacion) -> str:
         # Un envío repetido recibe el mismo QR y la misma zona, sin el nombre ni el negocio: el servidor
         # no los conserva después de confirmar.
         detalle = f"<dl><dt>Zona asignada</dt><dd>{escape(zona_txt)}</dd></dl>"
+    numero = (
+        f'<div class="qr"><p><strong>Su número de solicitud</strong></p>'
+        f'<p class="qr-code" data-numero-solicitud="{escape(resultado.numero_solicitud)}">'
+        f'{escape(identidad.formatear_numero_solicitud(resultado.numero_solicitud))}</p>'
+        '<p class="nota">Guárdelo. Con este número y su teléfono puede consultar el estado de su '
+        'apoyo en "Seguir mi apoyo", sin crear una cuenta.</p></div>'
+        if resultado.numero_solicitud
+        else ""
+    )
     cuerpo = (
         "<h1>Registro confirmado</h1>"
         f'<p class="nota">{escape(resultado.mensaje)} Guarde este código: es el que muestra al recibir su apoyo.</p>'
+        f"{numero}"
         f"{bloque_qr}"
         f"{detalle}"
     )
     return _pagina("Perfil y QR", cuerpo)
+
+
+_ESTADOS_ENTREGA = {
+    "programada": "Programada",
+    "asignada": "Asignada",
+    "en_camino": "En camino",
+    "reportada": "Reportada",
+    "confirmada": "Confirmada",
+    "observada": "Observada",
+}
+
+
+def render_seguimiento_form(
+    *, numero: str = "", telefono: str = "", error: str | None = None
+) -> str:
+    """Formulario sin JavaScript para consultar una solicitud con número y teléfono (#108)."""
+    alerta = f'<div class="err" role="alert">{escape(error)}</div>' if error else ""
+    cuerpo = (
+        "<h1>Seguir mi apoyo</h1>"
+        '<p class="nota">Consulte el estado de su solicitud con el número que recibió al '
+        "registrarse y su teléfono. No necesita crear una cuenta.</p>"
+        f"{alerta}"
+        '<form method="post" action="/api/registro/web/seguimiento">'
+        '<div class="campo">'
+        '<label for="numero_solicitud">Número de solicitud</label>'
+        f'<input id="numero_solicitud" name="numero_solicitud" type="text" '
+        f'value="{escape(numero)}" placeholder="SOL-XXXXX-XXXXX" autocomplete="off" required>'
+        "</div>"
+        '<div class="campo">'
+        '<label for="telefono">Teléfono celular</label>'
+        f'<input id="telefono" name="telefono" type="tel" inputmode="numeric" '
+        f'value="{escape(telefono)}" autocomplete="tel" required>'
+        "</div>"
+        '<button class="btn" type="submit">Consultar</button>'
+        "</form>"
+        '<p class="nota">Si no recuerda su número, búsquelo en la página o el mensaje que vio '
+        "al confirmar su registro.</p>"
+    )
+    return _pagina("Seguir mi apoyo", cuerpo)
+
+
+def render_seguimiento_resultado(resultado: dict[str, object]) -> str:
+    """Estado de las entregas de una solicitud ya verificada. Nunca incluye datos de otra persona."""
+    numero = escape(str(resultado.get("numero_solicitud") or ""))
+    apoyos = resultado.get("apoyos") or []
+    if apoyos:
+        filas = "".join(
+            "<tr>"
+            f"<td>{escape(str(a.get('apoyo') or 'Sin dato'))}</td>"
+            f"<td>{escape(str(a.get('entidad') or 'Sin dato'))}</td>"
+            f"<td>{escape(str(a.get('fecha') or 'Sin fecha'))}</td>"
+            f"<td>{escape(_ESTADOS_ENTREGA.get(str(a.get('estado')), str(a.get('estado') or 'Sin dato')))}</td>"
+            "</tr>"
+            for a in apoyos
+        )
+        tabla = (
+            "<table><thead><tr><th>Apoyo</th><th>Entidad</th><th>Fecha</th><th>Estado</th></tr></thead>"
+            f"<tbody>{filas}</tbody></table>"
+        )
+    else:
+        tabla = (
+            '<div class="alerta" role="status">'
+            "Todavía no tiene entregas registradas. Cuando una entidad programe o entregue su apoyo, "
+            "aparecerá aquí."
+            "</div>"
+        )
+    cuerpo = (
+        "<h1>Seguir mi apoyo</h1>"
+        f'<p class="nota">Solicitud <strong>{numero}</strong></p>'
+        f"{tabla}"
+        '<p><a href="/api/registro/web/seguimiento">Consultar otra solicitud</a></p>'
+    )
+    return _pagina("Estado de su solicitud", cuerpo)
 
 
 def render_documento_existente(mensaje: str) -> str:

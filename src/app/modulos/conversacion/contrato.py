@@ -125,11 +125,21 @@ def _aplicar_resultado(estado: dict[str, Any], resultado: dict[str, Any], ctx: m
             "estado": "creado",
             "beneficiario_id": resultado.get("beneficiario_id"),
             "zona_codigo": resultado.get("zona_codigo"),
+            "numero_solicitud": resultado.get("numero_solicitud"),
             "qr_emitido": bool(resultado.get("qr_emitido")),
         }
         estado["campos"].pop("clave", None)
         estado["campos"].pop("clave_confirmacion", None)
         motor.agregar(estado, "traza", "Su registro quedó guardado.")
+        if resultado.get("numero_solicitud"):
+            from ..identidad import contrato as identidad
+
+            numero = identidad.formatear_numero_solicitud(str(resultado["numero_solicitud"]))
+            motor.agregar(
+                estado, "traza",
+                f"Su número de solicitud es {numero}. "
+                "Guárdelo para consultar el estado de su apoyo sin crear cuenta.",
+            )
     elif situacion == "documento_existente":
         estado["fase"] = motor.FASE_RESUMEN
         motor.agregar(estado, "traza", str(resultado.get("mensaje") or "Ese documento ya tiene un registro en TRAZA."))

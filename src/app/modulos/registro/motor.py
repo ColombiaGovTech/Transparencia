@@ -113,6 +113,7 @@ class ResultadoConfirmacion:
     beneficiario_id: str | None = None
     negocio_id: str | None = None
     zona_codigo: str | None = None
+    numero_solicitud: str | None = None
     qr_codigo: str | None = None
     aviso_version: str = catalogos.AVISO_TRATAMIENTO_VERSION
     datos: DatosValidados | None = None
@@ -546,6 +547,7 @@ def _confirmar(
         beneficiario_id=str(beneficiario_id),
         negocio_id=str(negocio["id"]),
         zona_codigo=negocio.get("zona_codigo"),
+        numero_solicitud=beneficiario.get("numero_solicitud"),
         qr_codigo=qr_codigo,
         aviso_version=catalogos.AVISO_TRATAMIENTO_VERSION,
         datos=datos_ok,

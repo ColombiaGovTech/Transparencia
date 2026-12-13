@@ -78,6 +78,16 @@ def uid(nombre: str) -> str:
     return str(uuid.uuid5(ESPACIO, nombre))
 
 
+# Alfabeto sin caracteres ambiguos (0/O, 1/I/L) para el número de solicitud (#108).
+ALFABETO_SOLICITUD = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def numero_solicitud(identificador: str) -> str:
+    """Código determinista de 10 caracteres para la semilla; en la API se genera al azar."""
+    resumen = hashlib.sha256(identificador.encode("utf-8")).digest()
+    return "SOL" + "".join(ALFABETO_SOLICITUD[b % 32] for b in resumen[:10])
+
+
 def b64(crudo: bytes) -> str:
     return base64.b64encode(crudo).decode("ascii")
 
@@ -302,6 +312,7 @@ def main() -> None:
         filas_ben.append({
             "id": ben[p["clave"]], "organizacion_id": p["org"], "usuario_id": p.get("usuario"),
             "seudonimo_documento": seud, "version_llave": version,
+            "numero_solicitud": numero_solicitud(ben[p["clave"]]),
             "contacto_cifrado": contacto("beneficiario", ben[p["clave"]], p["nombre"], p["tel"]) if p.get("tel") else None,
             "creado_en": CREADO, **ANULACION,
             "telefono_indice_ciego": None if indice is None else b64(indice), "telefono_version_indice": version_indice,

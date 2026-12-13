@@ -21,6 +21,8 @@ de `identidad.contrato`): quien las recibe no las devuelve a la API sin pasarlas
 from __future__ import annotations
 
 import json
+import re
+import secrets
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -40,6 +42,37 @@ ROLES_QUE_CONSULTAN_EL_CONTACTO = (ROL_COMERCIANTE, ROL_ENTIDAD, ROL_ADMIN, ROL_
 ORIGEN_INDICADA = "indicada"
 ORIGEN_EN_EL_CONTACTO = "en_el_contacto"
 ORIGEN_VIGENTE = "vigente_por_defecto"
+
+# Número de solicitud (#108): código aleatorio, legible y no secuencial. Sin
+# caracteres que se confunden al dictarlo (0/O, 1/I/L).
+PREFIJO_SOLICITUD = "SOL"
+ALFABETO_SOLICITUD = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+LONGITUD_SOLICITUD = 10
+_SOLICITUD = re.compile(r"^SOL[0-9A-Z]{8,12}$")
+
+
+def nuevo_numero_solicitud() -> str:
+    """Genera un número de solicitud para una persona. No depende del orden ni del total."""
+    cuerpo = "".join(secrets.choice(ALFABETO_SOLICITUD) for _ in range(LONGITUD_SOLICITUD))
+    return PREFIJO_SOLICITUD + cuerpo
+
+
+def normalizar_numero_solicitud(texto: str) -> str | None:
+    """Acepta el número con o sin guiones y con o sin el prefijo SOL; None si no tiene forma."""
+    limpio = re.sub(r"[^A-Z0-9]", "", str(texto or "").upper())
+    if not limpio.startswith(PREFIJO_SOLICITUD):
+        limpio = PREFIJO_SOLICITUD + limpio
+    return limpio if _SOLICITUD.fullmatch(limpio) else None
+
+
+def formatear_numero_solicitud(numero: str) -> str:
+    """Forma legible para mostrar: SOL-XXXXX-XXXXX (o grupos de cuatro si es más corto)."""
+    cuerpo = numero.removeprefix(PREFIJO_SOLICITUD)
+    if len(cuerpo) == 10:
+        return f"{PREFIJO_SOLICITUD}-{cuerpo[:5]}-{cuerpo[5:]}"
+    if len(cuerpo) == 8:
+        return f"{PREFIJO_SOLICITUD}-{cuerpo[:4]}-{cuerpo[4:]}"
+    return numero
 
 
 class AvisoNoAceptado(ValorInvalido):
@@ -203,6 +236,7 @@ def crear_beneficiario(
         "usuario_id": None if usuario_id is None else str(usuario_id),
         "seudonimo_documento": documento,
         "version_llave": version_llave,
+        "numero_solicitud": nuevo_numero_solicitud(),
         "contacto_cifrado": _cifrar_contacto(contacto, nuevo_id),
         "telefono_indice_ciego": None if indice is None else indice[0],
         "telefono_version_indice": None if indice is None else indice[1],
