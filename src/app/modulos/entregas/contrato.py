@@ -663,6 +663,19 @@ def _propias_del_comerciante(sesion: Sesion) -> set[str]:
     return {b["id"] for b in identidad.listar_beneficiarios(sesion)}
 
 
+def estado_de_solicitud(sesion: Sesion, beneficiario_id: UUID) -> list[Fila]:
+    """Entregas de una persona para "seguir mi apoyo" (#108), sin datos de otras personas.
+
+    La sesión debe ser de una entidad de la organización dueña (el seguimiento sin cuenta
+    abre una de consulta para esa organización). Devuelve la misma vista mínima de Mis
+    apoyos: estado, entidad, apoyo y fecha. No incluye nombre, documento, teléfono ni
+    ubicación.
+    """
+    if not sesion.claims.es_de_entidad:
+        return []
+    return [_vista_de_apoyo(sesion, e) for e in listar_entregas(sesion, beneficiario_id=beneficiario_id)]
+
+
 # SIMULADO: lo reemplaza el issue #19
 def mis_apoyos(sesion: Sesion) -> list[Fila]:
     """Las entregas del comerciante en estado reportada, confirmada u observada (CA-13, CA-19).

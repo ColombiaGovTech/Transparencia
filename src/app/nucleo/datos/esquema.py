@@ -212,6 +212,9 @@ TABLAS: dict[str, Tabla] = {
                 # Van al final porque la migración 0008 de identidad las agrega con ALTER TABLE.
                 Columna("telefono_indice_ciego", "bytea", sensible=True, longitud_bytes=32),
                 Columna("telefono_version_indice", "smallint", sensible=True, minimo=1),
+                # Código aleatorio que la persona usa para "seguir mi apoyo" (#108).
+                # Va al final porque la migración 0009 lo agrega con ALTER TABLE.
+                Columna("numero_solicitud", "text", sensible=True, no_vacio=True),
             ),
             chequeos=(_anulacion_completa, _telefono_con_version),
         ),
@@ -418,6 +421,8 @@ INMUTABLES = ("creado_en", "anulado_en", "anulado_por", "anulado_motivo", "organ
 # Además, columnas que una tabla en particular no deja cambiar: una toma conserva a quién tomó,
 # quién la hizo y por qué, y solo se anula.
 INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
+    # El número de solicitud se asigna al crear y no se vuelve a tocar (#108).
+    "beneficiario": ("numero_solicitud",),
     "toma_registro": ("beneficiario_id", "tomado_por", "motivo"),
     # Una versión publicada del aviso no cambia (su hash prueba qué texto aceptó cada persona), y una
     # aceptación solo se anula.

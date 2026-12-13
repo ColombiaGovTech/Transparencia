@@ -13,5 +13,11 @@ export default {
       endpoint: "/api/conversacion/aviso",
       cargar: () => import("./chat.jsx"),
     },
+    {
+      ruta: "seguir",
+      titulo: "Seguir mi apoyo",
+      endpoint: "/api/registro/seguimiento",
+      cargar: () => import("./seguir.jsx"),
+    },
   ],
 };

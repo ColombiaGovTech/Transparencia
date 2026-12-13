@@ -63,6 +63,12 @@ class SesionBase(ABC):
         """Id de la organización de tipo 'ciudadania', o None si la semilla no la trae."""
 
     @abstractmethod
+    def solicitud_por_numero_y_telefono(
+        self, numero: str, indices: Sequence[bytes]
+    ) -> tuple[str, str] | None:
+        """(beneficiario_id, organizacion_id) de una solicitud con número y teléfono correctos."""
+
+    @abstractmethod
     def organizaciones_receptoras(self) -> list[Fila]:
         """`id`, `nombre` y `tipo` de las organizaciones a las que un administrador puede conceder lectura."""
 

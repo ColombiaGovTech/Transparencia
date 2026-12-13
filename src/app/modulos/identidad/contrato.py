@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -280,6 +280,27 @@ def buscar_beneficiario_por_telefono(sesion: Sesion, telefono: str) -> Fila | No
     dato en vez de escoger uno.
     """
     return beneficiarios.buscar_beneficiario_por_telefono(sesion, telefono)
+
+
+def normalizar_numero_solicitud(texto: str) -> str | None:
+    """Forma canónica del número de solicitud (con o sin guiones) o None si no tiene forma."""
+    return beneficiarios.normalizar_numero_solicitud(texto)
+
+
+def formatear_numero_solicitud(numero: str) -> str:
+    """Número de solicitud en la forma legible que se muestra a la persona."""
+    return beneficiarios.formatear_numero_solicitud(numero)
+
+
+def buscar_solicitud(
+    sesion: Sesion, numero_solicitud: str, indices_telefono: Sequence[bytes]
+) -> tuple[str, str] | None:
+    """(beneficiario_id, organizacion_id) de una solicitud cuyo número y teléfono coinciden.
+
+    La búsqueda la hace una función con permisos propios: quien consulta no tiene sesión ni
+    puede leer el padrón. No revela si el número existe cuando el teléfono no coincide.
+    """
+    return sesion.solicitud_por_numero_y_telefono(numero_solicitud, indices_telefono)
 
 
 def consultar_contacto(sesion: Sesion, beneficiario_id: UUID | str) -> dict[str, Any]:

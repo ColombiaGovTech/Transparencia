@@ -37,7 +37,7 @@ def test_los_archivos_json_no_se_repiten():
 def test_los_sensibles_son_el_seudonimo_la_version_el_contacto_y_el_indice_del_telefono():
     assert set(esquema.tabla("beneficiario").sensibles) == {
         "seudonimo_documento", "version_llave", "contacto_cifrado",
-        "telefono_indice_ciego", "telefono_version_indice",
+        "telefono_indice_ciego", "telefono_version_indice", "numero_solicitud",
     }
     assert set(esquema.tabla("registro_ayuda").sensibles) == {"seudonimo_documento", "version_llave", "contacto_cifrado"}
     assert esquema.tabla("negocio").sensibles == ()

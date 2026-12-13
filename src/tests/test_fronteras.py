@@ -244,6 +244,7 @@ REALES = {
         # Concesiones de lectura entre entidades (#12, CA-26): reales, leen y escriben sus tablas.
         "conceder_lectura", "listar_concesiones", "anular_concesion",
         "listar_padron_concedido", "obtener_beneficiario_concedido", "listar_organizaciones_receptoras",
+        "normalizar_numero_solicitud", "formatear_numero_solicitud", "buscar_solicitud",  # #108
     },
     "registro": {  # reales desde el #39; los de canal, para el #23; el QR, desde el #24
         "registrar_negocio", "listar_negocios", "conteos_por_zona",
@@ -263,6 +264,7 @@ REALES = {
         "conteos_confirmadas_por_zona",
         "aceptaciones_pendientes", "aceptar_confirmacion_como_beneficiario",  # reales desde el #25
         "registrar_posicion_entregador", "posiciones_activas",  # reales desde el #21
+        "estado_de_solicitud",  # lectura mínima para "seguir mi apoyo" (#108)
     },
 }
 MARCA = re.compile(r"^# SIMULADO: lo reemplaza el issue #(\d+)$")
