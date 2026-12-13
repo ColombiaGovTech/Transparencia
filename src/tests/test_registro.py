@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.main import crear_app
 from app.modulos.registro import catalogos, contrato, motor, rutas, seguridad
+from app.modulos.registro.borradores import BorradoresDelServidor
 from app.nucleo import datos, eventos, seudonimo
 
 LIMITE_PESO_SIN_JS = 100 * 1024  # 100 KB (perfil de gama baja, CA-10)
@@ -128,26 +129,34 @@ def _adaptadores_con_almacen_real() -> tuple[motor.AdaptadoresRegistro, dict[str
 
 @pytest.fixture
 def cliente_web(personas):
-    """TestClient con contexto web aislado y sesión de entidad de prueba."""
+    """TestClient con contexto web aislado, dobles de identidad y sesión de entidad inyectada.
+
+    Prueba la mecánica del formulario. El recorrido con los contratos reales y la identidad de registro
+    propio está en `test_registro_deuda.py`.
+    """
     ctx = rutas.obtener_contexto_web()
     adaptadores_orig = ctx.adaptadores
     abrir_orig = ctx.abrir_sesion
     limitador_orig = ctx.limitador
     idem_orig = ctx.idempotencia
+    borradores_orig = ctx.borradores
 
     adaptadores, estado = _adaptadores_con_almacen_real()
     ctx.adaptadores = adaptadores
     ctx.limitador = seguridad.LimitadorFrecuencia(limite=20, ventana_segundos=60)
     ctx.idempotencia = motor.RegistroIdempotencia()
-    ctx.abrir_sesion = lambda _req: datos.sesion(personas["entidad_a"])
+    ctx.borradores = BorradoresDelServidor()
+    ctx.abrir_sesion = lambda _claims: datos.sesion(personas["entidad_a"])
 
-    with TestClient(crear_app()) as cliente:
+    # https: la cookie del formulario es Secure y el cliente solo la devuelve por una conexión segura.
+    with TestClient(crear_app(), base_url="https://testserver") as cliente:
         yield cliente, estado, ctx
 
     ctx.adaptadores = adaptadores_orig
     ctx.abrir_sesion = abrir_orig
     ctx.limitador = limitador_orig
     ctx.idempotencia = idem_orig
+    ctx.borradores = borradores_orig
 
 
 # ----------------------------------------------------------- T1: contrato público
@@ -369,13 +378,20 @@ def test_flujo_web_completo_sin_js_y_presupuesto_de_peso(cliente_web, personas):
     assert "482915" not in r_res.text  # clave nunca viaja en claro en el HTML
     assert estado["creaciones"] == 0  # CA-7: nada guardado antes de confirmar
 
-    # 3. CA-3: corregir vuelve al formulario conservando respuestas menos la clave
+    # 3. CA-3: corregir vuelve al formulario conservando respuestas menos la clave. El resumen solo
+    # lleva el token y el identificador del borrador: ni los datos ni el hash de la clave viajan.
     ocultos_resumen = _extraer_todos_ocultos(r_res.text)
-    pares_corregir = [(k, v) for k, v in ocultos_resumen if k not in ("clave_sellada", "clave_idempotencia")]
-    r_corr = _enviar_form(cliente, "/api/registro/web/corregir", pares_corregir)
+    assert {k for k, _ in ocultos_resumen} == {"csrf_token", "borrador"}
+    r_corr = _enviar_form(cliente, "/api/registro/web/corregir", ocultos_resumen)
     assert r_corr.status_code == 200
     assert "Panadería La Niña (FICTICIO)" in r_corr.text
     assert "482915" not in r_corr.text
+    # El borrador corregido se descarta: la persona vuelve a pasar por el resumen con lo que ajustó.
+    csrf1 = _extraer_oculto(r_corr.text, "csrf_token")
+    r_res = _enviar_form(
+        cliente, "/api/registro/web/resumen", [("csrf_token", csrf1), *_pares_desde_dict(form_data)]
+    )
+    ocultos_resumen = _extraer_todos_ocultos(r_res.text)
 
     # 4. CA-5: intentar confirmar sin aceptar el aviso -> 400 y no guarda nada
     r_sin_aviso = _enviar_form(cliente, "/api/registro/web/confirmar", ocultos_resumen)
@@ -383,7 +399,7 @@ def test_flujo_web_completo_sin_js_y_presupuesto_de_peso(cliente_web, personas):
     assert "aceptar el aviso" in r_sin_aviso.text.lower()
     assert estado["creaciones"] == 0
 
-    # 5. CA-4 y CA-8: confirmar con aviso aceptado -> perfil + QR + cookie de sesión
+    # 5. CA-4 y CA-8: confirmar con aviso aceptado -> perfil + QR
     r_ok = _enviar_form(
         cliente,
         "/api/registro/web/confirmar",
@@ -396,7 +412,9 @@ def test_flujo_web_completo_sin_js_y_presupuesto_de_peso(cliente_web, personas):
     assert "Registro confirmado" in r_ok.text
     assert "CALI-001" in r_ok.text
     assert "QRTEST" in r_ok.text
-    assert rutas.COOKIE_SESION_INICIAL in r_ok.cookies
+    # Sin sesión simulada: la cookie propia sin Secure ya no existe y la página no dice que hay sesión.
+    assert "sesión quedó iniciada" not in r_ok.text
+    assert {c.split("=", 1)[0] for c in r_ok.headers.get_list("set-cookie")} <= {seguridad.COOKIE_FORMULARIO}
     assert estado["creaciones"] == 1
 
     # 6. CL-1 / CL-3: doble envío de la misma confirmación -> no duplica y muestra perfil
@@ -436,25 +454,6 @@ def test_web_rechaza_csrf_invalido_con_403(cliente_web):
     assert estado["creaciones"] == 0
 
 
-def test_web_revalida_datos_alterados_en_confirmacion(cliente_web):
-    """CL-2: si alteran campos ocultos del resumen, el servidor los rechaza al confirmar."""
-    cliente, estado, _ctx = cliente_web
-    csrf = _extraer_oculto(cliente.get("/api/registro/web").text, "csrf_token")
-    r_res = _enviar_form(
-        cliente,
-        "/api/registro/web/resumen",
-        [("csrf_token", csrf), *_pares_desde_dict(_formulario_valido())],
-    )
-    ocultos = [
-        (k, "Bogotá" if k == "ciudad" else v)
-        for k, v in _extraer_todos_ocultos(r_res.text)
-    ]
-    r_conf = _enviar_form(cliente, "/api/registro/web/confirmar", [*ocultos, ("acepta_tratamiento", "1")])
-    assert r_conf.status_code == 400
-    assert "Ciudad inválida" in r_conf.text
-    assert estado["creaciones"] == 0
-
-
 def test_web_fallo_de_base_devuelve_503_conservando_respuestas(cliente_web):
     """CL-8: fallo de persistencia responde 503 con mensaje exacto y conserva lo escrito menos la clave."""
     cliente, _estado, ctx = cliente_web
@@ -481,17 +480,17 @@ def test_web_fallo_de_base_devuelve_503_conservando_respuestas(cliente_web):
     assert "482915" not in r_503.text
 
 
-def test_web_limite_frecuencia_20_por_minuto_devuelve_429_con_retry_after(cliente_web):
-    """CA-16: más de 20 envíos por minuto desde el mismo origen responde 429 con Retry-After."""
-    cliente, _estado, _ctx = cliente_web
+def test_web_limite_de_frecuencia_devuelve_429_con_retry_after(cliente_web):
+    """CA-16: pasado el límite por IP el formulario responde 429 con Retry-After (el valor público está en test_registro_deuda)."""
+    cliente, _estado, ctx = cliente_web
     csrf = _extraer_oculto(cliente.get("/api/registro/web").text, "csrf_token")
     pares = [("csrf_token", csrf), *_pares_desde_dict(_formulario_valido())]
-    for _ in range(20):
-        resp = _enviar_form(cliente, "/api/registro/web/resumen", pares, **{"X-Forwarded-For": "198.51.100.7"})
+    for _ in range(ctx.limitador.limite):
+        resp = _enviar_form(cliente, "/api/registro/web/resumen", pares)
         assert resp.status_code == 200
-    resp_21 = _enviar_form(cliente, "/api/registro/web/resumen", pares, **{"X-Forwarded-For": "198.51.100.7"})
-    assert resp_21.status_code == 429
-    assert int(resp_21.headers["retry-after"]) >= 1
+    resp_siguiente = _enviar_form(cliente, "/api/registro/web/resumen", pares)
+    assert resp_siguiente.status_code == 429
+    assert int(resp_siguiente.headers["retry-after"]) >= 1
 
 
 def test_web_documento_duplicado_responde_409_sin_revelar_datos(cliente_web):
