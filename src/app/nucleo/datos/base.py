@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -61,6 +61,10 @@ class SesionBase(ABC):
     @abstractmethod
     def organizacion_ciudadana(self) -> str | None:
         """Id de la organización de tipo 'ciudadania', o None si la semilla no la trae."""
+
+    @abstractmethod
+    def resolver_qr(self, huellas: Sequence[bytes]) -> str | None:
+        """Beneficiario de un QR vigente, con permisos propios (ver `protocolo.Sesion.resolver_qr`)."""
 
     # -- primitivas de lectura (las políticas de acceso ya aplicadas)
     @abstractmethod

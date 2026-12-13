@@ -69,16 +69,16 @@ def beneficiario_nuevo(org: str, **extra) -> dict:
 # tiene tomado uno (con su negocio), así que ve cuatro beneficiarios y cuatro negocios, y la
 # membresía de comerciante que ese registro trajo a la Fundación (tres membresías en total).
 _ENTIDAD_A = {"organizacion": 1, "usuario_organizacion": 6, "entregador": 3, "beneficiario": 35, "negocio": 39,
-              "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 7, "toma_registro": 0}
+              "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 7, "toma_registro": 0, "identificador_qr": 0}
 CONTEOS = {
     "entidad_a": _ENTIDAD_A,
     "admin_a": _ENTIDAD_A,
     "entidad_b": {"organizacion": 1, "usuario_organizacion": 3, "entregador": 1, "beneficiario": 4, "negocio": 4,
-                  "programa": 1, "jornada": 1, "entrega": 3, "registro_ayuda": 5, "zona": 7, "toma_registro": 1},
+                  "programa": 1, "jornada": 1, "entrega": 3, "registro_ayuda": 5, "zona": 7, "toma_registro": 1, "identificador_qr": 0},
     "entregador_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 1, "beneficiario": 0, "negocio": 0,
-                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 7, "toma_registro": 0},
+                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 7, "toma_registro": 0, "identificador_qr": 0},
     "comerciante_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 0, "beneficiario": 1, "negocio": 1,
-                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 7, "toma_registro": 0},
+                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 7, "toma_registro": 0, "identificador_qr": 1},
 }
 
 
