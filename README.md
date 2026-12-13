@@ -114,6 +114,13 @@ Para alternar al backend en memoria (`json`, útil para pruebas sin base o para 
 $env:TRAZA_DATOS_BACKEND = "json"; docker compose -f docker-compose.local.yml up
 ```
 
+Para probar integraciones externas en local (Telegram Bot por long polling sin túnel, Anthropic o Azure AI Speech) sin tocar archivos versionados:
+
+```powershell
+Copy-Item .env.local.example .env.local   # edita .env.local (ignorado por git y Docker)
+docker compose -f docker-compose.local.yml up --build
+```
+
 Para detener los contenedores conservando el volumen de PostgreSQL:
 
 ```bash

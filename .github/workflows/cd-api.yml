@@ -149,6 +149,10 @@ jobs:
           SECRET_CIFRADO_LLAVE_V1: ${{ secrets.TRAZA_CIFRADO_LLAVE_V1 }}
           SECRET_INDICE_CIEGO_LLAVE_V1: ${{ secrets.TRAZA_INDICE_CIEGO_LLAVE_V1 }}
           SECRET_SESION_LLAVE_V1: ${{ secrets.TRAZA_SESION_LLAVE_V1 }}
+          SECRET_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SECRET_AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          SECRET_TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          SECRET_TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
         run: |
           set -euo pipefail
           template=./source/appsettings.example.json
@@ -167,7 +171,7 @@ jobs:
                 ;;
             esac
             case "$clave" in
-              DATABASE_URL|TRAZA_*)
+              DATABASE_URL|TRAZA_*|TELEGRAM_*|ANTHROPIC_*|AZURE_SPEECH_*)
                 echo "::error::La variable ${clave} parece un secret; usa un secret del Environment."
                 exit 1
                 ;;
@@ -212,19 +216,28 @@ jobs:
           fi
 
           # Secrets con nombre conocido: entran al archivo por su ruta explícita.
+          # Los de proveedores opcionales (IA, voz, Telegram) solo se escriben si vienen definidos.
           jq -n \
             --arg database_url "${SECRET_DATABASE_URL}" \
             --arg seudonimo "${SECRET_SEUDONIMO_LLAVE_V1}" \
             --arg cifrado "${SECRET_CIFRADO_LLAVE_V1}" \
             --arg indice "${SECRET_INDICE_CIEGO_LLAVE_V1}" \
             --arg sesion "${SECRET_SESION_LLAVE_V1}" \
+            --arg anthropic "${SECRET_ANTHROPIC_API_KEY:-}" \
+            --arg azure_speech "${SECRET_AZURE_SPEECH_KEY:-}" \
+            --arg telegram_token "${SECRET_TELEGRAM_BOT_TOKEN:-}" \
+            --arg telegram_secret "${SECRET_TELEGRAM_WEBHOOK_SECRET:-}" \
             '{
               database__url: $database_url,
               seguridad__seudonimo__llaves__1: $seudonimo,
               seguridad__cifrado__llaves__1: $cifrado,
               seguridad__indice_ciego__llaves__1: $indice,
-              seguridad__sesion__llaves__1: $sesion
-            }' > /tmp/secret-vars.json
+              seguridad__sesion__llaves__1: $sesion,
+              conversacion__extraccion__llave: $anthropic,
+              conversacion__voz__llave: $azure_speech,
+              conversacion__telegram__bot_token: $telegram_token,
+              conversacion__telegram__webhook_secret: $telegram_secret
+            } | with_entries(select(.value != ""))' > /tmp/secret-vars.json
 
           cat > /tmp/merge-appsettings.jq <<'JQ'
           def coerce:
