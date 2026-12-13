@@ -187,11 +187,11 @@ server {
 
 | Workflow | Se dispara con | Qué hace |
 |---|---|---|
-| `ci-frontend.yml` | push/PR a `main`, cambios en `frontend/**` | `npm ci`, build de Vite y artefacto `frontend-build` |
+| `ci-frontend.yml` | push a `main` o cola de merge, cambios en `frontend/**` | `npm ci`, build de Vite y artefacto `frontend-build` |
 | `cd-frontend.yml` | `workflow_dispatch` (staging/production) | Descarga el build y publica en Cloudflare Pages |
-| `ci-api.yml` | push/PR/merge_group a `main` | Python 3.14, pruebas que no tocan PostgreSQL en paralelo (`pytest-xdist`), `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
+| `ci-api.yml` | push a `main`, `merge_group` o manual | Python 3.14, pruebas que no tocan PostgreSQL en paralelo (`pytest-xdist`), `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
 | `cd-api.yml` | `workflow_run` del CI y `workflow_dispatch` | Staging automático; production manual con aprobación; genera `appsettings.json`, sube fuente, crea/actualiza el venv y verifica `/api/health` |
-| `ci-db.yml` | push/PR/merge_group con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de PostgreSQL en paralelo (`-m postgres`) |
+| `ci-db.yml` | push a `main` o `merge_group` con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de PostgreSQL en paralelo (`-m postgres`) |
 | `cd-db.yml` | `workflow_dispatch` (staging/production) | Artefacto de `ci-api.yml` en `main`; respaldo cifrado, restauración de prueba, migraciones y semilla ficticia sin tocar el código en ejecución |
 
 - Artefactos: 7 días.
@@ -203,6 +203,7 @@ server {
 - Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DATABASE_URL`, `TRAZA_SEUDONIMO_LLAVE_V1`, `TRAZA_CIFRADO_LLAVE_V1`, `TRAZA_INDICE_CIEGO_LLAVE_V1`, `TRAZA_SESION_LLAVE_V1`, `TRAZA_ADMIN_DATABASE_URL`, `TRAZA_RESPALDO_DATABASE_URL`, `TRAZA_RESPALDO_PUBLICA`, `TRAZA_RESPALDO_PRIVADA` y, si se usa, `TRAZA_RESPALDO_DESTINO` (según el entorno).
 - `main` exige PR y usa **merge queue**; las ramas se borran al fusionar.
 - Staging de la API es automático al terminar el CI; production es manual y exige aprobación del Environment ([despliegue](./despliegue.md#ramas-entornos-y-aprobaciones)).
+- **Concurrencia:** el CI y el CD de staging cancelan el run anterior cuando llega un cambio nuevo a la misma rama o PR. `merge_group`, production y `cd-db` usan `cancel-in-progress: false` para no interrumpir una validación de la cola, un despliegue aprobado o una migración con respaldo y restauración en curso.
 
 ## Flujo de una petición
 

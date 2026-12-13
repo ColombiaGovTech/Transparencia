@@ -24,6 +24,10 @@ jobs:
   deploy-frontend:
     name: Deploy to Cloudflare Pages (${{ inputs.environment }})
     runs-on: ubuntu-latest
+    concurrency:
+      group: cd-frontend-${{ inputs.environment }}
+      # Staging puede reemplazar un despliegue anterior; production no se interrumpe.
+      cancel-in-progress: ${{ inputs.environment != 'production' }}
     env:
       ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
 
