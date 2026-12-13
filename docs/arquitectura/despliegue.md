@@ -168,6 +168,8 @@ La URL sale de la variable `WEBHOOK_TELEGRAM_URL` (o del campo `url` al ejecutar
 
 Telegram admite **un solo webhook por bot**, por eso el workflow usa siempre el Environment `production`. En local se usa long polling (`TELEGRAM_POLLING=true`) y no se registra webhook.
 
+Las llaves versionadas conservan las versiones anteriores que hagan falta para leer los datos ya guardados. Rotar una llave exige volver a desplegar, porque el archivo se regenera en cada despliegue.
+
 ### WhatsApp por Kapso
 
 Con `CANAL_MENSAJERIA=kapso` el canal externo es WhatsApp a través de Kapso ([ADR 0023](../adr/0023-whatsapp-por-kapso.md)); Telegram queda apagado. El webhook se registra una vez por número:
@@ -177,8 +179,6 @@ python -m app.modulos.conversacion.kapso_webhook --url https://api.arkoiot.com
 ```
 
 y apunta a `https://api.arkoiot.com/api/conversacion/kapso/webhook`. `--numero` y `--info` solo leen y sirven para probar la llave sin enviar mensajes.
-
-Las llaves versionadas conservan las versiones anteriores que hagan falta para leer los datos ya guardados. Rotar una llave exige volver a desplegar, porque el archivo se regenera en cada despliegue.
 
 ## PostgreSQL
 

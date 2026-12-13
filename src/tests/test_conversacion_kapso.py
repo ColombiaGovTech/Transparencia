@@ -228,3 +228,60 @@ def test_webhook_kapso_http_e_idempotencia(monkeypatch: pytest.MonkeyPatch):
     cuerpo_malo = b"no es json"
     malo = cliente.post(ruta, content=cuerpo_malo, headers={"X-Webhook-Signature": _firma(cuerpo_malo)})
     assert malo.status_code == 400
+
+
+def test_phone_number_id_numerico_del_cd(monkeypatch: pytest.MonkeyPatch):
+    """El CD convierte en número JSON los secrets de solo dígitos; el canal no debe apagarse por eso."""
+    from app.nucleo import configuracion as nucleo
+
+    bloque = {"api_key": "llave-ficticia", "phone_number_id": 1000000000, "webhook_secret": SECRETO}
+    monkeypatch.delenv("KAPSO_PHONE_NUMBER_ID", raising=False)
+    monkeypatch.setattr(nucleo, "seccion", lambda nombre: {"kapso": bloque} if nombre == "conversacion" else {})
+    cfg = kapso.configuracion_kapso()
+    assert cfg.phone_number_id == "1000000000"
+    assert cfg.webhook_activo
+
+
+def test_firma_no_ascii_es_invalida_no_error():
+    assert kapso.verificar_firma(b"{}", "ééé", SECRETO) is False
+
+
+def test_audio_sin_url_firmada_de_kapso_no_envia_la_llave():
+    llamadas: list[str] = []
+
+    def transporte(url: str, cuerpo: bytes | None, cabeceras: dict[str, str], timeout: float) -> tuple[int, bytes]:
+        llamadas.append(url)
+        return 200, json.dumps({"id": "media_9", "url": "https://otro-host.example/archivo"}).encode()
+
+    with pytest.raises(kapso.ErrorKapso, match="URL de descarga"):
+        kapso.descargar_audio_en_memoria("media_9", config=CFG, transporte=transporte)
+    assert len(llamadas) == 1
+
+
+def test_lote_un_fallo_no_deja_sin_respuesta_a_los_demas(monkeypatch: pytest.MonkeyPatch):
+    rutas._SESIONES_MENSAJERIA.clear()
+    rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
+    monkeypatch.setattr(kapso, "configuracion_kapso", lambda: CFG)
+    monkeypatch.setenv("TRAZA_CANAL_MENSAJERIA", "kapso")
+    enviados: list[str] = []
+
+    def enviar(destino: str, texto: str, **kw: Any) -> str:
+        if destino == "573000000009":
+            raise kapso.ErrorKapso("Kapso respondió HTTP 422 (fuera de la ventana de 24 horas).")
+        enviados.append(destino)
+        return "wamid.x"
+
+    monkeypatch.setattr(kapso, "enviar_texto", enviar)
+    lote = {
+        "type": "whatsapp.message.received",
+        "batch": True,
+        "data": [_evento_texto("wamid.l1", "Hola", "573000000009"), _evento_texto("wamid.l2", "Hola", TELEFONO)],
+    }
+    cuerpo = json.dumps(lote).encode("utf-8")
+    r = TestClient(app).post(
+        "/api/conversacion/kapso/webhook",
+        content=cuerpo,
+        headers={"X-Webhook-Signature": _firma(cuerpo), "X-Webhook-Batch": "true"},
+    )
+    assert r.status_code == 200 and r.json() == {"recibidos": 2}
+    assert enviados == [TELEFONO]

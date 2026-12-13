@@ -394,19 +394,31 @@ async def whatsapp_recibir(request: Request, response: Response) -> dict[str, An
     return {"procesados": len(procesados), "respuestas": procesados}
 
 
+_KAPSO_EN_ORDEN = threading.Lock()
+
+
 def _procesar_kapso_en_segundo_plano(adaptador: kapso.AdaptadorKapso, payload: dict[str, Any]) -> None:
     """Procesa la entrega de Kapso después de responder 200 (Kapso reintenta si tarda más de 10 s).
 
+    Las entregas se procesan de a una, como en Telegram, para que un reintento simultáneo del
+    mismo mensaje o dos primeros mensajes de la misma persona no se crucen entre hilos. Cada
+    mensaje de un lote se procesa aparte: el fallo de uno no deja sin respuesta a los demás.
     Los errores se registran por su tipo, nunca con el teléfono ni el texto de la persona.
     """
-    try:
-        procesar_evento_de_adaptador(adaptador, payload, enviar=True)
-    except RegistroNoDisponible:
-        log.warning("Kapso: el registro por chat no está disponible; el mensaje no se procesó.")
-    except kapso.ErrorKapso as exc:
-        log.warning("Kapso: no se pudo entregar la respuesta (%s).", exc)
-    except Exception as exc:  # noqa: BLE001 - en segundo plano no hay a quién devolver el error
-        log.error("Kapso: fallo al procesar un mensaje entrante (%s).", type(exc).__name__)
+    if payload.get("batch") is True or isinstance(payload.get("data"), list):
+        eventos = [e for e in payload.get("data") or [] if isinstance(e, dict)]
+    else:
+        eventos = [payload]
+    with _KAPSO_EN_ORDEN:
+        for evento in eventos:
+            try:
+                procesar_evento_de_adaptador(adaptador, evento, enviar=True)
+            except RegistroNoDisponible:
+                log.warning("Kapso: el registro por chat no está disponible; el mensaje no se procesó.")
+            except kapso.ErrorKapso as exc:
+                log.warning("Kapso: no se pudo entregar la respuesta (%s).", exc)
+            except Exception as exc:  # noqa: BLE001 - en segundo plano no hay a quién devolver el error
+                log.error("Kapso: fallo al procesar un mensaje entrante (%s).", type(exc).__name__)
 
 
 @router.post("/kapso/webhook", include_in_schema=False)

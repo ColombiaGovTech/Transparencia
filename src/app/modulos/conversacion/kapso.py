@@ -9,7 +9,7 @@ mensajes entrantes por webhook firmado. Se activa con `conversacion.canal_mensaj
   (`X-Webhook-Batch: true`), y extrae texto o nota de voz con clave de idempotencia `message.id`.
 - Envío: `POST /{phone_number_id}/messages` con un mensaje de texto. Fuera de la ventana de 24 horas
   WhatsApp lo rechaza; el error se informa sin datos de la persona.
-- Audio: `GET /{media_id}` devuelve un `download_url` firmado; el archivo se descarga solo en
+- Audio: `GET /{media_id}` devuelve un `download_url` firmado de Kapso (sin enviarle la llave); el archivo se descarga solo en
   memoria (ADR 0005) y se verifica su tamaño contra el que declara Kapso.
 - Si falta la llave, el número o el secreto, el canal queda apagado (ADR 0003). Ningún error ni
   registro expone la llave, el secreto ni el teléfono de la persona.
@@ -98,6 +98,9 @@ def configuracion_kapso() -> ConfiguracionKapso:
     valores: dict[str, str] = {}
     for clave, variable in _ENTORNO.items():
         crudo = bloque.get(clave)
+        # El CD convierte en número JSON todo secret de solo dígitos (p. ej. phone_number_id).
+        if isinstance(crudo, int) and not isinstance(crudo, bool):
+            crudo = str(crudo)
         valor = crudo.strip() if isinstance(crudo, str) else ""
         if not valor:
             valor = os.environ.get(variable, "").strip()
@@ -175,7 +178,8 @@ def verificar_firma(cuerpo: bytes, firma: str | None, secreto: str) -> bool:
     if recibida.startswith("sha256="):
         recibida = recibida[7:]
     esperada = hmac.new(secreto.encode("utf-8"), cuerpo, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(recibida, esperada)
+    # En bytes: una firma con caracteres no ASCII es simplemente inválida (403), no un error 500.
+    return hmac.compare_digest(recibida.encode("utf-8"), esperada.encode("utf-8"))
 
 
 def _cabecera(cabeceras: Mapping[str, str], nombre: str) -> str:
@@ -307,13 +311,11 @@ def descargar_audio_en_memoria(
     if declarado.isdigit() and int(declarado) > maximo_bytes:
         raise ErrorKapso("El audio supera el tamaño máximo permitido.")
     url = str(info.get("download_url") or "").strip()
-    cabeceras = {"Accept": "application/octet-stream"}
+    # Solo la URL firmada de Kapso: lleva la autorización en el token y no requiere la llave,
+    # así la llave del proyecto nunca viaja a otro host ni sigue una redirección.
     if not url.startswith("https://api.kapso.ai/"):
-        # Sin URL firmada de Kapso se usa la de Meta con la llave del proyecto.
-        url = str(info.get("url") or "").strip()
-        cabeceras["X-API-Key"] = cfg.api_key
-        if not url.startswith("https://"):
-            raise ErrorKapso("Kapso no devolvió una URL de descarga del audio.")
+        raise ErrorKapso("Kapso no devolvió una URL de descarga del audio.")
+    cabeceras = {"Accept": "application/octet-stream"}
     estado, contenido = transporte(url, None, cabeceras, TIMEOUT_SEGUNDOS)
     if estado != 200:
         raise ErrorKapso(f"Kapso respondió HTTP {estado} al descargar el audio.")

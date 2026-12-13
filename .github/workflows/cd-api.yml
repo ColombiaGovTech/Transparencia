@@ -297,7 +297,9 @@ jobs:
               .;
               ($p | join("__") | ascii_downcase) as $name
               | if $v[$name] != null then setpath($p; ($v[$name] | coerce))
-                elif $s[$name] != null then setpath($p; ($s[$name] | coerce))
+                # Los secrets son siempre texto: no se convierten a número (un identificador
+                # de 16 dígitos perdería precisión y el adaptador lo leería mal).
+                elif $s[$name] != null then setpath($p; $s[$name])
                 else . end
             )
           | ($v["appsettings_overrides"] // "") as $raw
