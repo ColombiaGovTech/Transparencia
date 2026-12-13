@@ -130,6 +130,19 @@ def _concesion_valida(fila: Fila) -> str | None:
     return None
 
 
+def _fuente_web(fila: Fila) -> str | None:
+    if not str(fila.get("url_fuente") or "").startswith("https://") and not str(fila.get("url_fuente") or "").startswith("http://"):
+        return "url_fuente debe ser una dirección web"
+    return None
+
+
+_NIVELES_OFERTA = ("nacional", "departamental", "municipal", "sociedad_civil", "privado")
+_FOCOS_OFERTA = (
+    "credito", "dinero", "garantia", "especie", "punto_de_venta", "comercializacion",
+    "asistencia_tecnica", "formacion", "proteccion_social", "otro",
+)
+_FORMALIDADES = ("sin_registro", "rut", "registro_mercantil", "formal_con_empleados")
+
 _ESTADOS_ENTREGA = ("programada", "asignada", "en_camino", "reportada", "confirmada", "observada")
 
 # El orden es el de carga: cada tabla va después de las que referencia.

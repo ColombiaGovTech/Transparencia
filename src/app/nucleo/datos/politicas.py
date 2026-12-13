@@ -28,6 +28,10 @@ Reglas del esqueleto (cada módulo dueño las amplía con las suyas):
   tomó el registro ciudadano o el propio comerciante) y la escribe quien opera la organización del
   beneficiario o, en el registro ciudadano, el propio comerciante. Solo se anula, no se cambia.
 - El comerciante recalcula el seudónimo de su documento cuando sube la versión de la llave, y nada más.
+- Cualquiera lee el catálogo de ofertas, también sin sesión (datos públicos con fuente, sin
+  organización ni columnas personales); nadie lo escribe desde la API.
+- Un aviso de oferta lo ve y lo confirma la entidad dueña, a nombre de quien confirma; el
+  comerciante ve los avisos de su propio negocio.
 - Sin claims no se ve ni se escribe nada.
 """
 
@@ -253,6 +257,10 @@ EXIGIR_AL_INSERTAR: dict[str, Regla] = {
     # Quien concede queda como autor, sin poner a otra persona, y la concesión nace sin anular.
     "concesion": lambda c, f, x: (
         c.usuario_id is not None and f.get("creado_por") == str(c.usuario_id) and f.get("anulado_por") is None
+    ),
+    # Un aviso lo confirma la persona que figura como confirmadora, y nace vigente (ADR 0016).
+    "aviso_oferta": lambda c, f, x: (
+        c.usuario_id is not None and f.get("confirmado_por") == str(c.usuario_id) and f.get("anulado_en") is None
     ),
     # Un QR nace vigente, para un beneficiario vigente y en la organización de ese beneficiario.
     "identificador_qr": lambda c, f, x: (
