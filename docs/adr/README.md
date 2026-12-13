@@ -36,3 +36,8 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 | [0014](./0014-telegram-como-canal-mensajeria.md) | Telegram Bot API como canal vigente y selección por configuración sobre el mismo motor | Propuesto | 2026-12-13 | #97 |
 | [0015](./0015-don-dato.md) | Don Dato responde con ayudas curadas por pantalla, sin modelo de lenguaje y sin actuar por la persona | Propuesto | 2026-12-13 | #121 |
 | [0016](./0016-catalogo-de-oferta-y-cruce-por-reglas.md) | Catálogo público de oferta con fuente por fila y cruce por reglas con el negocio | Propuesto | 2026-12-13 | #113 |
+| [0017](./0017-fondo-satelital-en-el-mapa-publico.md) | Fondo satelital en el mapa público además de OpenStreetMap | Propuesto | 2026-12-13 | #110 |
+| [0018](./0018-supresion-secundaria-hasta-0-o-al-menos-10.md) | Supresión secundaria hasta que lo oculto sume 0 o al menos 10 | Propuesto | 2026-12-13 | #110 |
+| [0019](./0019-aviso-de-tratamiento-antes-del-primer-dato.md) | Aviso de tratamiento aceptado antes del primer dato del comerciante | Propuesto | 2026-12-13 | #110 |
+| [0020](./0020-entregador-con-alias-y-codigo.md) | Entregador con alias y código asignado por la entidad | Propuesto | 2026-12-13 | #110 |
+| [0021](./0021-nombre-de-la-otra-entidad-en-lo-que-traza-aporta.md) | Nombre de la otra entidad en lo que TRAZA aporta a quien carga un listado | Propuesto | 2026-12-13 | #110 |
