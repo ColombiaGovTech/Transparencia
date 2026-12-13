@@ -8,7 +8,7 @@ Cumple el perfil de gama baja del MVP:
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from html import escape
 
 from . import catalogos

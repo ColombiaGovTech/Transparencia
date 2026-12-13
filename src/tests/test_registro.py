@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from contextlib import contextmanager
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -15,7 +14,6 @@ from fastapi.testclient import TestClient
 from app.main import crear_app
 from app.modulos.registro import catalogos, contrato, motor, rutas, seguridad
 from app.nucleo import datos, eventos, seudonimo
-from app.nucleo.claims import Claims
 
 LIMITE_PESO_SIN_JS = 100 * 1024  # 100 KB (perfil de gama baja, CA-10)
 
