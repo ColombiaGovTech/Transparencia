@@ -65,3 +65,26 @@ def test_las_formulas_y_los_encabezados_con_forma_de_dato_no_salen_literales() -
 def test_el_valor_distinto_del_archivo_nunca_sale_aunque_no_este_en_el_catalogo() -> None:
     texto = construir_solicitud(["Ciudad"], [["Atlantida del Sur"]])
     assert "Atlantida" not in texto
+
+
+def test_encabezados_con_nombres_propios_se_enmascaran_antes_del_modelo() -> None:
+    texto = construir_solicitud(["María Gómez", "Nombre completo", "Juan Pérez"], [["x", "y", "z"]])
+    assert "María" not in texto and "Gómez" not in texto
+    assert "Juan" not in texto and "Pérez" not in texto
+    assert "Nombre completo" in texto
+
+
+def test_leer_csv_exige_tope_de_10_mib_y_neutraliza_formulas_al_exportar() -> None:
+    import pytest
+
+    from app.modulos.ingesta.lector_csv import leer_csv, neutralizar_celda_exportacion
+    from app.modulos.ingesta.limites import MAX_BYTES_ARCHIVO, ArchivoInvalido
+
+    with pytest.raises(ArchivoInvalido):
+        leer_csv(b"a" * (MAX_BYTES_ARCHIVO + 1))
+
+    assert neutralizar_celda_exportacion("=SUM(A1:A2)") == "'=SUM(A1:A2)"
+    assert neutralizar_celda_exportacion("+1234") == "'+1234"
+    assert neutralizar_celda_exportacion("-10") == "'-10"
+    assert neutralizar_celda_exportacion("@cmd") == "'@cmd"
+    assert neutralizar_celda_exportacion("Cali") == "Cali"

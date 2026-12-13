@@ -4,26 +4,33 @@
 # Uso:
 #   transparencia-deploy <staging|production> [server_name[,server_name]] [listen_port]
 #
-# Crea/actualiza la unidad systemd y el site de nginx para el ambiente,
-# valida nginx y reinicia el servicio. Lo ejecuta el usuario de despliegue
-# mediante una regla sudoers acotada a este script.
+# Crea/actualiza la unidad systemd de la API, la unidad independiente del trabajador
+# (si existe src/app/trabajador.py) y el site de Nginx por nombre de host del entorno,
+# valida nginx y reinicia los servicios. Lo ejecuta el usuario de despliegue mediante
+# una regla sudoers acotada a este script.
 set -euo pipefail
 
 ENV="${1:-}"
-DOMAIN="${2:-_}"
+DOMAIN="${2:-}"
 LISTEN_PORT="${3:-8000}"
 DEPLOY_USER="${DEPLOY_USER:-hackathon}"
 
 case "$ENV" in
-  production) PORT=3001 ;;
-  staging) PORT=5001 ;;
+  production)
+    PORT=3001
+    DEFAULT_DOMAIN="api.arkoiot.com"
+    ;;
+  staging)
+    PORT=5001
+    DEFAULT_DOMAIN="staging-api.arkoiot.com"
+    ;;
   *)
     echo "Uso: $0 <staging|production> [server_name[,server_name]] [listen_port]" >&2
     exit 2
     ;;
 esac
 
-[ -n "$DOMAIN" ] || DOMAIN="_"
+[ -n "$DOMAIN" ] && [ "$DOMAIN" != "_" ] || DOMAIN="$DEFAULT_DOMAIN"
 SERVER_NAMES=""
 IFS=',' read -r -a DOMAIN_LIST <<< "$DOMAIN"
 for name in "${DOMAIN_LIST[@]}"; do
@@ -36,7 +43,7 @@ for name in "${DOMAIN_LIST[@]}"; do
   SERVER_NAMES+="${name} "
 done
 SERVER_NAMES="${SERVER_NAMES% }"
-[ -n "$SERVER_NAMES" ] || SERVER_NAMES="_"
+[ -n "$SERVER_NAMES" ] || SERVER_NAMES="$DEFAULT_DOMAIN"
 
 if ! [[ "$LISTEN_PORT" =~ ^[0-9]+$ ]] || [ "$LISTEN_PORT" -lt 1 ] || [ "$LISTEN_PORT" -gt 65535 ]; then
   echo "Puerto inválido: $LISTEN_PORT" >&2
@@ -48,6 +55,7 @@ APP_DIR="${APP_ROOT}/src"
 VENV="${APP_ROOT}/venv"
 APPSETTINGS="${APP_ROOT}/appsettings.json"
 SERVICE="transparencia-api-${ENV}"
+WORKER_SERVICE="transparencia-worker-${ENV}"
 
 if [ ! -f "${APP_DIR}/app/main.py" ]; then
   echo "No existe ${APP_DIR}/app/main.py. Despliega el código antes de instalar el servicio." >&2
@@ -92,51 +100,90 @@ ProtectHome=true
 WantedBy=multi-user.target
 EOF
 
-NGINX_CONF="/etc/nginx/sites-available/transparencia-api.conf"
+# Unidad independiente del proceso trabajador (#49): detener una no detiene la otra.
+WORKER_INSTALLED="false"
+if [ -f "${APP_DIR}/app/trabajador.py" ]; then
+  cat > "/etc/systemd/system/${WORKER_SERVICE}.service" <<EOF
+[Unit]
+Description=Transparencia Worker (${ENV})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=${DEPLOY_USER}
+Group=${DEPLOY_USER}
+WorkingDirectory=${APP_DIR}
+Environment=PYTHONUNBUFFERED=1
+Environment=APPSETTINGS_PATH=${APPSETTINGS}
+ExecStart=${VENV}/bin/python -m app.trabajador
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  WORKER_INSTALLED="true"
+else
+  echo "Aviso: no existe ${APP_DIR}/app/trabajador.py; se omite ${WORKER_SERVICE}."
+fi
+
+# Zona compartida de límite de conexiones concurrentes por IP (#43).
+cat > "/etc/nginx/conf.d/traza-limites.conf" <<'EOF'
+limit_conn_zone $binary_remote_addr zone=traza_conn:10m;
+EOF
+
+NGINX_CONF="/etc/nginx/sites-available/transparencia-api-${ENV}.conf"
 
 cat > "$NGINX_CONF" <<EOF
-# Enruta según el Origin de la UI:
-#   staging  -> 127.0.0.1:5001
-#   resto    -> 127.0.0.1:3001 (production)
-map \$http_origin \$transparencia_api_upstream {
-    default                                       http://127.0.0.1:3001;
-    "https://hackathon.arkoiot.com"               http://127.0.0.1:3001;
-    "https://transparencia-1ih.pages.dev"         http://127.0.0.1:3001;
-    "https://staging.transparencia-1ih.pages.dev" http://127.0.0.1:5001;
-    "http://localhost:5173"                       http://127.0.0.1:3001;
-}
-
+# Sitio Nginx por nombre de host para ${ENV} (#49, ADR 0010, ADR 0012).
+# Sin enrutamiento por Origin: cada entorno tiene su propio server_name.
 server {
     listen ${LISTEN_PORT};
     listen [::]:${LISTEN_PORT};
     server_name ${SERVER_NAMES};
 
+    limit_conn traza_conn 40;
+
     gzip on;
     gzip_min_length 1024;
     gzip_types text/plain text/css application/json application/javascript text/javascript application/xml;
 
-    location / {
-        proxy_pass \$transparencia_api_upstream;
+    # La interfaz estática vive en Cloudflare Pages (ADR 0012).
+    location = / {
+        default_type application/json;
+        add_header Cache-Control "no-store" always;
+        return 200 '{"servicio":"traza-api","entorno":"${ENV}","interfaz":"Cloudflare Pages (ADR 0012)","salud":"/api/health"}';
+    }
+
+    # Conserva el prefijo /api y soporta SSE sin buffering (ADR 0010).
+    location /api {
+        proxy_pass http://127.0.0.1:${PORT};
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_read_timeout 60s;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 90s;
+    }
+
+    location / {
+        return 404;
     }
 }
 EOF
 
-ln -sf "$NGINX_CONF" "/etc/nginx/sites-enabled/transparencia-api.conf"
+ln -sf "$NGINX_CONF" "/etc/nginx/sites-enabled/transparencia-api-${ENV}.conf"
 
-# Eliminar las configuraciones antiguas por ambiente para no duplicar
-# server blocks escuchando en el mismo puerto.
-rm -f /etc/nginx/sites-enabled/transparencia-api-staging.conf \
-      /etc/nginx/sites-enabled/transparencia-api-production.conf \
-      /etc/nginx/sites-available/transparencia-api-staging.conf \
-      /etc/nginx/sites-available/transparencia-api-production.conf
+# Retirar el archivo único antiguo basado en Origin para no duplicar server blocks.
+rm -f /etc/nginx/sites-enabled/transparencia-api.conf \
+      /etc/nginx/sites-available/transparencia-api.conf
 
 # Validar nginx antes de tocar los servicios.
 nginx -t
@@ -151,5 +198,15 @@ if ! systemctl is-active --quiet "${SERVICE}.service"; then
   exit 1
 fi
 
+if [ "$WORKER_INSTALLED" = "true" ]; then
+  systemctl enable "${WORKER_SERVICE}.service" >/dev/null
+  systemctl restart "${WORKER_SERVICE}.service"
+  if ! systemctl is-active --quiet "${WORKER_SERVICE}.service"; then
+    echo "El servicio ${WORKER_SERVICE} no arrancó. Últimos logs:" >&2
+    journalctl -u "${WORKER_SERVICE}.service" -n 40 --no-pager >&2
+    exit 1
+  fi
+fi
+
 systemctl reload nginx
-echo "OK: ${SERVICE} escuchando en 127.0.0.1:${PORT}; Nginx en ${LISTEN_PORT} (server_name ${SERVER_NAMES})"
+echo "OK: ${SERVICE} en 127.0.0.1:${PORT}; worker=${WORKER_INSTALLED}; Nginx en ${LISTEN_PORT} (server_name ${SERVER_NAMES})"

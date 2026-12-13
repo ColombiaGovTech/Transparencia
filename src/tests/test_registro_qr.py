@@ -213,11 +213,23 @@ def test_sin_sesion_la_resolucion_se_limita_por_ip(api):
     assert r.status_code == 429 and r.headers["retry-after"]
 
 
-def test_la_imagen_va_detras_de_una_interfaz_y_sin_generador_no_hay_imagen(api, personas):
+def test_la_imagen_va_detras_de_una_interfaz_y_genera_svg_real_con_segno(api, personas):
     from app.modulos.registro import imagen_qr
 
     juan = cab(personas["comerciante_a"])
-    assert api.get("/api/registro/mi-qr", headers=juan).json()["svg"] is None  # sin dependencia aprobada
+    respuesta = api.get("/api/registro/mi-qr", headers=juan)
+    assert respuesta.status_code == 200 and respuesta.headers["cache-control"] == "no-store"
+    cuerpo = respuesta.json()
+    svg = cuerpo["svg"]
+    assert isinstance(svg, str) and svg.lstrip().startswith("<svg") and svg.rstrip().endswith("</svg>")
+    assert "Juan" not in svg and "300" not in svg and "CC" not in svg
+    assert len(svg.encode("utf-8")) < 20_000
+    # Margen de 4 módulos verificado sobre el objeto segno (CA-9, CL-5).
+    import segno
+
+    qr = segno.make(cuerpo["codigo"], error="m", micro=False)
+    assert qr.mode == "alphanumeric" and qr.symbol_size(scale=imagen_qr.ESCALA_SVG, border=4)[0] > 0
+
     vistos: list[str] = []
 
     def doble(codigo: str) -> str:
@@ -232,3 +244,29 @@ def test_la_imagen_va_detras_de_una_interfaz_y_sin_generador_no_hay_imagen(api, 
         assert api.get("/api/registro/mi-qr", headers=juan).json()["svg"] is None
     finally:
         imagen_qr.usar_generador(None)
+
+
+def test_vista_web_sin_js_muestra_svg_incrustado_y_permite_revocar(api, personas):
+    juan = cab(personas["comerciante_a"])
+    assert api.get("/api/registro/web/mi-qr").status_code == 401
+    r = api.get("/api/registro/web/mi-qr", headers=juan)
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert "<svg" in r.text and "<script" not in r.text.lower()
+    assert len(r.content) <= 100 * 1024
+    viejo = re.search(r'data-qr-codigo="([A-Z2-7]{26})"', r.text)
+    assert viejo is not None
+    r_vacio = api.post(
+        "/api/registro/web/mi-qr/revocar",
+        headers={**juan, "content-type": "application/x-www-form-urlencoded"},
+        content="motivo=   ",
+    )
+    assert r_vacio.status_code == 400 and "motivo" in r_vacio.text.lower()
+    r_rev = api.post(
+        "/api/registro/web/mi-qr/revocar",
+        headers={**juan, "content-type": "application/x-www-form-urlencoded"},
+        content="motivo=Perdi+el+celular+FICTICIO",
+    )
+    assert r_rev.status_code == 200 and r_rev.headers["cache-control"] == "no-store"
+    nuevo = re.search(r'data-qr-codigo="([A-Z2-7]{26})"', r_rev.text)
+    assert nuevo is not None and nuevo.group(1) != viejo.group(1)
+    assert "<svg" in r_rev.text

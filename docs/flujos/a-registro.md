@@ -88,6 +88,7 @@ El texto que el comerciante escribe, o la transcripción de su voz, pasa a un mo
 ### Formato y revocación del QR (#24)
 
 - El código son 128 bits de un generador criptográfico en base32 sin relleno: 26 caracteres, mayúsculas y dígitos del 2 al 7. El QR contiene solo ese código, no una dirección web.
+- La imagen del QR se genera en el servidor con `segno==1.6.6` (Python puro, licencia BSD-3-Clause) como SVG incrustado directamente en el HTML (sin JavaScript ni dirección de imagen separada), en modo alfanumérico con corrección de error `M` y margen de 4 módulos (`border=4`), servida con `Cache-Control: no-store` en `/api/registro/mi-qr` y `/api/registro/web/mi-qr`.
 - La base no guarda el código en claro: guarda su huella HMAC-SHA256, con llave versionada, para resolverlo, y el código cifrado y atado a su fila, para que el comerciante lo vuelva a ver (tabla `identificador_qr`, migración del núcleo 0006).
 - Hay un solo QR vigente por beneficiario. Emitir uno nuevo anula el anterior con el motivo "reemplazado por uno nuevo".
 - Solo el propio comerciante ve, emite y revoca su QR. Revocar exige un motivo y emite uno nuevo en la misma acción; el revocado queda con fecha, autor y "revocado: (motivo)", y las dos operaciones quedan en la auditoría. Si algo falla, el QR anterior sigue vigente.

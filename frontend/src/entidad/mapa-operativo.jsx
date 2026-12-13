@@ -4,7 +4,9 @@
 // flujo de eventos del servidor llega en la Parte 2. Todo sale de las rutas de lectura de la
 // API, bajo los permisos por fila: la entidad ve solo lo suyo (CA-1).
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { API_BASE_URL } from "../comun/entorno.js";
 import { formatearFechaHora, formatearNumero } from "../comun/formato.js";
+import { sesionEsReal } from "../comun/sesion.js";
 import { usarConsulta } from "../comun/usar-consulta.js";
 import { Campo, Seleccion } from "../comun/ui/campo.jsx";
 import { cn } from "../comun/ui/cn.js";
@@ -17,7 +19,23 @@ const RUTAS = {
   entregas: "/api/entregas/entregas?incluir_anuladas=true",
   negocios: "/api/registro/negocios",
   jornadas: "/api/entregas/jornadas",
+  posiciones: "/api/entregas/posiciones",
 };
+
+function usarEventosEnVivo(recargas) {
+  useEffect(() => {
+    if (typeof EventSource === "undefined" || !sesionEsReal()) return undefined;
+    const fuente = new EventSource(`${API_BASE_URL}/api/entregas/eventos`, { withCredentials: true });
+    const alActualizar = () => {
+      if (document.visibilityState === "visible") recargas.forEach((r) => r());
+    };
+    fuente.addEventListener("actualizado", alActualizar);
+    return () => {
+      fuente.removeEventListener("actualizado", alActualizar);
+      fuente.close();
+    };
+  }, recargas); // eslint-disable-line react-hooks/exhaustive-deps
+}
 
 function usarSondeo(recargas) {
   useEffect(() => {
@@ -32,7 +50,9 @@ export default function MapaOperativoPagina() {
   const entregas = usarConsulta(RUTAS.entregas);
   const negocios = usarConsulta(RUTAS.negocios);
   const jornadas = usarConsulta(RUTAS.jornadas);
-  usarSondeo([entregas.recargar, negocios.recargar, jornadas.recargar]);
+  const posiciones = usarConsulta(RUTAS.posiciones);
+  usarSondeo([entregas.recargar, negocios.recargar, jornadas.recargar, posiciones.recargar]);
+  usarEventosEnVivo([entregas.recargar, posiciones.recargar]);
 
   const [jornadaId, setJornadaId] = useState("");
   const [grupo, setGrupo] = useState("");
@@ -61,7 +81,8 @@ export default function MapaOperativoPagina() {
       {listos && items.length > 0 && (
         <>
           <p className="text-sm text-secundario" aria-live="polite">
-            Se actualiza solo cada 15 segundos. Última consulta: {formatearFechaHora(actualizado)} (hora de Bogotá).
+            Actualización en vivo por eventos del servidor (respaldo cada 15 segundos). Entregadores con ubicación activa:{" "}
+            {formatearNumero((posiciones.datos?.datos ?? []).length)}. Última consulta: {formatearFechaHora(actualizado)} (hora de Bogotá).
           </p>
           <div className="my-4 grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
             <Campo etiqueta="Jornada">
