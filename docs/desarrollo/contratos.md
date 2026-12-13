@@ -114,7 +114,9 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | simulada | #17 |
 | puntaje | `puntajes_ordenados` (agregada) | simulada | #17 |
 | entregas | `crear_programa`, `crear_jornada`, `asignar_entregador`, `asignar_entregador_a_varias`, `quitar_de_jornada`, `cancelar_jornada`, `candidatos_de_jornada`, `incluir_en_jornada`, `mis_entregas` | real | #18 (estado de la jornada, varias celdas e historial en tabla, pedidos al carril 1 en el #12) |
-| entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 |
+| entregas | `reasignar_entrega`, `cancelar_entrega` (agregadas) | real | #19 (el historial sigue en memoria hasta que exista su tabla) |
+| entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 (historial y claves de idempotencia en memoria; QR simulado; función con permisos propios emulada) |
+| entregas | `escanear_qr`, `confirmar_sin_qr`, `resolver_observacion`, `mis_apoyos`, `observar_entrega` (agregadas) | simulada | #19 |
 | entregas | `lista_de_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | simulada | #18 |
 | entregas | `historial_de_entrega` (agregada) | simulada | #19 |
 | auditoria | `registrar`, `consultar`, `verificar_cadena` | real | |
@@ -133,7 +135,7 @@ El mapa operativo (#21) y el portal de la entidad (#14) no son funciones de cont
 | ingesta | Lee CSV (coma o punto y coma, UTF-8 o Windows-1252) y XLSX con título antes de los encabezados, propone el mapeo por nombre de columna y valida fila por fila. | Una columna dudosa queda sin mapear; una fila con problema no se guarda y sale con su motivo; repetir la importación no duplica; la certeza de la fuente se topa en 0,90. |
 | conciliacion | Propone por igualdad exacta del seudónimo: banda muy alta, puntaje 1. Señala los registros ciudadanos que podrían ser los de personas que la entidad ya conoce. | Ninguna vinculación se crea sin que una persona identificada la confirme; el cruce entre entidades devuelve solo "posible duplicado" o "posible complemento"; la señal del registro ciudadano no lleva datos personales. |
 | puntaje | Aplica la fórmula del ADR 0007 (`1 - producto de (1 - peso x certeza)`) sobre entregas, ayudas vinculadas y coincidencias sin resolver, más lo que suman otras entidades. | Repetir el cálculo da lo mismo; una evidencia nueva no baja el valor; la evidencia ajena es una sola línea sin detalle; un entregador o un comerciante recibe `Prohibido`. |
-| entregas | Valida las transiciones del diagrama de estados, guarda el historial en memoria y confirma solo con un QR vigente de esa entrega. | Ningún estado salta a confirmada sin QR; repetir con la misma clave de idempotencia no agrega un evento. |
+| entregas | Valida las transiciones del diagrama de estados, guarda el historial y las claves de idempotencia en memoria y confirma solo con un QR vigente de esa entrega. El escaneo valida sin confirmar y devuelve negocio, apoyo y entidad; Mis apoyos y el reporte del comerciante cruzan organizaciones con una sesión de entidad por organización. | Ningún estado salta a confirmada sin QR; repetir con la misma clave de idempotencia no agrega un evento; un escaneo rechazado queda en la auditoría aunque la transacción se revierta; la confirmación alternativa nunca confirma. |
 | observatorio | Calcula cifras por zona y ciudad con k de 5 personas distintas, supresión secundaria y la prueba de reidentificación por diferencia. | Una cifra de 1 a 4 sale como "menos de 5"; el cero se publica; si la prueba falla, no se publica. |
 
 Lo que no tiene tabla vive en memoria del proceso (`nucleo/simulacion.py`): QR emitidos y revocados, coincidencias rechazadas, historial de entregas, resumen de importaciones, claves de idempotencia y el último corte. Se pierde al reiniciar y las pruebas lo limpian en cada caso. Los registros, las entregas y los demás datos sí pasan por el repositorio, así que respetan las políticas, la anulación y la auditoría.
@@ -157,13 +159,20 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `entregas.listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` | puntaje, conciliación, observatorio |
 | `entregas.lista_de_jornada`, `candidatos_de_jornada`, `incluir_en_jornada` | flujo C, paso 1 |
 | `entregas.conteos_confirmadas_por_zona`, `historial_de_entrega` | observatorio y auditoría de la entrega |
+| `entregas.escanear_qr` | el escaneo del entregador: valida y muestra negocio, apoyo y entidad sin confirmar (CA-3) |
+| `entregas.confirmar_sin_qr` | el procedimiento alternativo del entregador (CA-14) |
+| `entregas.mis_apoyos`, `observar_entrega` | la página Mis apoyos del comerciante y sus acciones "No recibí esta entrega" y "Reportar un problema" (CA-13, CA-19) |
+| `entregas.resolver_observacion` | la entidad que resuelve una entrega observada (CA-20) |
+| `entregas.reasignar_entrega`, `cancelar_entrega` | la entidad ante un entregador desactivado (CA-22) |
 | `observatorio.ultimo_corte` | la ruta pública y las pruebas |
 
 ### Cambios de comportamiento y de firma
 
 | Función | Cambio |
 | --- | --- |
-| `entregas.confirmar_con_qr` | Dos parámetros opcionales: `clave_idempotencia` y `aceptacion_beneficiario` (por omisión True). Un segundo intento con otra clave o sin clave es `Conflicto`. |
+| `entregas.confirmar_con_qr` | Dos parámetros opcionales: `clave_idempotencia` y `aceptacion_beneficiario` (por omisión True). Un segundo intento con otra clave o sin clave es `Conflicto`. Desde el #19 los rechazos llevan los textos fijados en el issue y un QR desconocido es `Conflicto` (409) con el mismo texto que uno ajeno, no `ValorInvalido` (422): el rechazo no revela si el identificador existió. Solo escanean el entregador y quien opera la entidad. |
+| `entregas.cambiar_estado` | Parámetro opcional `clave_idempotencia` (por palabra clave). La clave vale para una persona y una operación sobre una entrega; una petición que falla no la consume. La ruta lee la cabecera `Idempotency-Key`. |
+| `entregas.lista_de_jornada` | A la entidad, cada fila trae además `entregador_desactivado`, `marca` ("entregador desactivado" en las que están en camino o reportadas) y `disponible_para_reasignar` (asignadas). |
 | `identidad.crear_beneficiario` | Si lo llama un comerciante, el registro queda a su nombre en el registro ciudadano y, si no tenía otra, recibe su membresía de comerciante allí. Pedir a nombre de otro es `Prohibido`. |
 | `identidad.listar_beneficiarios`, `obtener_beneficiario` | Para una entidad incluyen los registros ciudadanos que tiene tomados, y ningún otro. |
 | `registro.registrar_negocio` | Es real (#39). Esta rama le agregó una línea: si lo llama un comerciante, el negocio queda en el registro ciudadano, junto a su beneficiario. El carril de registro la conserva al tocar la función. |
@@ -176,13 +185,33 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | Situación | Error | HTTP |
 | --- | --- | --- |
 | Entrega inexistente o ajena al entregador | `NoEncontrado` | 404 |
-| Entrega anulada, cancelada o que aún no va en camino | `Conflicto` | 409 |
-| QR que no existe o no se reconoce | `ValorInvalido` | 422 |
-| QR revocado o reemplazado por uno nuevo | `Prohibido` | 403 |
-| QR de otro beneficiario | `Conflicto` | 409 |
-| Entrega ya confirmada, con otra clave o sin clave | `Conflicto` | 409 |
+| Entrega anulada o cancelada | `Conflicto` | 409 |
+| Entrega ya confirmada, con otra clave o sin clave | `Conflicto`: "Esta entrega ya fue confirmada." | 409 |
+| Entrega que no va en camino ni reportada | `Conflicto`: "Esta entrega está en estado <Estado> y no se puede escanear." | 409 |
+| QR que no existe o no se reconoce, o de otro beneficiario | `Conflicto`: "Este QR no corresponde a esta entrega." | 409 |
+| QR revocado o reemplazado por uno nuevo | `Prohibido`: "Este QR ya no es válido." | 403 |
 | Misma clave de idempotencia que la primera petición | resultado de la primera, sin evento nuevo | 200 |
 | `aceptacion_beneficiario=False` | la entrega pasa a observada y no se confirma | 200 |
+
+Los errores se evalúan en ese orden. `escanear_qr` aplica las mismas validaciones sin confirmar. Cada rechazo posterior a la comprobación de que la entrega es de quien escanea queda en la auditoría como `entrega.escaneo_rechazado`, con el motivo (`ya_confirmada`, `estado_no_escaneable`, `qr_desconocido`, `qr_ajeno` o `qr_revocado`), el estado y la vía; se escribe en una transacción aparte, para que sobreviva a la reversión de la petición, y nunca lleva el código del QR ni datos personales (CL-6, CA-16). Por eso se escribe antes de cualquier escritura de la transacción de la petición.
+
+### Observación, resolución y entregador desactivado (#19)
+
+La observación deja en el historial quién la pidió y de dónde viene: `origen` es "reporte del beneficiario" (el comerciante, con `motivo` `no_recibi` o `problema` y su `nota`), "confirmación alternativa" (el entregador, con `motivo` `sin_telefono`, `sin_qr` o `qr_ilegible` y su `nota`) o "el beneficiario no aceptó" (el escaneo sin aceptación). La nota queda en el historial y nunca en la auditoría, porque puede traer datos personales.
+
+`resolver_observacion` agrega un evento de resolución (`tipo` "resolucion", con `resolucion` `se_sostiene` o `se_desestima` y el motivo). Si se sostiene, la entrega sigue observada y no cuenta; si se desestima, vuelve al estado que tenía antes de la observación según el historial (en camino, reportada o confirmada, nunca asignada ni programada). Una confirmación alternativa desestimada vuelve a reportada. Si el historial no conoce ese estado (la semilla no trae historial y el de la simulación se pierde al reiniciar), vuelve a reportada y el evento lo dice con `estado_previo_sin_historial`: sin el escaneo que la confirmó no se acredita como confirmada. Una observación se resuelve una sola vez.
+
+Ante un entregador desactivado (su fila de `entregador` está anulada), `lista_de_jornada` marca sus entregas y la entidad las atiende con `asignar_entregador` (asignadas, que aún no salieron), `reasignar_entrega` (en camino o reportadas: conserva el estado y cambia solo el entregador) o `cancelar_entrega` (con motivo; la entrega se anula, no se borra).
+
+Pedidos al carril 1 para reemplazar la simulación sin cambiar las firmas:
+
+1. Tabla del historial de la entrega (solo inserciones, con RLS) con las columnas del evento: `entrega_id`, `estado_anterior`, `estado_nuevo`, `ocurrido_en`, `usuario_id`, `rol` y los atributos `tipo`, `via`, `origen`, `motivo`, `nota`, `resolucion`, `beneficiario_id`, `entregador_id`, `entregador_anterior` y `estado_previo_sin_historial`. Hoy viven en `nucleo.simulacion.historial_entregas`.
+2. Tabla de claves de idempotencia, única por entrega, operación, usuario y clave, con el resultado de la primera petición. Hoy vive en `nucleo.simulacion.claves_idempotencia`.
+3. Función SQL con permisos propios (SECURITY DEFINER) para confirmar con QR: comprueba que la entrega es del entregador de la sesión y que va en camino o reportada, pasa a confirmada u observada y escribe el evento y la auditoría en la misma transacción. Otra para el procedimiento alternativo (en camino a reportada y a observada). Un disparador debe impedir que otra vía llegue a confirmada (CA-10 en la base).
+4. Funciones con permisos propios para el comerciante: leer sus entregas de cualquier organización (estado, nombre de la entidad, apoyo y fecha, nada más) y pasar a observada una suya que esté reportada o confirmada. Hoy las simula `simulacion.sesiones_por_organizacion`, que en PostgreSQL solo ve la organización de la sesión: con la base real, Mis apoyos responde vacío y reportar un problema, `NoEncontrado`, hasta que existan.
+5. El QR real (#24) debe seguir contestando `estado_del_qr` y `resolver_qr` al entregador sin dejarle ver el padrón.
+
+`tests/test_entregas_escaneo.py` corre el recorrido del entregador y de la entidad contra los dos backends; Mis apoyos y las rutas, solo contra JSON.
 
 ### Registro ciudadano, toma y permisos nuevos
 
@@ -258,7 +287,12 @@ La prueba del guion corre ahora sobre las rutas HTTP que propone `guion-demo.md`
 | `GET /api/puntaje/beneficiarios/{id}?tipo_apoyo=&programa_id=` | entidad | `puntaje.puntaje_de` |
 | `POST /api/entregas/programas`, `POST /api/entregas/jornadas`, `GET .../jornadas/{id}/candidatos?tipo_apoyo=`, `POST .../jornadas/{id}/entregas`, `POST .../jornadas/{id}/cancelacion`, `POST /api/entregas/asignaciones`, `POST .../entregas/{id}/retiro` | entidad | `entregas` |
 | `GET /api/entregas/mis-entregas` | entregador | `entregas` |
-| `POST /api/entregas/entregas/{id}/entregador`, `.../estado`, `.../confirmacion` (cabecera `Idempotency-Key`) | entidad o entregador | `entregas` |
+| `POST /api/entregas/entregas/{id}/entregador`, `.../estado`, `.../confirmacion` (cabecera `Idempotency-Key` en las dos últimas) | entidad o entregador | `entregas` |
+| `POST /api/entregas/entregas/{id}/escaneo` (el código viaja en el cuerpo) | entregador (o entidad que opera) | `entregas.escanear_qr` |
+| `POST /api/entregas/entregas/{id}/confirmacion-alternativa` (`Idempotency-Key`) | entregador | `entregas.confirmar_sin_qr` |
+| `GET /api/entregas/entregas/{id}/historial`, `GET /api/entregas/jornadas/{id}/entregas` | entidad | `entregas.historial_de_entrega`, `lista_de_jornada` |
+| `POST /api/entregas/entregas/{id}/resolucion`, `.../reasignacion`, `.../cancelacion` | entidad que opera | `entregas.resolver_observacion`, `reasignar_entrega`, `cancelar_entrega` |
+| `GET /api/entregas/mis-apoyos`, `POST /api/entregas/mis-apoyos/{id}/observacion` (`Idempotency-Key`) | comerciante | `entregas.mis_apoyos`, `observar_entrega` |
 | `GET /api/observatorio/cifras` | cualquiera, sin sesión | `observatorio.cifras_por_zona` |
 | `POST /api/observatorio/cortes` | entidad | `observatorio.publicar_corte` |
 
