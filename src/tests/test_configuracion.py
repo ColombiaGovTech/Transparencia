@@ -207,3 +207,97 @@ def test_cambiar_de_archivo_con_la_misma_fecha_no_confunde_la_cache(escribir_con
     os.utime(primera, (1_800_000_000, 1_800_000_000))
     os.utime(segunda, (1_800_000_000, 1_800_000_000))
     assert configuracion.entorno() == "dos"
+
+
+# ------------------------------------------------------------------ seccion()
+
+def test_seccion_devuelve_el_bloque_de_primer_nivel(escribir_config):
+    escribir_config(conversacion__voz__region="eastus2", conversacion__extraccion__modelo="m-1")
+    assert configuracion.seccion("conversacion") == {
+        "voz": {"region": "eastus2"},
+        "extraccion": {"modelo": "m-1"},
+    }
+
+
+def test_seccion_lee_la_configuracion_ya_cargada(monkeypatch):
+    # No abre el archivo por su cuenta: usa la carga y la caché de app.config.
+    monkeypatch.setattr(configuracion, "get_config", lambda: {"x": {"a": 1}})
+    assert configuracion.seccion("x") == {"a": 1}
+
+
+@pytest.mark.parametrize("nombre", ["no_existe", "", "conversacion.voz", "seguridad.sesion"])
+def test_seccion_inexistente_devuelve_un_dict_vacio(nombre):
+    # Solo cuentan los bloques de primer nivel: una ruta con puntos no baja a los anidados.
+    assert configuracion.seccion(nombre) == {}
+
+
+@pytest.mark.parametrize("valor", [None, "texto", 7, True, ["lista"]])
+def test_seccion_que_no_es_un_objeto_devuelve_un_dict_vacio(escribir_config, valor):
+    escribir_config(otra=valor)
+    assert configuracion.seccion("otra") == {}
+
+
+def test_la_copia_de_seccion_no_permite_mutar_la_configuracion_cargada(escribir_config):
+    escribir_config(conversacion__voz__llave="EJEMPLO-INSEGURO-1", conversacion__voz__lista=["a"])
+    original = json.loads(json.dumps(configuracion.get_config()["conversacion"]))
+
+    copia = configuracion.seccion("conversacion")
+    copia["voz"]["llave"] = "otra"
+    copia["voz"]["lista"].append("b")
+    copia["extraccion"] = {"llave": "nueva"}
+    copia.clear()
+
+    assert configuracion.get_config()["conversacion"] == original
+    assert configuracion.seccion("conversacion") == original
+    # Dos lecturas seguidas devuelven objetos distintos: ningún módulo ve lo que cambió otro.
+    assert configuracion.seccion("conversacion") is not configuracion.seccion("conversacion")
+
+
+def test_la_copia_de_seccion_no_altera_los_valores_por_defecto(escribir_config):
+    # Un archivo sin "features" hereda el bloque por defecto, que vive en app.config.
+    from app import config
+
+    cfg = config_de_prueba()
+    del cfg["features"]
+    escribir_config(cfg)
+    assert configuracion.seccion("features") == {"debug": True}
+    configuracion.seccion("features")["debug"] = "alterado"
+    assert config._DEFAULT_CONFIG["features"] == {"debug": True}
+    assert configuracion.seccion("features") == {"debug": True}
+
+
+def test_seccion_no_registra_ni_imprime_valores(escribir_config, caplog, capsys):
+    secreto = "EJEMPLO-INSEGURO-valor-que-no-debe-salir"
+    escribir_config(conversacion__extraccion__llave=secreto)
+    with caplog.at_level("DEBUG"):
+        configuracion.seccion("conversacion")
+    salida = capsys.readouterr()
+    assert secreto not in caplog.text
+    assert secreto not in salida.out and secreto not in salida.err
+
+
+def test_el_bloque_conversacion_del_ejemplo_viene_apagado():
+    ejemplo = json.loads((SRC / "appsettings.example.json").read_text(encoding="utf-8"))
+    bloque = ejemplo["conversacion"]
+    # ADR 0005: voz con Azure AI Speech en eastus2 y es-CO; ADR 0011: inferencia en Estados Unidos.
+    assert bloque["voz"]["region"] == "eastus2" and bloque["voz"]["localizacion"] == "es-CO"
+    assert bloque["extraccion"]["region"] == "us"
+    for capacidad in ("voz", "extraccion"):
+        assert bloque[capacidad]["proveedor"] and bloque[capacidad]["pais"]
+        # Sin llave real la capacidad queda apagada (ADR 0003, punto 6).
+        llave = bloque[capacidad]["llave"]
+        assert llave == "" or llave.startswith("EJEMPLO-INSEGURO")
+
+
+@pytest.mark.parametrize("entorno", ["staging", "production"])
+def test_el_bloque_conversacion_del_ejemplo_no_exige_nada_en_staging_ni_production(entorno):
+    ejemplo = json.loads((SRC / "appsettings.example.json").read_text(encoding="utf-8"))
+    cfg = config_de_prueba(environment=entorno, seguridad__sesion_simulada=False)
+    cfg["conversacion"] = ejemplo["conversacion"]
+    validar(cfg)  # no lanza: el bloque no se valida ni se exige todavía
+
+
+def test_sin_el_bloque_conversacion_el_arranque_sigue_siendo_valido():
+    cfg = config_de_prueba(environment="production", seguridad__sesion_simulada=False)
+    assert "conversacion" not in cfg
+    validar(cfg)

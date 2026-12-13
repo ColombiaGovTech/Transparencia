@@ -28,6 +28,23 @@ Reglas de frontera:
 - Todas las funciones de contrato reciben la sesión de datos de quien llama, para que un cambio y sus eventos viajen en la misma transacción.
 - Para suscribirse a eventos, un módulo define `iniciar()` en su `__init__.py`; `main.py` lo llama al arrancar.
 
+## Configuración de un módulo
+
+Un módulo lee su bloque de `appsettings.json` con `nucleo.configuracion.seccion(nombre)`. No abre el archivo ni importa `app.config`: la función usa la misma carga y la misma caché que el resto de la API.
+
+```python
+from app.nucleo import configuracion
+
+voz = configuracion.seccion("conversacion").get("voz", {})
+if not voz.get("llave"):
+    ...  # sin llave la capacidad queda apagada (ADR 0003, punto 6)
+```
+
+- Devuelve una copia profunda del bloque de primer nivel con ese nombre, o `{}` si no existe o no es un objeto. Modificar la copia no altera la configuración cargada ni lo que lee otro módulo. Solo cuentan los bloques de primer nivel: `seccion("conversacion.voz")` devuelve `{}`.
+- No valida. Qué claves faltan y qué hacer sin ellas lo decide el módulo dueño del bloque. `validar()` solo exige lo que el núcleo ya valida (datos, base, llaves de seguridad, acceso y red).
+- No registra ni imprime valores, y el módulo tampoco debe hacerlo: un bloque puede traer llaves (ADR 0003).
+- `appsettings.example.json` documenta cada bloque con valores inofensivos. El bloque `conversacion` (ADR 0005 y 0011) trae la voz en Azure AI Speech, región `eastus2` y localización `es-CO`, y la extracción en Anthropic con inferencia en `us`; el modelo de extracción lo fija el primer issue de extracción. Las dos llaves van vacías, así que las capacidades arrancan apagadas, y production no exige nada de ese bloque todavía. Cuando haya llaves reales entrarán como secrets del Environment; el mapeo de secrets del CD aún no las incluye.
+
 ## Capa de datos
 
 Un módulo no sabe si hay JSON o PostgreSQL debajo:
