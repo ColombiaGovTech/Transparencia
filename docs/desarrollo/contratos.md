@@ -11,7 +11,7 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | Registro conversacional | `src/app/modulos/conversacion/` | `contrato.py` | #23 (carril 4b) | ninguna todavía |
 | Ingesta | `src/app/modulos/ingesta/` | `contrato.py` | #15 | `registro_ayuda` |
 | Conciliación | `src/app/modulos/conciliacion/` | `contrato.py` | #16 | ninguna todavía |
-| Puntaje | `src/app/modulos/puntaje/` | `contrato.py` | #17 | ninguna todavía |
+| Puntaje | `src/app/modulos/puntaje/` | `contrato.py` | #17 | ninguna todavía (el historial y la cola viven en memoria hasta que el núcleo tenga la tabla) |
 | Jornadas y entregas | `src/app/modulos/entregas/` | `contrato.py` | #18, #19 y #25 | `programa`, `jornada`, `entrega` |
 | Auditoría | `src/app/modulos/auditoria/` | `contrato.py` | núcleo, ya implementado | `auditoria` (por el repositorio) |
 | Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | #20 | `zona` |
@@ -104,7 +104,7 @@ Una tabla nueva usa los cuatro; una columna nueva, los tres primeros. Una migrac
 - `TIPOS_DE_APOYO` lista los valores canónicos y `sinonimos_de(tipo)` los textos normalizados de uno. Un sinónimo en dos tipos hace fallar la importación del módulo.
 - El glosario lista "alimentos" como un tipo; el catálogo lo toma como sinónimo de `kit de alimentos`, porque la semilla solo usa ese valor y `ingesta/_archivos.py` ya lleva "alimentos" a él (`ingesta/mapeo.py` todavía los lista por separado). `kit de herramientas` apunta a `kit de recuperación` porque así lo lee hoy `ingesta/_archivos.py`; si se prefiere que apunte a `herramientas`, se cambia en este archivo.
 - Para agregar un tipo o un sinónimo se edita `catalogos.py` y se actualiza esta tabla en el mismo PR. Los valores de `programas.json` salen del generador de datos simulados: un tipo nuevo en la semilla exige agregarlo aquí; una prueba lo comprueba.
-- Quién lo adopta: `ingesta` (`mapeo.TIPOS_DE_APOYO`, `_archivos._TIPOS_DE_APOYO`), `puntaje`, `conciliacion` y `nucleo/cruce.py` conservan hoy sus propios `_tipo` y listas, y cada carril las reemplaza por este catálogo en su propio PR; este no las toca.
+- Quién lo adopta: `puntaje` ya lo usa: compara los tipos de apoyo por el valor canónico (`puntaje.motor.normalizar_tipo`) y, si el catálogo no conoce un texto, lo compara como texto simple sin inventarle un tipo. `ingesta` (`mapeo.TIPOS_DE_APOYO`, `_archivos._TIPOS_DE_APOYO`), `conciliacion` y `nucleo/cruce.py` conservan hoy sus propios `_tipo` y listas, y cada carril las reemplaza por este catálogo en su propio PR; este no las toca.
 
 ## Funciones simuladas
 
@@ -128,8 +128,8 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | ingesta | `previsualizar_archivo`, `resumen_importacion`, `registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` (agregadas) | simulada | #15 |
 | conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | simulada | #16 |
 | conciliacion | `coincidencias_de`, `senales_de_registro_ciudadano` (agregadas) | simulada | #16 |
-| puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | simulada | #17 |
-| puntaje | `puntajes_ordenados` (agregada) | simulada | #17 |
+| puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | cálculo real (#17); siguen marcadas porque el historial está en memoria y la evidencia de otras entidades pasa por `nucleo/cruce.py` simulado | #17 con la tabla del núcleo |
+| puntaje | `puntajes_ordenados`, `historial_de`, `encolar_recalculo_de_programa` (agregadas) | cálculo real (#17); el historial y la cola en memoria | #17 con la tabla del núcleo |
 | entregas | `crear_programa`, `crear_jornada`, `asignar_entregador`, `asignar_entregador_a_varias`, `quitar_de_jornada`, `cancelar_jornada`, `candidatos_de_jornada`, `incluir_en_jornada`, `mis_entregas` | real | #18 (estado de la jornada, varias celdas e historial en tabla, pedidos al carril 1 en el #12) |
 | entregas | `reasignar_entrega`, `cancelar_entrega` (agregadas) | real | #19 (el historial sigue en memoria hasta que exista su tabla) |
 | entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 (historial y claves de idempotencia en memoria; QR simulado; función con permisos propios emulada) |
@@ -194,6 +194,10 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `identidad.listar_beneficiarios`, `obtener_beneficiario` | Para una entidad incluyen los registros ciudadanos que tiene tomados, y ningún otro. |
 | `registro.registrar_negocio` | Es real (#39). Esta rama le agregó una línea: si lo llama un comerciante, el negocio queda en el registro ciudadano, junto a su beneficiario. El carril de registro la conserva al tocar la función. |
 | `puntaje.puntaje_de`, `recalcular` | Las columnas quedan fijadas en `puntaje.contrato.COLUMNAS`. El valor se llama `probabilidad`. |
+| `puntaje.puntaje_de` | El `tipo_apoyo` pedido debe ser el de algún programa de la entidad; otro es `ValorInvalido` (422 en la ruta). Un tipo libre dejaría sondear, por la línea "evidencia de otra entidad", qué recibió una persona en otra (CA-18). Es la misma regla de `entregas.candidatos_de_jornada`. |
+| `puntaje.recalcular` | Escribe una fila en el historial, así que exige quien opera la entidad (antes, cualquier entidad): el rol `consulta` recibe `Prohibido`. Quien solo lee usa `puntaje_de` o `historial_de`. |
+| `puntaje.historial_de`, `encolar_recalculo_de_programa` | Funciones nuevas. `historial_de(sesion, beneficiario_id, tipo_apoyo, programa_id)` devuelve los cálculos guardados, del más antiguo al más reciente, solo de la organización de la sesión. `encolar_recalculo_de_programa(sesion, programa_id)` anota el pedido de recalcular los puntajes guardados de ese tipo de apoyo y devuelve 1, o 0 si ya estaba anotado; debe llamarla jornadas (#18) cuando una entidad cambia el periodo de un programa; hoy nadie la llama. |
+| `puntaje.COLUMNAS`, `AVISO` | `COLUMNAS` no cambia. El `aviso` dice ahora que un valor bajo indica ausencia de evidencia en los datos disponibles y no prueba que la persona no haya recibido. |
 | `observatorio.cifras_por_zona` | Una fila por zona con una cifra por métrica: el número, "menos de 5" o "reservado". |
 | `conciliacion` | La banda se llama "muy alta", "media" o "baja", como en el ADR 0006. |
 
