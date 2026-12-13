@@ -1,22 +1,13 @@
 name: Telegram Webhook
 
-# Apunta el bot de Telegram a la API desplegada (ADR 0014).
+# Apunta el bot de Telegram a la API de production (ADR 0014).
 #
-# Telegram admite un solo webhook por bot. Si el mismo bot se usa en staging y
-# production, el último `registrar` gana: el otro entorno deja de recibir
-# actualizaciones. Para probar los dos a la vez hacen falta dos bots (uno por
-# entorno) y dos secretos TELEGRAM_BOT_TOKEN.
+# Telegram solo se habilita en production: staging lleva `CANAL_MENSAJERIA=ninguno`
+# y no recibe actualizaciones. Telegram admite un solo webhook por bot, así que
+# este workflow siempre usa el Environment `production`.
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: "Environment con el token del bot y el secreto del webhook"
-        required: true
-        default: "production"
-        type: choice
-        options:
-          - staging
-          - production
       accion:
         description: "Qué hacer con el webhook"
         required: true
@@ -27,9 +18,9 @@ on:
           - info
           - eliminar
       url:
-        description: "URL pública de la API (solo para registrar)"
+        description: "URL pública de la API (vacío usa la variable WEBHOOK_TELEGRAM_URL)"
         required: false
-        default: "https://api.arkoiot.com"
+        default: ""
         type: string
 
 permissions:
@@ -43,8 +34,7 @@ jobs:
   webhook:
     name: Telegram (${{ inputs.accion }})
     runs-on: ubuntu-latest
-    environment:
-      name: ${{ inputs.environment }}
+    environment: production
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -53,22 +43,24 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
+          TELEGRAM_WEBHOOK_URL: ${{ vars.WEBHOOK_TELEGRAM_URL }}
           ACCION: ${{ inputs.accion }}
           URL_API: ${{ inputs.url }}
           PYTHONPATH: src
         run: |
           set -euo pipefail
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
-            echo "::error::Falta el secret TELEGRAM_BOT_TOKEN en el environment."
+            echo "::error::Falta el secret TELEGRAM_BOT_TOKEN en el environment production."
             exit 1
           fi
           case "$ACCION" in
             registrar)
               if [ -z "${TELEGRAM_WEBHOOK_SECRET:-}" ]; then
-                echo "::error::Falta el secret TELEGRAM_WEBHOOK_SECRET en el environment."
+                echo "::error::Falta el secret TELEGRAM_WEBHOOK_SECRET en el environment production."
                 exit 1
               fi
-              python3 -m app.modulos.conversacion.telegram_webhook --url "$URL_API"
+              URL="${URL_API:-${TELEGRAM_WEBHOOK_URL:-https://api.arkoiot.com}}"
+              python3 -m app.modulos.conversacion.telegram_webhook --url "$URL"
               ;;
             info)
               python3 -m app.modulos.conversacion.telegram_webhook --info
@@ -87,12 +79,11 @@ jobs:
           {
             echo "### Webhook de Telegram"
             echo
-            echo "- Environment: \`${{ inputs.environment }}\`"
+            echo "- Environment: \`production\`"
             echo "- Acción: \`${{ inputs.accion }}\`"
-            if [ "${{ inputs.accion }}" != "info" ] && [ "${{ inputs.accion }}" != "eliminar" ]; then
-              echo "- API: \`${{ inputs.url }}\`"
+            if [ "${{ inputs.accion }}" = "registrar" ]; then
+              echo "- API: \`${{ inputs.url || vars.WEBHOOK_TELEGRAM_URL || 'https://api.arkoiot.com' }}\`"
             fi
             echo
-            echo "Telegram admite un solo webhook por bot. Si el mismo bot se usa en staging y production,"
-            echo "solo el entorno registrado en último lugar recibe las actualizaciones."
+            echo "Telegram solo está habilitado en production; staging usa \`CANAL_MENSAJERIA=ninguno\`."
           } >> "$GITHUB_STEP_SUMMARY"

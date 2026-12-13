@@ -144,6 +144,9 @@ jobs:
       - name: Build appsettings.json from template, variables and secrets
         env:
           SETTINGS_VARS: ${{ toJSON(vars) }}
+          # Canal de mensajería externo por entorno: production usa `telegram`;
+          # staging usa `ninguno` y no recibe actualizaciones del bot.
+          CANAL_MENSAJERIA: ${{ vars.CANAL_MENSAJERIA }}
           SECRET_DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRET_SEUDONIMO_LLAVE_V1: ${{ secrets.TRAZA_SEUDONIMO_LLAVE_V1 }}
           SECRET_CIFRADO_LLAVE_V1: ${{ secrets.TRAZA_CIFRADO_LLAVE_V1 }}
@@ -314,6 +317,9 @@ jobs:
           # La sesión simulada por cabeceras solo vale en staging. Production
           # exige la sesión real del módulo identidad.
           | .seguridad.sesion_simulada = ($env == "staging")
+          # Telegram solo se activa donde el Environment lo declare. En staging
+          # la variable vale "ninguno" y el bot no recibe actualizaciones.
+          | if $canal != "" then .conversacion.canal_mensajeria = $canal else . end
           | if $cors != "" then
               .cors.allowedOrigins = (
                 $cors | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
@@ -323,6 +329,7 @@ jobs:
 
           jq --arg env "$TARGET_ENV" \
             --arg cors "$CORS_ALLOWED_ORIGINS" \
+            --arg canal "$CANAL_MENSAJERIA" \
             --slurpfile vars /tmp/vars.json \
             --slurpfile sec /tmp/secret-vars.json \
             -f /tmp/merge-appsettings.jq "$template" > ./appsettings.json
