@@ -23,7 +23,7 @@ from ...nucleo import datos as capa_datos
 from ...nucleo.claims import ROL_COMERCIANTE, SIN_CLAIMS, Claims
 from ...nucleo.datos.protocolo import Conflicto, ErrorDeDatos, Fila, Sesion
 from . import catalogos, seguridad
-from .contrato import registrar_negocio
+from .contrato import emitir_qr_al_registrar, registrar_negocio
 
 MAX_NOMBRE = 100
 MAX_NEGOCIO = 100

@@ -34,7 +34,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ...nucleo import datos, limite
@@ -44,7 +44,7 @@ from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http, router_de_lectura
 from ...nucleo.sesion import claims_actuales
 from ..identidad import contrato as identidad
-from . import contrato, html, motor, seguridad
+from . import contrato, html, imagen_qr, motor, seguridad
 from .borradores import BorradoresDelServidor, es_identificador
 
 router = router_de_lectura("registro", {"negocios": "negocio"})
