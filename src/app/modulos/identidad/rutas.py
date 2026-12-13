@@ -59,8 +59,16 @@ class ClaveNueva(BaseModel):
 
 
 def _rechazar_otro_sitio(request: Request) -> None:
+    """Inicio de sesión y uso de enlace solo desde la interfaz.
+
+    `Sec-Fetch-Site: cross-site` no basta: otro subdominio de arkoiot.com es el mismo
+    sitio y podría hacer que el navegador de alguien use un enlace ajeno. Si llega
+    `Origin`, debe ser uno de `cors.allowedOrigins`.
+    """
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(status_code=403, detail="Inicio de sesión desde otro sitio.", headers=_SIN_CACHE)
+    if not sesion_nucleo.origen_permitido(request):
+        raise HTTPException(status_code=403, detail="Inicio de sesión desde un origen no autorizado.", headers=_SIN_CACHE)
 
 
 @router.post("/sesion")
@@ -118,6 +126,8 @@ async def crear_clave(
         raise HTTPException(status_code=422, detail=str(exc), headers=_SIN_CACHE) from None
     except sesion_nucleo.ClaveYaCreada as exc:
         raise HTTPException(status_code=409, detail=str(exc), headers=_SIN_CACHE) from None
+    except sesion_nucleo.ClaveEnCurso as exc:
+        raise HTTPException(status_code=429, detail=str(exc), headers={**_SIN_CACHE, "retry-after": "2"}) from None
     except sesion_nucleo.Ocupado as exc:
         raise HTTPException(status_code=503, detail=str(exc), headers={**_SIN_CACHE, "retry-after": "5"}) from None
     response.headers["cache-control"] = "no-store"

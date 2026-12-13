@@ -51,7 +51,7 @@ _FIJAN_IDENTIDAD = tuple(
         (r"\bSET\s+(?:LOCAL\s+|SESSION\s+)?\"?traza\.", "SET traza.*"),
         (r"\bRESET\s+\"?traza\.", "RESET traza.*"),
         (r"\bSESSION\s+AUTHORIZATION\b", "SESSION AUTHORIZATION"),
-        (r"\bDISCARD\b", "DISCARD"),
+        (r"\bDISCARD\s+(?:ALL|PLANS|SEQUENCES|TEMP|TEMPORARY)\b", "DISCARD"),
     )
 )
 

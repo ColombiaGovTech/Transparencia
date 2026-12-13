@@ -57,6 +57,10 @@ CREATE TABLE traza.enlace_acceso (
     CONSTRAINT enlace_acceso_usado_o_anulado CHECK (usado_en IS NULL OR anulado_en IS NULL)
 );
 CREATE INDEX enlace_acceso_usuario_idx ON traza.enlace_acceso (usuario_id);
+-- Un solo enlace pendiente por persona: emitir uno nuevo anula el anterior, y dos
+-- emisiones simultáneas no pueden dejar vivos dos (revisión de seguridad del PR).
+CREATE UNIQUE INDEX enlace_acceso_un_pendiente ON traza.enlace_acceso (usuario_id)
+    WHERE usado_en IS NULL AND anulado_en IS NULL;
 SELECT traza.proteger_tabla('traza.enlace_acceso', 'interna');
 CREATE TRIGGER trg_anulados_inmutables BEFORE UPDATE ON traza.enlace_acceso
     FOR EACH ROW EXECUTE FUNCTION traza.congelar_anulados();
@@ -87,7 +91,9 @@ $$;
 -- Emite un enlace. Solo un administrador u operador de la organización del
 -- comerciante, y solo para una membresía vigente de comerciante cuya cuenta no
 -- tenga clave todavía. Un enlace nuevo anula los anteriores sin usar del mismo
--- comerciante. Devuelve cero filas si algo de esto no se cumple.
+-- comerciante. Devuelve cero filas si algo de esto no se cumple. El índice ciego
+-- lo calcula la API a partir del teléfono que quedó cifrado en el registro del
+-- beneficiario, no de uno que escoja quien emite (la base no tiene la llave).
 CREATE OR REPLACE FUNCTION traza.acceso_emitir_enlace(
     p_usuario uuid, p_indice bytea, p_version_indice smallint,
     p_token bytea, p_version_llave smallint, p_duracion interval
@@ -105,6 +111,8 @@ BEGIN
     IF NOT traza.es_de_entidad() OR v_autor IS NULL THEN
         RETURN;
     END IF;
+    -- Emisiones del mismo comerciante, una tras otra.
+    PERFORM pg_advisory_xact_lock(hashtextextended('traza.enlace:' || p_usuario::text, 0));
     IF NOT EXISTS (SELECT 1 FROM traza.acceso_membresia(p_usuario) m
                    WHERE m.rol = 'comerciante' AND m.organizacion_id = v_org) THEN
         RETURN;
@@ -150,6 +158,12 @@ BEGIN
     SELECT * INTO v_enlace FROM traza.enlace_acceso e WHERE e.token_hmac = p_token FOR UPDATE;
     IF NOT FOUND OR v_enlace.usado_en IS NOT NULL OR v_enlace.anulado_en IS NOT NULL
        OR v_enlace.vence_en <= now() THEN
+        RETURN;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('traza.enlace:' || v_enlace.usuario_id::text, 0));
+    -- La persona sigue siendo comerciante de la organización que emitió el enlace.
+    IF NOT EXISTS (SELECT 1 FROM traza.acceso_membresia(v_enlace.usuario_id) m
+                   WHERE m.rol = 'comerciante' AND m.organizacion_id = v_enlace.organizacion_id) THEN
         RETURN;
     END IF;
     IF EXISTS (SELECT 1 FROM traza.cuenta_acceso c

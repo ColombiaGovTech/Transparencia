@@ -16,7 +16,7 @@ from datetime import timedelta
 import pytest
 
 from app.modulos.identidad import contrato
-from app.nucleo import datos
+from app.nucleo import datos, seudonimo
 from app.nucleo import sesion as sesion_nucleo
 from app.nucleo.sesion import MENSAJE_ENLACE_INVALIDO, MENSAJE_RECHAZO
 
@@ -28,21 +28,34 @@ RUTA_ENLACE = "/api/identidad/enlace"
 RUTA_CLAVE = "/api/identidad/clave"
 
 
-def nuevo_comerciante(personas, nombre: str = "María Nueva (FICTICIO)") -> str:
-    """Membresía de comerciante sin cuenta, como la deja el registro por WhatsApp."""
+def nuevo_comerciante(personas, telefono: str | None = TELEFONO, nombre: str = "María Nueva (FICTICIO)") -> str:
+    """Membresía de comerciante sin cuenta y su beneficiario con el teléfono cifrado,
+    como los deja el registro por WhatsApp."""
     usuario = str(uuid.uuid4())
     admin = personas["admin_a"]
+    org = str(admin.organizacion_id)
+    beneficiario = str(uuid.uuid4())
+    documento, version = seudonimo.seudonimo_documento("CC", str(10**9 + uuid.uuid4().int % 10**8))
+    contacto = None
+    if telefono is not None:
+        cuerpo = json.dumps({"nombre": nombre, "telefono": telefono})
+        contacto = base64.b64encode(seudonimo.cifrar_campo(
+            cuerpo, tabla="beneficiario", campo="contacto_cifrado", id_fila=beneficiario)).decode()
     with datos.sesion(admin) as s:
         s.repo("identidad").insertar("usuario_organizacion", {
-            "usuario_id": usuario, "organizacion_id": str(admin.organizacion_id),
-            "rol": "comerciante", "nombre_visible": nombre,
+            "usuario_id": usuario, "organizacion_id": org, "rol": "comerciante", "nombre_visible": nombre,
+        })
+        s.repo("identidad").insertar("beneficiario", {
+            "id": beneficiario, "organizacion_id": org, "usuario_id": usuario,
+            "seudonimo_documento": base64.b64encode(documento).decode(), "version_llave": version,
+            "contacto_cifrado": contacto,
         })
     return usuario
 
 
-def emitir(personas, usuario: str, telefono: str = TELEFONO, quien: str = "entidad_a") -> sesion_nucleo.EnlaceEmitido:
+def emitir(personas, usuario: str, quien: str = "entidad_a") -> sesion_nucleo.EnlaceEmitido:
     with datos.sesion(personas[quien]) as s:
-        return contrato.emitir_enlace_de_acceso(s, usuario_id=uuid.UUID(usuario), telefono=telefono)
+        return contrato.emitir_enlace_de_acceso(s, usuario_id=uuid.UUID(usuario))
 
 
 def usar(api, valor: str, **kw):
@@ -190,7 +203,7 @@ def test_sin_claims_no_se_emite(entorno, personas):
 
     with pytest.raises(sesion_nucleo.EnlaceNoEmitido):
         with datos.sesion(SIN_CLAIMS) as s:
-            contrato.emitir_enlace_de_acceso(s, usuario_id=uuid.UUID(usuario), telefono=TELEFONO)
+            contrato.emitir_enlace_de_acceso(s, usuario_id=uuid.UUID(usuario))
 
 
 def test_no_se_emite_para_quien_no_es_comerciante_ni_para_quien_ya_tiene_clave(entorno, personas):
@@ -198,20 +211,123 @@ def test_no_se_emite_para_quien_no_es_comerciante_ni_para_quien_ya_tiene_clave(e
     with pytest.raises(sesion_nucleo.EnlaceNoEmitido):
         emitir(personas, analista)
     with pytest.raises(sesion_nucleo.EnlaceNoEmitido):
-        emitir(personas, COMERCIANTE, telefono=OTRO_TELEFONO)  # Juan ya tiene clave
+        emitir(personas, COMERCIANTE)  # Juan ya tiene clave
 
 
 def test_el_telefono_de_otra_cuenta_no_se_reutiliza(entorno, personas):
-    usuario = nuevo_comerciante(personas)
+    usuario = nuevo_comerciante(personas, telefono="3990000001")  # el de Juan
     with pytest.raises(sesion_nucleo.EnlaceNoEmitido):
-        emitir(personas, usuario, telefono="3990000001")  # el de Juan
+        emitir(personas, usuario)
+
+
+def test_quien_emite_no_escoge_el_telefono(entorno, personas):
+    """Revisión de seguridad, hallazgo 1: el enlace queda atado al teléfono del registro."""
+    import inspect
+
+    assert "telefono" not in inspect.signature(contrato.emitir_enlace_de_acceso).parameters
+    usuario = nuevo_comerciante(personas, telefono=OTRO_TELEFONO)
+    enlace = emitir(personas, usuario)
+    assert enlace.telefono == OTRO_TELEFONO and OTRO_TELEFONO not in repr(enlace)
+    assert usar(entorno.api, enlace.valor).status_code == 200
+    # La cuenta creada es la de ese teléfono: con él y la clave nueva se entra.
+    csrf = entorno.api.get("/api/identidad/sesion").json()["csrf"]
+    assert entorno.api.post(RUTA_CLAVE, json={"clave": "258147"}, headers={"x-csrf-token": csrf}).status_code == 204
+    entorno.api.cookies.clear()
+    r = entorno.api.post("/api/identidad/sesion", json={"tipo": "telefono", "identificador": OTRO_TELEFONO, "clave": "258147"})
+    assert r.status_code == 200 and r.json()["usuario_id"] == usuario
+
+
+@pytest.mark.parametrize("telefono", [None, "no-es-un-telefono"])
+def test_sin_telefono_valido_en_el_registro_no_se_emite(entorno, personas, telefono):
+    usuario = nuevo_comerciante(personas, telefono=telefono)
+    with pytest.raises(sesion_nucleo.EnlaceNoEmitido):
+        emitir(personas, usuario)
+
+
+def test_los_modulos_no_tocan_cuentas_ni_enlaces_directamente():
+    """Solo nucleo.sesion usa s.acceso(): un módulo no puede emitir con un teléfono propio."""
+    import re
+
+    from .conftest import SRC
+
+    hallazgos = [str(a.relative_to(SRC)) for a in (SRC / "app" / "modulos").rglob("*.py")
+                 if re.search(r"\.acceso\s*\(", a.read_text(encoding="utf-8"))]
+    assert hallazgos == []
+
+
+def test_dos_emisiones_simultaneas_dejan_un_solo_enlace_vivo(entorno, personas):
+    """Revisión de seguridad, hallazgo 2: la primera emisión sigue abierta mientras llega la
+    segunda. Antes quedaban vivos los dos; ahora la segunda espera y anula la primera."""
+    import threading
+    import time
+
+    usuario = nuevo_comerciante(personas)
+    abierta, resultado = threading.Event(), {}
+
+    def primera():
+        with datos.sesion(personas["entidad_a"]) as s:
+            resultado["uno"] = contrato.emitir_enlace_de_acceso(s, usuario_id=uuid.UUID(usuario))
+            abierta.set()
+            time.sleep(0.8)
+
+    def segunda():
+        abierta.wait(5)
+        resultado["dos"] = emitir(personas, usuario)
+
+    hilos = [threading.Thread(target=primera), threading.Thread(target=segunda)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(15)
+    assert usar(entorno.api, resultado["uno"].valor).status_code == 401
+    assert usar(entorno.api, resultado["dos"].valor).status_code == 200
+
+
+def test_si_deja_de_ser_comerciante_el_enlace_no_sirve(entorno, personas):
+    """Revisión de seguridad, hallazgo 4: se vuelve a exigir la membresía de comerciante al usarlo."""
+    usuario = nuevo_comerciante(personas)
+    enlace = emitir(personas, usuario)
+    with datos.sesion(personas["admin_a"]) as s:
+        repo = s.repo("identidad")
+        m = repo.listar("usuario_organizacion", filtros={"usuario_id": usuario})[0]
+        repo.anular("usuario_organizacion", m["id"], "pasa a operador")
+        repo.insertar("usuario_organizacion", {
+            "usuario_id": usuario, "organizacion_id": m["organizacion_id"], "rol": "entidad",
+            "nombre_visible": m["nombre_visible"],
+        })
+    assert usar(entorno.api, enlace.valor).status_code == 401
+
+
+def test_varias_peticiones_de_clave_de_la_misma_sesion_no_calculan_en_paralelo():
+    """Revisión de seguridad, hallazgo 5."""
+    with sesion_nucleo._una_clave_por_sesion("s1"):
+        with pytest.raises(sesion_nucleo.ClaveEnCurso):
+            with sesion_nucleo._una_clave_por_sesion("s1"):
+                pass
+        with sesion_nucleo._una_clave_por_sesion("s2"):
+            pass
+    with sesion_nucleo._una_clave_por_sesion("s1"):
+        pass
+
+
+@pytest.mark.parametrize("ruta", [RUTA_ENLACE, "/api/identidad/sesion"])
+def test_desde_un_origen_no_autorizado_no_se_entra(entorno, personas, ruta):
+    """Revisión de seguridad, hallazgo 6: otro subdominio del mismo sitio no sirve."""
+    enlace = emitir(personas, nuevo_comerciante(personas))
+    cuerpo = {"enlace": enlace.valor} if ruta == RUTA_ENLACE else \
+        {"tipo": "telefono", "identificador": "3990000001", "clave": "246813"}
+    for origen in ("https://otro.arkoiot.com", "null"):
+        r = entorno.api.post(ruta, json=cuerpo, headers={"origin": origen, "sec-fetch-site": "same-site"})
+        assert r.status_code == 403
+    r = entorno.api.post(ruta, json=cuerpo, headers={"origin": "http://localhost:5173"})
+    assert r.status_code == 200
 
 
 # ------------------------------------------------------- crear la clave (CL-9)
 
 def _entrar_por_enlace(entorno, personas, telefono: str = TELEFONO) -> tuple[str, str]:
-    usuario = nuevo_comerciante(personas)
-    r = usar(entorno.api, emitir(personas, usuario, telefono=telefono).valor)
+    usuario = nuevo_comerciante(personas, telefono=telefono)
+    r = usar(entorno.api, emitir(personas, usuario).valor)
     assert r.status_code == 200
     return usuario, r.json()["csrf"]
 

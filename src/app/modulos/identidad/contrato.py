@@ -24,21 +24,22 @@ def obtener_organizacion(sesion: Sesion, organizacion_id: UUID | str) -> Fila | 
     return sesion.repo("identidad").obtener("organizacion", organizacion_id)
 
 
-def emitir_enlace_de_acceso(sesion: Sesion, *, usuario_id: UUID, telefono: str) -> EnlaceEmitido:
+def emitir_enlace_de_acceso(sesion: Sesion, *, usuario_id: UUID) -> EnlaceEmitido:
     """Enlace de un solo uso para que un comerciante registrado por WhatsApp cree su clave (CA-25).
 
     Lo llama el canal conversacional al terminar el registro, con la sesión de un
-    administrador u operador de la organización del comerciante, que ya debe tener
-    su membresía de comerciante. Vale 24 horas (`seguridad.acceso.vigencia_enlace_horas`)
-    y una sola vez; uno nuevo anula los anteriores sin usar.
+    administrador u operador de la organización del comerciante. La persona ya debe
+    tener su membresía de comerciante y su beneficiario con el teléfono en el contacto
+    cifrado. Vale 24 horas (`seguridad.acceso.vigencia_enlace_horas`) y una sola vez;
+    uno nuevo anula el anterior sin usar.
 
-    `EnlaceEmitido.valor` es secreto: se entrega a la persona en el fragmento de la URL
-    de la interfaz (`.../acceso#<valor>`) y no se guarda ni se registra en ninguna
-    parte. Lanza `EnlaceNoEmitido` si la persona no es comerciante vigente de la
-    organización de la sesión, si ya tiene clave o si el teléfono es la cuenta de otra
-    persona. Queda en la auditoría en la misma transacción.
+    Quien llama no escoge el teléfono: el enlace queda atado al del registro, y se
+    envía SOLO a `EnlaceEmitido.telefono`. `EnlaceEmitido.valor` es secreto: va en el
+    fragmento de la URL de la interfaz (`.../acceso#<valor>`) y no se guarda ni se
+    registra en ninguna parte. Lanza `EnlaceNoEmitido` si no se cumple alguna de las
+    condiciones. Queda en la auditoría en la misma transacción.
     """
-    return sesion_nucleo.emitir_enlace(sesion, usuario_id, telefono)
+    return sesion_nucleo.emitir_enlace(sesion, usuario_id)
 
 
 def crear_beneficiario(

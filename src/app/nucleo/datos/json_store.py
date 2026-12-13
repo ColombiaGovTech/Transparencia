@@ -459,6 +459,9 @@ class AccesoJson:
         e = self._a._enlaces.get(base64.b64encode(token_hmac).decode("ascii"))
         if e is None or e["usado_en"] is not None or e["anulado_en"] is not None or e["vence_en"] <= self._ahora():
             return None
+        m = self._membresia(e["usuario_id"])
+        if m is None or m["rol"] != "comerciante" or m["organizacion_id"] != e["organizacion_id"]:
+            return None
         vigentes = [c for c in self._a._cuentas.values() if c["anulado_en"] is None]
         propia = next((c for c in vigentes if c["usuario_id"] == e["usuario_id"]), None)
         if propia is not None and propia["hash_clave"] is not None:

@@ -9,11 +9,15 @@ quien la usó antes.
 Un rol aparte, `traza_publico`, solo lee lo publicado.
 
 Este es el ÚNICO punto del código que fija el rol y los claims (CA-9). Una prueba
-(`test_claims.py`) falla si `set_config` sobre `traza.*`, `SET ROLE` o `RESET ROLE`
-aparecen en otro archivo de la aplicación o de las migraciones. Además, al cerrar
-cada transacción se comprueba que el rol y los claims siguen siendo los que se
-fijaron al abrirla: si alguien los cambió por el camino, la transacción se revierte
-entera con `ClaimsAlterados` y nada de lo que hizo con la identidad cambiada queda.
+(`test_claims.py`) busca `set_config`, `SET ROLE`, `RESET ROLE` y afines en el resto
+de la aplicación y en las migraciones, y falla si los encuentra. Es una búsqueda de
+texto: frena el error común, no a quien arme la instrucción por partes.
+
+Además, antes de confirmar cada transacción se comprueba que el rol y los claims
+siguen siendo los que se fijaron al abrirla; si no, se revierte entera con
+`ClaimsAlterados`. Es defensa en profundidad: compara el estado final, así que no
+detecta un cambio que se deshaga antes de confirmar. La barrera principal es que
+los módulos nunca reciben la conexión, solo el repositorio de `nucleo.datos`.
 Al volver al pool, la conexión se limpia (`RESET ROLE`, `RESET ALL`): aunque algo
 dejara un valor de sesión, la siguiente transacción no lo hereda (CA-8).
 

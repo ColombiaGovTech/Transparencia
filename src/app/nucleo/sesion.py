@@ -60,9 +60,13 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import logging
 import secrets
+import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs
@@ -71,6 +75,7 @@ from uuid import UUID
 from fastapi import HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
+from ..config import allowed_origins
 from . import configuracion, credenciales, datos, limite, seudonimo
 from .claims import ROL_COMERCIANTE, SIN_CLAIMS, Claims
 from .datos.protocolo import Sesion, SesionAcceso
@@ -408,6 +413,7 @@ class EnlaceEmitido:
     enlace_id: str
     valor: str = field(repr=False)
     vence_en: datetime
+    telefono: str = field(repr=False)  # a dónde se envía: el que quedó en el registro, no otro
 
 
 class EnlaceNoEmitido(Exception):
@@ -416,29 +422,61 @@ class EnlaceNoEmitido(Exception):
     def __init__(self) -> None:
         super().__init__(
             "No se emitió el enlace: la persona no es comerciante vigente de esta organización, "
-            "ya tiene clave, o el teléfono es la cuenta de otra persona."
+            "no tiene un registro con teléfono, ya tiene clave, o el teléfono es la cuenta de otra persona."
         )
 
 
-def emitir_enlace(s: Sesion, usuario_id: UUID | str, telefono: str) -> EnlaceEmitido:
+def _telefono_registrado(s: Sesion, usuario_id: str) -> str | None:
+    """El teléfono del registro del comerciante, descifrado de `beneficiario.contacto_cifrado`.
+
+    Se lee con los claims de quien emite: solo ve los beneficiarios de su organización.
+    Exactamente un beneficiario vigente de esa persona, con teléfono; si no, None.
+    """
+    filas = s.repo("identidad").listar("beneficiario", filtros={"usuario_id": usuario_id})
+    if len(filas) != 1 or not filas[0].get("contacto_cifrado"):
+        return None
+    fila = filas[0]
+    try:
+        claro = seudonimo.descifrar_campo(
+            base64.b64decode(fila["contacto_cifrado"]), tabla="beneficiario", campo="contacto_cifrado",
+            id_fila=fila["id"],
+        )
+        telefono = json.loads(claro).get("telefono")
+    except (ValueError, TypeError, AttributeError, binascii.Error):
+        return None
+    return telefono if isinstance(telefono, str) and telefono.strip() else None
+
+
+def emitir_enlace(s: Sesion, usuario_id: UUID | str) -> EnlaceEmitido:
     """Emite el enlace de un solo uso dentro de la transacción de quien llama.
 
     Solo con los claims de un administrador u operador de la organización del
-    comerciante (lo exige la base). Un enlace nuevo anula los anteriores sin usar.
+    comerciante (lo exige la base). El teléfono NO lo escoge quien emite: es el que
+    quedó cifrado en el registro del beneficiario, y el enlace queda atado a él. Así
+    un operador no puede crear la cuenta de otra persona con un número suyo. Un
+    enlace nuevo anula el anterior sin usar.
     """
-    indice, version_indice = seudonimo.indice_ciego("telefono", telefono)
-    token = _nuevo_token()
-    horas = configuracion.acceso()["vigencia_enlace_horas"]
-    emitido = s.acceso().emitir_enlace(
-        str(usuario_id), indice, version_indice, token.huella_enlace, token.version, timedelta(hours=horas)
-    )
+    usuario = str(usuario_id)
+    telefono = _telefono_registrado(s, usuario)
+    emitido = None
+    if telefono is not None:
+        try:
+            indice, version_indice = seudonimo.indice_ciego("telefono", telefono)
+        except seudonimo.ContactoInvalido:
+            indice = None
+        if indice is not None:
+            token = _nuevo_token()
+            horas = configuracion.acceso()["vigencia_enlace_horas"]
+            emitido = s.acceso().emitir_enlace(
+                usuario, indice, version_indice, token.huella_enlace, token.version, timedelta(hours=horas)
+            )
     if emitido is None:
-        s.repo("identidad").auditar("acceso.enlace_rechazado", "enlace_acceso", None, {"usuario_id": str(usuario_id)})
+        s.repo("identidad").auditar("acceso.enlace_rechazado", "enlace_acceso", None, {"usuario_id": usuario})
         raise EnlaceNoEmitido()
     s.repo("identidad").auditar("acceso.enlace_emitido", "enlace_acceso", emitido.id, {
-        "usuario_id": str(usuario_id), "vence_en": emitido.vence_en.isoformat(),
+        "usuario_id": usuario, "vence_en": emitido.vence_en.isoformat(),
     })
-    return EnlaceEmitido(emitido.id, token.cookie, emitido.vence_en)
+    return EnlaceEmitido(emitido.id, token.cookie, emitido.vence_en, telefono)
 
 
 def consumir_enlace(valor: str, *, ip: str = "desconocida") -> tuple[SesionIniciada, str]:
@@ -487,6 +525,31 @@ def _poner_clave(token: _Token, sesion: SesionIniciada, hash_nuevo: str) -> None
         })
 
 
+_CLAVES_EN_CURSO: set[str] = set()
+_CANDADO_CLAVES = threading.Lock()
+
+
+class ClaveEnCurso(Exception):
+    """Ya hay una creación de clave en curso para esta sesión: no se gasta otro cálculo."""
+
+    def __init__(self) -> None:
+        super().__init__("Ya estamos guardando tu clave. Espera un momento.")
+
+
+@contextmanager
+def _una_clave_por_sesion(sesion_id: str) -> Iterator[None]:
+    """Varias peticiones en paralelo de la misma sesión no lanzan varios cálculos scrypt."""
+    with _CANDADO_CLAVES:
+        if sesion_id in _CLAVES_EN_CURSO:
+            raise ClaveEnCurso()
+        _CLAVES_EN_CURSO.add(sesion_id)
+    try:
+        yield
+    finally:
+        with _CANDADO_CLAVES:
+            _CLAVES_EN_CURSO.discard(sesion_id)
+
+
 async def crear_clave_async(request: Request, sesion: SesionIniciada, clave: str) -> None:
     """Crea la clave de seis dígitos de la cuenta de la sesión, si no tenía (CA-25, CL-9).
 
@@ -498,16 +561,17 @@ async def crear_clave_async(request: Request, sesion: SesionIniciada, clave: str
     token = _leer_token(request.cookies.get(COOKIE_SESION))
     if token is None or not sesion.debe_crear_clave:
         raise ClaveYaCreada()
-    semaforo = limite.semaforo_asincrono()
-    try:
-        await asyncio.wait_for(semaforo.acquire(), timeout=configuracion.acceso()["espera_verificacion_segundos"])
-    except TimeoutError:
-        raise Ocupado() from None
-    try:
-        hash_nuevo = await run_in_threadpool(credenciales.hash_clave, clave)
-    finally:
-        semaforo.release()
-    await run_in_threadpool(_poner_clave, token, sesion, hash_nuevo)
+    with _una_clave_por_sesion(sesion.sesion_id):
+        semaforo = limite.semaforo_asincrono()
+        try:
+            await asyncio.wait_for(semaforo.acquire(), timeout=configuracion.acceso()["espera_verificacion_segundos"])
+        except TimeoutError:
+            raise Ocupado() from None
+        try:
+            hash_nuevo = await run_in_threadpool(credenciales.hash_clave, clave)
+        finally:
+            semaforo.release()
+        await run_in_threadpool(_poner_clave, token, sesion, hash_nuevo)
 
 
 # ------------------------------------------------------------------- cookies
@@ -523,6 +587,21 @@ def poner_cookies(response: Response, sesion: SesionIniciada, valor_cookie: str)
 
 def quitar_cookies(response: Response) -> None:
     response.delete_cookie(COOKIE_SESION, path="/", secure=True, httponly=True, samesite="lax")
+
+
+# ------------------------------------------------------------------- origen
+
+def origen_permitido(request: Request) -> bool:
+    """Si llega `Origin`, debe ser uno de `cors.allowedOrigins` (sin cabecera, se acepta).
+
+    Para el inicio de sesión y el uso del enlace: otro subdominio del mismo sitio no
+    debe poder hacer que el navegador de alguien entre con una sesión ajena.
+    """
+    origen = request.headers.get("origin")
+    if origen is None:
+        return True
+    permitidos = allowed_origins()
+    return "*" in permitidos or origen in permitidos
 
 
 # ------------------------------------------------------------------- CSRF
