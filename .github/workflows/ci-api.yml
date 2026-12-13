@@ -17,7 +17,8 @@ env:
 jobs:
   tests:
     name: Tests (Python 3.14)
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     services:
       db:
         image: postgis/postgis:18-3.7
