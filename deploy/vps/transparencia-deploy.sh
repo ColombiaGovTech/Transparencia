@@ -111,6 +111,10 @@ server {
     listen [::]:${LISTEN_PORT};
     server_name ${SERVER_NAMES};
 
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/json application/javascript text/javascript application/xml;
+
     location / {
         proxy_pass \$transparencia_api_upstream;
         proxy_http_version 1.1;

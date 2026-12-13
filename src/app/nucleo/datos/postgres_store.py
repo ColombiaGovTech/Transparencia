@@ -27,7 +27,7 @@ from . import esquema
 from .base import SesionBase, reloj_utc
 from .esquema import Tabla
 from .protocolo import (
-    Conflicto, CuentaAcceso, ErrorDeDatos, Fila, NoEncontrado, Prohibido, RegistroAnulado, SesionAcceso,
+    Conflicto, CuentaAcceso, ErrorDeDatos, Fila, Prohibido, RegistroAnulado, SesionAcceso,
     ValorInvalido,
 )
 

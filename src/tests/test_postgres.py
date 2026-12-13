@@ -6,11 +6,9 @@ no hay PostgreSQL disponible se saltan con el motivo; `make db-up` lo levanta.
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import re
-import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timezone
@@ -372,7 +370,7 @@ def test_el_cifrado_no_se_puede_mover_de_una_fila_a_otra_en_la_base(base_pg, mon
         assert len(filas) == 3
         for (id_fila, blob) in filas:
             assert json.loads(seudonimo.descifrar_campo(blob, tabla="beneficiario", campo="contacto_cifrado", id_fila=id_fila))["telefono"]
-        (id_a, blob_a), (id_b, blob_b) = filas[0], filas[1]
+        (_, blob_a), (id_b, _blob_b) = filas[0], filas[1]
         # Un atacante con acceso a la base copia el contacto de una fila a otra.
         conn.execute("UPDATE traza.beneficiario SET contacto_cifrado = %s WHERE id = %s", (blob_a, id_b))
         copiado = conn.execute("SELECT contacto_cifrado FROM traza.beneficiario WHERE id = %s", (id_b,)).fetchone()[0]

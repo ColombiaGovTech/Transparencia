@@ -6,7 +6,7 @@ JSON o PostgreSQL. No existe ningún método de borrado: lo que ya no vale se an
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
