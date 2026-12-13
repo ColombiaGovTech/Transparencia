@@ -111,7 +111,7 @@ Endpoints actuales de demostración: `/api/health` y `/api/hello`. El resto de m
 | Host de la API | `api.arkoiot.com` (staging y production; el `Origin` elige la API) |
 | Alias de `server_name` | `hackathon.arkoiot.com` |
 | Entrada a la VPS | Cloudflare Tunnel (`cloudflared`) → `https://127.0.0.1:443`, o proxy directo al 443 |
-| TLS | Cloudflare Full (strict) + certificado de origen en Nginx (`/etc/nginx/tls/origin.crt`) |
+| TLS | Cloudflare Full (strict) **solo con Origin CA real**; el certificado autofirmado es de validación y no sirve para strict |
 | Firewall de origen | 443 solo desde rangos de Cloudflare; 80, 8000 y 5432 cerrados |
 
 ### VPS

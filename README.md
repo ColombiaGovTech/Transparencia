@@ -384,7 +384,7 @@ La guía para el certificado de origen, los nombres de host y el firewall está 
 - Las APIs escuchan solo en `127.0.0.1` (`3001` production, `5001` staging); Nginx escucha en `0.0.0.0:443` con el certificado de origen. Los puertos 80, 8000 y 5432 quedan cerrados.
 - `api.arkoiot.com` y `hackathon.arkoiot.com` son los hosts de la API; staging y production comparten host y Nginx elige la API por el `Origin` de la UI. Los hosts deben estar en la zona de Cloudflare con proxy activo y cubiertos por el certificado de origen.
 - Staging no tiene un host propio: se sirve por `api.arkoiot.com` y se selecciona con `Origin: https://staging.transparencia-1ih.pages.dev`. Un cliente sin `Origin` cae en production.
-- Cloudflare debe usar **Full (strict)**. Un registro sin proxy no confía en el certificado de origen y queda fuera del firewall.
+- Cloudflare debe usar **Full (strict)** solo cuando el certificado instalado sea el Origin CA real. Un certificado autofirmado es solo para validar el pipeline: Full (strict) lo rechaza y, hasta instalar el real, el tráfico externo debe seguir por el sitio legado de 8000.
 - Si usas `cloudflared`, apunta el origen del túnel a `https://127.0.0.1:443` con `noTLSVerify: true` o con el nombre de origen configurado; el túnel ya cifra el tramo.
 
 ## Medición del perfil de gama baja (Lighthouse)

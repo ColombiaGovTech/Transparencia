@@ -48,6 +48,11 @@ Cloudflare debe quedar en modo **Full (strict)** para ambos hosts. Un registro
 sin proxy no confía en el certificado de origen y además queda fuera del
 firewall.
 
+> **Salvedad:** mientras el certificado sea autofirmado (solo para validar el
+> pipeline), **no actives Full (strict)**: Cloudflare lo rechaza. Full (strict)
+> solo se activa con el Origin CA Certificate real. Hasta entonces, deja el
+> tráfico externo en el sitio legado de 8000.
+
 ## 3. Firewall
 
 El script descarga los rangos publicados por Cloudflare, valida que sean CIDR y
