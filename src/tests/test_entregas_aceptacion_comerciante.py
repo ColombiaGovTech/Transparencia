@@ -33,11 +33,11 @@ def api():
 
 
 def _llevar_a_en_camino(personas, ids) -> tuple[UUID, str]:
-    entrega = UUID(ids.entrega_juan)
+    entrega = UUID(ids.entregas[ids.juan])
     with datos.sesion(personas["entregador_a"]) as s:
         entregas.cambiar_estado(s, entrega, "en_camino")
     with datos.sesion(personas["entidad_a"]) as s:
-        qr = identidad.emitir_qr(s, UUID(ids.juan))
+        qr = identidad.qr_vigente(s, UUID(ids.juan))
     return entrega, qr
 
 

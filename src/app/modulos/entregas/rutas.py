@@ -3,7 +3,7 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, Query, Request
+from fastapi import Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -304,8 +304,9 @@ def observar(
 
 
 @router.get("/mis-apoyos/pendientes")
-def mis_apoyos_pendientes(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+def mis_apoyos_pendientes(response: Response, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
     """Entregas del comerciante con un escaneo válido vigente pendiente de aceptar (#25, CA-1, CA-5)."""
+    response.headers["cache-control"] = "no-store"
     with errores_http(), datos.sesion(claims) as s:
         filas = contrato.aceptaciones_pendientes(s)
     return {"datos": filas, "total": len(filas)}
@@ -314,10 +315,12 @@ def mis_apoyos_pendientes(claims: Claims = Depends(claims_actuales)) -> dict[str
 @router.post("/mis-apoyos/{id}/aceptacion")
 def aceptar_como_beneficiario(
     id: UUID,
+    response: Response,
     claims: Claims = Depends(claims_actuales),
     clave: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> dict[str, Any]:
     """El comerciante acepta la confirmación de una entrega desde su propio celular (#25, CA-2..CA-7, CL-1..CL-6)."""
+    response.headers["cache-control"] = "no-store"
     try:
         with errores_http(), datos.sesion(claims) as s:
             return contrato.aceptar_confirmacion_como_beneficiario(s, id, clave_idempotencia=clave)
@@ -463,15 +466,19 @@ class PosicionEntrada(BaseModel):
 
 
 @router.post("/posicion")
-def reportar_posicion(entrada: PosicionEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+def reportar_posicion(
+    entrada: PosicionEntrada, response: Response, claims: Claims = Depends(claims_actuales)
+) -> dict[str, Any]:
     """El entregador reporta su ubicación durante una jornada activa (#21)."""
+    response.headers["cache-control"] = "no-store"
     with errores_http(), datos.sesion(claims) as s:
         return contrato.registrar_posicion_entregador(s, lat=entrada.lat, lon=entrada.lon)
 
 
 @router.get("/posiciones")
-def listar_posiciones(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+def listar_posiciones(response: Response, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
     """Posiciones vigentes de los entregadores de la entidad para el mapa operativo (#21)."""
+    response.headers["cache-control"] = "no-store"
     with errores_http(), datos.sesion(claims) as s:
         filas = contrato.posiciones_activas(s)
     return {"datos": filas, "total": len(filas)}

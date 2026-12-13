@@ -36,7 +36,14 @@ def rutas_de_lectura(app: FastAPI) -> list[str]:
     """Listados de los módulos (GET sin parámetros de ruta), según el esquema OpenAPI."""
     return sorted(
         ruta for ruta, metodos in app.openapi()["paths"].items()
-        if ruta.count("/") == 3 and "{" not in ruta and "get" in metodos and ruta not in ("/api/health", "/api/hello", "/api/identidad/sesion", "/api/conciliacion/senales-registro-ciudadano")
+        if ruta.count("/") == 3 and "{" not in ruta and "get" in metodos and ruta not in (
+            "/api/health",
+            "/api/hello",
+            "/api/identidad/sesion",
+            "/api/conciliacion/senales-registro-ciudadano",
+            "/api/conciliacion/umbrales",
+            "/api/entregas/eventos",
+        )
     )
 
 
