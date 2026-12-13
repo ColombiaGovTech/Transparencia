@@ -1,0 +1,110 @@
+// Marco de toda pantalla: franja negra con la marca, el rótulo de datos ficticios, el entorno
+// (si no es production) y la persona; navegación por área en un menú lateral plegable que recuerda
+// su estado (en celular es un cajón cerrado al llegar); y el contenido. La franja con el rótulo
+// está en TODAS las pantallas, también en la entrada y en lo público.
+import { useEffect, useState } from "react";
+import { ENTORNO } from "./entorno.js";
+import { nombreDeRol } from "./roles.js";
+import { ROTULO } from "./sesion.js";
+import { Boton } from "./ui/boton.jsx";
+import { cn } from "./ui/cn.js";
+
+const LLAVE_MENU = "traza.menu-plegado";
+const ES_ESCRITORIO = "(min-width: 48rem)";
+const esEscritorio = () => globalThis.matchMedia?.(ES_ESCRITORIO).matches ?? true;
+
+function leerPlegado() {
+  try {
+    return localStorage.getItem(LLAVE_MENU) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function Marco({ sesion, areas, actual, alSalir, children }) {
+  const [plegado, setPlegado] = useState(() => (esEscritorio() ? leerPlegado() : true));
+
+  useEffect(() => {
+    if (!esEscritorio()) setPlegado(true); // al cambiar de pantalla en celular, el cajón se cierra
+  }, [actual?.areaId, actual?.paginaId]);
+
+  const alternar = () => {
+    const nuevo = !plegado;
+    setPlegado(nuevo);
+    if (esEscritorio()) {
+      try {
+        localStorage.setItem(LLAVE_MENU, nuevo ? "1" : "0");
+      } catch {
+        /* sin almacenamiento: no se recuerda */
+      }
+    }
+  };
+
+  return (
+    <>
+      <a href="#contenido" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-panel focus:p-3" onClick={(e) => { e.preventDefault(); document.getElementById("contenido")?.focus(); }}>
+        Saltar al contenido
+      </a>
+      <header className="franja sticky top-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-2 bg-tinta px-4 py-2 text-inverso">
+        <Boton variante="franja" aria-controls="menu" aria-expanded={!plegado} onClick={alternar}>
+          Menú
+        </Boton>
+        <span className="text-base font-semibold tracking-[0.2em]">TRAZA</span>
+        <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">{ROTULO}</span>
+        {ENTORNO !== "production" && <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">Entorno: {ENTORNO}</span>}
+        {sesion && (
+          <span className="ml-auto text-sm">
+            {sesion.nombre} · {nombreDeRol(sesion.rol)}
+          </span>
+        )}
+      </header>
+      <div className="flex min-h-[calc(100vh-3.75rem)]">
+        <nav
+          id="menu"
+          aria-label="Áreas de trabajo"
+          hidden={plegado}
+          className={cn(
+            "w-72 shrink-0 border-r border-regla bg-panel p-4",
+            "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:mt-[3.75rem] max-md:w-[min(18rem,85vw)] max-md:overflow-y-auto max-md:border-tinta",
+          )}
+        >
+          {areas.map((area) => (
+            <section key={area.id} className="mb-4">
+              <h2 className="m-0 mb-1 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">{area.titulo}</h2>
+              <ul className="m-0 list-none p-0">
+                {area.paginas.map((p) => {
+                  const esActual = area.id === actual?.areaId && p.ruta === actual?.paginaId;
+                  return (
+                    <li key={p.ruta}>
+                      <a
+                        href={`#/${area.id}/${p.ruta}`}
+                        aria-current={esActual ? "page" : undefined}
+                        className={cn("block min-h-11 border-b border-regla px-2 py-2.5 no-underline hover:bg-hundido", esActual && "bg-hundido font-semibold")}
+                      >
+                        {p.titulo}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+          {sesion ? (
+            <Boton variante="secundario" className="mt-2 w-full" onClick={alSalir}>
+              Salir
+            </Boton>
+          ) : (
+            actual?.areaId !== "entrada" && (
+              <Boton variante="secundario" asChild className="mt-2 w-full">
+                <a href="#/entrada">Entrar</a>
+              </Boton>
+            )
+          )}
+        </nav>
+        <main id="contenido" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 outline-none md:px-8">
+          {children}
+        </main>
+      </div>
+    </>
+  );
+}

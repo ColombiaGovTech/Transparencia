@@ -30,7 +30,7 @@ Los criterios de aceptación de cada función no viven aquí: van en su GitHub I
 
 ## Decisiones de arquitectura
 
-Los doce ADR están aceptados desde el 12 de diciembre de 2026. El estado y la fecha de cada uno están en el [índice](./adr/README.md). Si el criterio cambia, se crea un ADR nuevo que reemplaza al anterior.
+Los trece ADR están aceptados desde el 12 de diciembre de 2026. El estado y la fecha de cada uno están en el [índice](./adr/README.md). Si el criterio cambia, se crea un ADR nuevo que reemplaza al anterior.
 
 | ADR | Qué decide |
 |---|---|
@@ -46,6 +46,7 @@ Los doce ADR están aceptados desde el 12 de diciembre de 2026. El estado y la f
 | [0010](./adr/0010-actualizacion-en-vivo.md) | Observatorio por cortes con caché y mapa operativo con eventos del servidor |
 | [0011](./adr/0011-modelo-de-lenguaje-para-la-extraccion.md) | Claude de Anthropic por API para la extracción de campos, con inferencia en Estados Unidos y un aviso previo que nombra proveedor y país |
 | [0012](./adr/0012-interfaz-unica-en-cloudflare-pages.md) | Interfaz única en Cloudflare Pages: observatorio y áreas con sesión en `frontend/`, que llama a la API con CORS y credenciales solo desde los orígenes permitidos |
+| [0013](./adr/0013-react-tailwind-y-shadcn-en-la-interfaz.md) | React, Tailwind y componentes al estilo shadcn/ui en `frontend/`, con el tema armado desde los tokens de TRAZA y cada página cargada aparte |
 
 ## Origen
 

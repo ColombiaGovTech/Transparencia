@@ -1,10 +1,6 @@
 // Página inicial del entregador: las entregas que le asignaron.
 // Carril 3. La API solo devuelve las asignadas al entregador de la sesión.
-import { montarTabla } from "../comun/tabla.js";
-
-export const ruta = "mis-entregas";
-export const titulo = "Mis entregas";
-export const endpoint = "/api/entregas/entregas";
+import { TablaDeDatos } from "../comun/ui/tabla.jsx";
 
 const columnas = [
   { clave: "estado", titulo: "Estado", tipo: "texto" },
@@ -13,13 +9,14 @@ const columnas = [
   { clave: "creado_en", titulo: "Asignada el", tipo: "fechahora" },
 ];
 
-export function montar(contenedor, { senal }) {
-  montarTabla(contenedor, {
-    titulo,
-    singular: "Entrega",
-    endpoint,
-    columnas,
-    vacio: "Aquí aparecerán las entregas que te asignen en una jornada.",
-    senal,
-  });
+export default function MisEntregas() {
+  return (
+    <TablaDeDatos
+      titulo="Mis entregas"
+      singular="Entrega"
+      endpoint="/api/entregas/entregas"
+      columnas={columnas}
+      vacio="Aquí aparecerán las entregas que le asignen en una jornada."
+    />
+  );
 }
