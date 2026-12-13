@@ -14,6 +14,7 @@ frontend/                     # Sitio Vite (demo "Hello World Colombia GovTech")
   package-lock.json
 src/                          # API FastAPI (monolito modular)
   app/main.py                 # /api/health, /api/hello y los routers de los módulos
+  app/trabajador.py           # Proceso trabajador independiente (puntaje en segundo plano)
   app/config.py               # Lee appsettings.json con recarga en caliente
   app/cors.py                 # CORS por Origin
   app/nucleo/                 # Lo común: configuración validada, datos, eventos, seudónimo, migrador
@@ -220,12 +221,12 @@ Requisitos para que la UI vea los datos:
 
 ### Cómo se despliega
 
-La API es Python/FastAPI y corre con un **venv por ambiente**. No hay build de binarios: el CI valida la app y empaqueta el código fuente; el CD crea/actualiza el venv en la VPS con `requirements.txt`.
+La API es Python/FastAPI (CI en **Python 3.14** con PostgreSQL/PostGIS, `pytest`, `ruff`, `mypy`, `pip-audit` y `gitleaks`) y corre con un **venv por ambiente**. Staging se despliega automáticamente cuando `ci-api.yml` termina en verde sobre `main`; production se despliega a mano con aprobación del Environment.
 
-| Entorno      | Directorio                          | Servicio systemd               | Puerto local |
-| ------------ | ----------------------------------- | ------------------------------ | ------------ |
-| `production` | `/opt/transparencia-api-production` | `transparencia-api-production` | `3001`       |
-| `staging`    | `/opt/transparencia-api-staging`    | `transparencia-api-staging`    | `5001`       |
+| Entorno      | Directorio                          | Servicios systemd                                                    | Puerto local | Host Nginx por defecto    |
+| ------------ | ----------------------------------- | -------------------------------------------------------------------- | ------------ | ------------------------- |
+| `production` | `/opt/transparencia-api-production` | `transparencia-api-production` y `transparencia-worker-production`   | `3001`       | `api.arkoiot.com`         |
+| `staging`    | `/opt/transparencia-api-staging`    | `transparencia-api-staging` y `transparencia-worker-staging`         | `5001`       | `staging-api.arkoiot.com` |
 
 **Nginx escucha en `:443` con el certificado de origen de Cloudflare y enruta por el `Origin` de la UI.** Las APIs solo escuchan en `127.0.0.1`:
 
@@ -242,15 +243,15 @@ Cada directorio contiene:
 
 ```
 /opt/transparencia-api-<env>/
-  src/                 # código fuente (FastAPI)
+  src/                 # código fuente (FastAPI + app/trabajador.py)
   venv/                # virtualenv con requirements.txt
   appsettings.json     # configuración del ambiente (0600, dueño hackathon)
 ```
 
 Flujo del CD (`cd-api.yml`):
 
-1. Descarga el artefacto `api-source` del CI (o del `run_id` indicado).
-2. Genera `appsettings.json` a partir de `src/appsettings.example.json` y las variables del environment seleccionado.
+1. Descarga el artefacto `api-source` del CI (automático en staging tras `ci-api.yml` en `main`; manual con `run_id` opcional en production).
+2. Genera `appsettings.json` a partir de `src/appsettings.example.json` y las variables/secrets del environment seleccionado.
 3. Sube fuente y configuración a `/opt/transparencia-api-<env>/`.
 4. En la VPS crea/actualiza `venv/` e instala `requirements.txt`; luego arranca `uvicorn app.main:app` con systemd.
 5. Ejecuta `sudo /usr/local/sbin/transparencia-deploy <env> <server_name> 443 <cert> <key>`, que valida el certificado y los nombres, crea/actualiza la unidad systemd y el site TLS, valida `nginx -t` y solo entonces reinicia el servicio.

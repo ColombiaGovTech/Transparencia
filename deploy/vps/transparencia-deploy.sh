@@ -35,8 +35,14 @@ if [ "$ENV" = "--retirar-legado" ]; then
 fi
 
 case "$ENV" in
-  production) PORT=3001 ;;
-  staging) PORT=5001 ;;
+  production)
+    PORT=3001
+    DEFAULT_DOMAIN="api.arkoiot.com"
+    ;;
+  staging)
+    PORT=5001
+    DEFAULT_DOMAIN="staging-api.arkoiot.com"
+    ;;
   *)
     echo "Uso: $0 <staging|production> <server_name[,server_name]> [listen_port] [cert] [key]" >&2
     exit 2
@@ -136,6 +142,7 @@ APP_DIR="${APP_ROOT}/src"
 VENV="${APP_ROOT}/venv"
 APPSETTINGS="${APP_ROOT}/appsettings.json"
 SERVICE="transparencia-api-${ENV}"
+WORKER_SERVICE="transparencia-worker-${ENV}"
 
 if [ ! -f "${APP_DIR}/app/main.py" ]; then
   echo "No existe ${APP_DIR}/app/main.py. Despliega el código antes de instalar el servicio." >&2
@@ -279,6 +286,16 @@ if ! systemctl is-active --quiet "${SERVICE}.service"; then
   echo "El servicio ${SERVICE} no arrancó. Ultimos logs:" >&2
   journalctl -u "${SERVICE}.service" -n 40 --no-pager >&2
   exit 1
+fi
+
+if [ "$WORKER_INSTALLED" = "true" ]; then
+  systemctl enable "${WORKER_SERVICE}.service" >/dev/null
+  systemctl restart "${WORKER_SERVICE}.service"
+  if ! systemctl is-active --quiet "${WORKER_SERVICE}.service"; then
+    echo "El servicio ${WORKER_SERVICE} no arrancó. Últimos logs:" >&2
+    journalctl -u "${WORKER_SERVICE}.service" -n 40 --no-pager >&2
+    exit 1
+  fi
 fi
 
 systemctl reload nginx

@@ -65,7 +65,7 @@ Otros hechos del repositorio que el cambio toca:
 | `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS |
 | `ci-frontend.yml` | Node 24, `npm ci`, `npm run build`, artefacto y `merge_group` |
 | `cd-frontend.yml` | Manual, con grupo de concurrencia por entorno |
-| `transparencia-deploy.sh` | Unidad de la API y sitio de Nginx; la unidad del trabajador queda para #49 |
+| `transparencia-deploy.sh` | Unidad de la API, unidad independiente del trabajador (`transparencia-worker-<entorno>` si existe `app/trabajador.py`), sitio Nginx por `server_name` con `limit_conn` y SSE sin buffering (#49, #43) |
 
 PyPI publica ruedas `manylinux` para aarch64 de psycopg-binary, rapidfuzz y pydantic-core (verificado el 12 de diciembre de 2026): si la VPS es arm64, no necesita compilador para ellas. La arquitectura de la VPS no consta en el repositorio. El resto de las dependencias se verifica en el primer issue de la API.
 

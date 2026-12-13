@@ -33,6 +33,7 @@ Decisión del equipo (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.
 ## Reglas de transición
 
 - Ningún estado salta a "confirmada" sin un escaneo de QR válido para esa entrega.
+- Tras un escaneo válido, la aceptación puede venir de la sesión del entregador o de la sesión del propio beneficiario en "Mis apoyos" dentro de la ventana de vigencia (10 minutos por omisión, #25); en ambos casos queda registrada la sesión que aceptó (`sesion_aceptacion`) en el historial y en la bitácora. Si la entrega pasa a "observada" mientras está pendiente, la aceptación se rechaza ("Esta entrega está en revisión").
 - Una transición no se sobrescribe: se agrega un evento nuevo al historial. Ese historial no se borra (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
 - La confirmación alternativa sin QR no lleva a "confirmada"; deja la entrega en revisión.
 - Repetir la misma petición de cambio de estado no agrega un segundo evento (flujo C, regla de idempotencia).

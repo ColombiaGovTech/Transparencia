@@ -53,6 +53,7 @@ Jornadas y entregas, Identidad y acceso (QR), Puntaje (orden de la lista y recá
 La propuesta fija el flujo y deja abiertas las decisiones técnicas. Lo siguiente lo añadió el equipo y no está en la propuesta:
 
 - La clave de idempotencia en cada petición de confirmar, para que una conexión lenta que repite la petición no produzca una segunda confirmación (exigencia de [reglas](../producto/reglas.md)).
+- Aceptación desde el celular del comerciante (#25): tras un escaneo válido del QR por el entregador, la entrega queda con una aceptación pendiente de 10 minutos (configurable) visible en "Mis apoyos" aunque su estado sea "En camino". El beneficiario puede aceptarla desde su propia sesión (o seguir aceptándola en el celular del entregador); el historial y la auditoría registran qué sesión aceptó (`beneficiario` o `entregador`), y ambas cuentan igual como entrega verificada.
 - El aislamiento del entregador hecho cumplir en la base de datos, con permisos por fila (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
 - El mapa operativo actualizado por eventos del servidor, con sondeo como respaldo (ADR [0010](../adr/0010-actualizacion-en-vivo.md)).
 

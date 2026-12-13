@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from html import escape
 
-from . import catalogos
+from . import catalogos, imagen_qr
 from .motor import DatosValidados, ResultadoConfirmacion
 
 _CSS = (
@@ -40,6 +40,7 @@ _CSS = (
     ".btn-sec{background:#e5e9ee;color:#111;margin-top:8px}"
     "dl{margin:0}dt{font-weight:600;margin-top:8px;color:#234}dd{margin:2px 0 0}"
     ".qr{border:2px solid #0e3a5f;border-radius:8px;padding:14px;text-align:center;margin:14px 0;background:#fff}"
+    ".qr svg{display:block;margin:8px auto;max-width:240px;width:100%;height:auto}"
     ".qr-code{font-family:monospace;font-size:1.05rem;word-break:break-all;background:#f1f4f7;"
     "padding:8px;border-radius:4px;margin-top:8px}"
 )
@@ -308,11 +309,14 @@ def render_perfil(resultado: ResultadoConfirmacion) -> str:
     if qr_raw.lstrip().startswith("<svg"):
         bloque_qr = f'<div class="qr">{qr_raw}</div>'
     else:
+        svg_embebido = imagen_qr.svg_del_codigo(qr_raw) if qr_raw else None
+        bloque_svg = f'<div class="qr-img" aria-label="Código QR personal">{svg_embebido}</div>' if svg_embebido else ""
         bloque_qr = (
             '<div class="qr">'
             "<p><strong>Su código QR personal (opaco y sin datos personales)</strong></p>"
+            f"{bloque_svg}"
             f'<div class="qr-code" data-qr-codigo="{escape(qr_raw)}">{escape(qr_raw)}</div>'
-            "<p class=\"nota\">Muéstrelo al entregador al recibir su apoyo.</p>"
+            '<p class="nota">Muéstrelo al entregador al recibir su apoyo.</p>'
             "</div>"
         )
     if datos is not None:
@@ -354,3 +358,63 @@ def render_rechazo(mensaje: str) -> str:
         f'<div class="alerta" role="alert">{escape(mensaje)}</div>'
     )
     return _pagina("Formulario no disponible", cuerpo)
+
+
+def render_mi_qr(
+    *,
+    estado: str,
+    codigo: str | None,
+    svg: str | None,
+    csrf_token: str | None = None,
+    mensaje: str | None = None,
+    error: str | None = None,
+) -> str:
+    """Página ligera sin JavaScript para consultar y revocar el QR propio (CA-1, CA-11, CA-12, CL-4)."""
+    aviso = f'<div class="aviso" role="status">{escape(mensaje)}</div>' if mensaje else ""
+    alerta = f'<div class="err" role="alert">{escape(error)}</div>' if error else ""
+    if estado == "vigente" and codigo:
+        bloque_svg = f'<div class="qr-img" aria-label="Código QR personal">{svg}</div>' if svg else ""
+        bloque = (
+            '<div class="qr">'
+            "<p><strong>Su código QR personal (opaco y sin datos personales)</strong></p>"
+            f"{bloque_svg}"
+            f'<div class="qr-code" data-qr-codigo="{escape(codigo)}">{escape(codigo)}</div>'
+            '<p class="nota">Muéstrelo al entregador al recibir su apoyo. No contiene datos personales.</p>'
+            "</div>"
+        )
+        form_revocar = (
+            "<h2>Revocar y generar un QR nuevo</h2>"
+            '<p class="nota">Si perdió o sospecha copia de su QR, revóquelo indicando el motivo. '
+            "El anterior dejará de servir y recibirá uno nuevo de inmediato.</p>"
+            '<form method="post" action="/api/registro/web/mi-qr/revocar">'
+            + (f'<input type="hidden" name="csrf" value="{escape(csrf_token)}">' if csrf_token else "")
+            + '<div class="campo">'
+            '<label for="motivo">Motivo de revocación *</label>'
+            '<input id="motivo" name="motivo" type="text" maxlength="300" required '
+            'placeholder="Ej. Perdí mi celular">'
+            "</div>"
+            '<button class="btn btn-sec" type="submit">Revocar QR y emitir uno nuevo</button>'
+            "</form>"
+        )
+    elif estado == "revocado":
+        bloque = (
+            '<div class="alerta" role="alert">'
+            "Su QR fue revocado o su registro fue anulado y no hay un código vigente disponible."
+            "</div>"
+        )
+        form_revocar = ""
+    else:
+        bloque = (
+            '<div class="alerta" role="alert">'
+            "No hay un registro de comerciante asociado a su sesión."
+            "</div>"
+        )
+        form_revocar = ""
+    cuerpo = (
+        "<h1>Mi código QR</h1>"
+        f"{aviso}"
+        f"{alerta}"
+        f"{bloque}"
+        f"{form_revocar}"
+    )
+    return _pagina("Mi código QR", cuerpo)

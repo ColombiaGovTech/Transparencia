@@ -40,6 +40,10 @@ claves_idempotencia: dict[tuple[str, str], dict[str, Any]] = {}
 importaciones: dict[str, dict[str, Any]] = {}
 # último corte público válido
 ultimo_corte: dict[str, Any] | None = None
+# entrega_id -> aceptación pendiente del beneficiario tras escaneo válido (#25)
+aceptaciones_pendientes: dict[str, dict[str, Any]] = {}
+# entregador_id -> última posición reportada durante jornada activa (#21)
+posiciones_entregador: dict[str, dict[str, Any]] = {}
 
 
 def limpiar() -> None:
@@ -53,6 +57,8 @@ def limpiar() -> None:
         claves_idempotencia.clear()
         importaciones.clear()
         ultimo_corte = None
+        aceptaciones_pendientes.clear()
+        posiciones_entregador.clear()
 
 
 def guardar_corte(corte: dict[str, Any] | None) -> None:
