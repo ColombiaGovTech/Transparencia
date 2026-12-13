@@ -2,8 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Cargando, Vacio } from "../comun/ui/estado.jsx";
+import { Aviso, Cargando, Vacio } from "../comun/ui/estado.jsx";
 import { Encabezado } from "../comun/ui/encabezado.jsx";
+import { cn } from "../comun/ui/cn.js";
+import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
+import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
+import { formatearFecha } from "../comun/formato.js";
 
 function claveIdem() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -198,8 +202,54 @@ export default function MisEntregas() {
     );
   }
 
+  const PASO = {
+    asignada: "Inicie la ruta cuando salga hacia el negocio.",
+    en_camino: "Al llegar, escanee el QR del beneficiario.",
+    reportada: "Falta que el beneficiario confirme. Puede escanear su QR.",
+  };
+  const grupos = [
+    { clave: "sigue", titulo: "Siguiente entrega" },
+    { clave: "pendiente", titulo: "Pendientes" },
+    { clave: "entregada", titulo: "Entregadas" },
+  ].map((g) => ({ ...g, items: entregas.filter((e) => (e.situacion ?? "pendiente") === g.clave) }));
+
+  const tarjeta = (item, destacada) => (
+    <li key={item.id} className={cn("border-b border-regla py-4", destacada && "border-b-0")}>
+      <p className="m-0 text-base font-semibold">{item.negocio}</p>
+      <p className="m-0 text-sm text-secundario">
+        {item.apoyo} · {item.jornada} · {formatearFecha(item.fecha)}
+      </p>
+      <EtiquetaEstado className="mt-2" estado={item.estado} />
+      {PASO[item.estado] && <p className="m-0 mt-2 text-sm">{PASO[item.estado]}</p>}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {item.estado === "asignada" && (
+          <Boton onClick={() => cambiarEstado(item.id, "en_camino")} enviando={enviando}>
+            Iniciar ruta
+          </Boton>
+        )}
+        {(item.estado === "en_camino" || item.estado === "reportada") && (
+          <Boton
+            onClick={() => {
+              setActiva(item);
+              setVistaQr(null);
+              setModoAlternativo(false);
+              setCodigoQr("");
+            }}
+          >
+            Escanear QR
+          </Boton>
+        )}
+        {item.estado === "en_camino" && (
+          <Boton variante="secundario" onClick={() => cambiarEstado(item.id, "reportada")} enviando={enviando}>
+            Reportar entregada sin escanear
+          </Boton>
+        )}
+      </div>
+    </li>
+  );
+
   return (
-    <div className="space-y-5">
+    <div>
       <Encabezado
         titulo="Mis entregas"
         acciones={
@@ -216,164 +266,116 @@ export default function MisEntregas() {
         Solo ve las entregas asignadas a su cuenta.
       </Encabezado>
 
-      {aviso && (
-        <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-3 text-sm text-tinta">
-          {aviso}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="rounded-lg border border-alarma bg-alarma-fondo px-4 py-3 text-sm text-alarma">
-          {error}
-        </div>
-      )}
+      {aviso && <Aviso titulo={aviso} />}
+      {error && <Aviso titulo="No se pudo completar la acción" tono="alarma" rol="alert">{error}</Aviso>}
 
       {activa && (
-        <section className="space-y-4 rounded-xl border-2 border-marca bg-panel p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-tinta">Confirmar entrega: {activa.negocio}</h2>
-            <Boton
-              variante="texto"
-              onClick={() => {
+        <section aria-labelledby="titulo-confirmar" className="mb-8 border-y-2 border-tinta py-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <p className="m-0 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">Confirmar entrega</p>
+              <h2 id="titulo-confirmar" className="mt-1 mb-0 text-lg">{activa.negocio}</h2>
+            </div>
+            <Boton variante="texto" onClick={() => {
                 detenerCamara();
                 setActiva(null);
                 setVistaQr(null);
                 setModoAlternativo(false);
                 setCodigoQr("");
-              }}
-            >
+              }}>
               Cerrar
             </Boton>
           </div>
 
           {!vistaQr && !modoAlternativo && (
-            <div className="space-y-3">
+            <div className="mt-4 grid gap-4">
               <div className="flex flex-wrap gap-2">
-                <Boton onClick={() => abrirCamara(activa.id)}>Escanear QR con cámara</Boton>
+                <Boton onClick={() => abrirCamara(activa.id)}>Escanear con la cámara</Boton>
                 <Boton variante="secundario" onClick={() => setModoAlternativo(true)}>
-                  Procedimiento alternativo (sin QR)
+                  No tiene teléfono o QR
                 </Boton>
               </div>
-              {camaraActiva && (
-                <video ref={videoRef} playsInline muted className="w-full max-w-sm rounded-lg border border-regla" />
-              )}
+              {camaraActiva && <video ref={videoRef} playsInline muted className="w-full max-w-sm border border-regla" />}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   validarQr(activa.id, codigoQr);
                 }}
-                className="flex flex-wrap gap-2"
+                className="flex flex-wrap items-end gap-3"
               >
-                <input
-                  type="text"
-                  value={codigoQr}
-                  onChange={(e) => setCodigoQr(e.target.value)}
-                  placeholder="Código QR de 26 caracteres"
-                  className="flex-1 rounded-md border border-control bg-fondo px-3 py-2 font-mono text-sm text-tinta"
-                />
-                <Boton type="submit" variante="secundario" enviando={enviando}>
-                  Validar QR
+                <Campo etiqueta="Código del QR" ayuda="Los 26 caracteres bajo el QR, si la cámara no lo lee." className="w-full max-w-[24rem]">
+                  {(c) => <Entrada {...c} value={codigoQr} onChange={(e) => setCodigoQr(e.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="characters" />}
+                </Campo>
+                <Boton type="submit" variante="secundario" enviando={enviando} disabled={!codigoQr.trim()}>
+                  Validar código
                 </Boton>
               </form>
             </div>
           )}
 
           {vistaQr && (
-            <div className="space-y-3 rounded-lg border border-regla bg-fondo p-4">
-              <p className="text-sm font-semibold text-tinta">QR válido. Muestre al beneficiario presente:</p>
-              <dl className="grid gap-1 text-sm">
-                <div><strong>Negocio:</strong> {vistaQr.negocio}</div>
-                <div><strong>Apoyo:</strong> {vistaQr.apoyo}</div>
-                <div><strong>Entidad:</strong> {vistaQr.entidad}</div>
+            <div className="mt-4 grid gap-3">
+              <p className="m-0 font-semibold">QR válido. Muéstrele estos datos a la persona presente:</p>
+              <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+                <dt className="text-secundario">Negocio</dt>
+                <dd className="m-0">{vistaQr.negocio}</dd>
+                <dt className="text-secundario">Apoyo</dt>
+                <dd className="m-0">{vistaQr.apoyo}</dd>
+                <dt className="text-secundario">Entidad</dt>
+                <dd className="m-0">{vistaQr.entidad}</dd>
               </dl>
-              <p className="text-xs text-secundario">
-                El beneficiario puede aceptar aquí o desde "Mis apoyos" en su propio celular durante los próximos 10 minutos.
-              </p>
+              <p className="m-0 text-sm text-secundario">También puede aceptar desde Mis apoyos en su propio celular durante los próximos 10 minutos.</p>
               <div className="flex flex-wrap gap-2">
                 <Boton onClick={() => confirmarEntrega(true)} enviando={enviando}>
-                  Beneficiario acepta confirmación
+                  La persona acepta
                 </Boton>
                 <Boton variante="alarma" onClick={() => confirmarEntrega(false)} enviando={enviando}>
-                  Beneficiario no acepta (observar)
+                  No acepta: dejar en revisión
                 </Boton>
               </div>
             </div>
           )}
 
           {modoAlternativo && (
-            <form onSubmit={enviarAlternativa} className="space-y-3 rounded-lg border border-regla bg-fondo p-4">
-              <p className="text-sm font-semibold text-tinta">Procedimiento alternativo sin QR (queda en revisión)</p>
-              <select
-                value={motivoAlt}
-                onChange={(e) => setMotivoAlt(e.target.value)}
-                className="w-full rounded-md border border-control bg-panel px-3 py-2 text-sm text-tinta"
-              >
-                <option value="sin_telefono">Sin teléfono</option>
-                <option value="sin_qr">Sin QR</option>
-                <option value="qr_ilegible">QR ilegible</option>
-              </select>
-              <input
-                type="text"
-                required
-                maxLength={280}
-                value={notaAlt}
-                onChange={(e) => setNotaAlt(e.target.value)}
-                placeholder="Nota breve para revisión de la entidad"
-                className="w-full rounded-md border border-control bg-panel px-3 py-2 text-sm text-tinta"
-              />
-              <Boton type="submit" variante="alarma" enviando={enviando}>
-                Registrar como observada
-              </Boton>
+            <form onSubmit={enviarAlternativa} className="mt-4 grid gap-4">
+              <p className="m-0 text-sm">Sin QR la entrega queda observada para que la entidad la revise; no cuenta como verificada.</p>
+              <Campo etiqueta="Motivo">
+                {(c) => (
+                  <Seleccion {...c} value={motivoAlt} onChange={(e) => setMotivoAlt(e.target.value)}>
+                    <option value="sin_telefono">No tiene teléfono</option>
+                    <option value="sin_qr">No tiene el QR</option>
+                    <option value="qr_ilegible">El QR no se puede leer</option>
+                  </Seleccion>
+                )}
+              </Campo>
+              <Campo etiqueta="Nota para la entidad">
+                {(c) => <Entrada {...c} required maxLength={280} value={notaAlt} onChange={(e) => setNotaAlt(e.target.value)} />}
+              </Campo>
+              <div>
+                <Boton type="submit" variante="alarma" enviando={enviando}>
+                  Registrar como observada
+                </Boton>
+              </div>
             </form>
           )}
         </section>
       )}
 
       {cargando ? (
-        <Cargando mensaje="Cargando entregas asignadas..." />
+        <Cargando mensaje="Cargando entregas asignadas" />
       ) : entregas.length === 0 ? (
         <Vacio>Aquí aparecerán las entregas que le asignen en una jornada.</Vacio>
       ) : (
-        <div className="space-y-3">
-          {entregas.map((item) => (
-            <article key={item.id} className="rounded-xl border border-regla bg-panel p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-tinta">{item.negocio}</p>
-                  <p className="text-sm text-secundario">
-                    {item.apoyo} · Jornada: {item.jornada} ({item.fecha})
-                  </p>
-                  <p className="mt-1 text-xs font-medium text-tinta">
-                    Estado: {item.estado} · Situación: {item.situacion}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {item.estado === "asignada" && (
-                    <Boton onClick={() => cambiarEstado(item.id, "en_camino")} enviando={enviando}>
-                      Iniciar ruta
-                    </Boton>
-                  )}
-                  {item.estado === "en_camino" && (
-                    <Boton variante="secundario" onClick={() => cambiarEstado(item.id, "reportada")} enviando={enviando}>
-                      Reportar entrega
-                    </Boton>
-                  )}
-                  {(item.estado === "en_camino" || item.estado === "reportada") && (
-                    <Boton
-                      onClick={() => {
-                        setActiva(item);
-                        setVistaQr(null);
-                        setModoAlternativo(false);
-                        setCodigoQr("");
-                      }}
-                    >
-                      Escanear QR / Confirmar
-                    </Boton>
-                  )}
-                </div>
-              </div>
-            </article>
-          ))}
-        </div>
+        grupos
+          .filter((g) => g.items.length > 0)
+          .map((g) => (
+            <section key={g.clave} aria-labelledby={`grupo-${g.clave}`} className={cn("mb-8", g.clave === "sigue" && "border-t-2 border-tinta pt-3")}>
+              <h2 id={`grupo-${g.clave}`} className="m-0 text-lg">
+                {g.titulo} {g.clave !== "sigue" && <span className="cifras font-normal text-secundario">({g.items.length})</span>}
+              </h2>
+              <ul className={cn("m-0 list-none p-0", g.clave !== "sigue" && "border-t border-regla mt-2")}>{g.items.map((item) => tarjeta(item, g.clave === "sigue"))}</ul>
+            </section>
+          ))
       )}
     </div>
   );
