@@ -16,6 +16,8 @@ from app.nucleo import datos, eventos
 from app.nucleo.claims import Claims
 from app.nucleo.datos.protocolo import Conflicto, NoEncontrado, Prohibido, ValorInvalido
 
+from .ayuda_qr import qr_real, revocar_qr_real
+
 pytestmark = pytest.mark.usefixtures("llaves_de_ejemplo")
 
 KIT_ALIMENTOS = "kit de alimentos"
@@ -324,9 +326,9 @@ def test_cancelar_anula_la_entrega_con_motivo_y_la_congela(personas, ids):
 def test_confirmar_con_qr_es_la_unica_via_y_sube_el_puntaje_de_ese_apoyo(personas, ids):
     visto = capturar()
     entrega = UUID(ids.entrega("a2", "z1-07"))  # en camino, de Tres; la persona es z1-07
+    qr = qr_real(personas, ids.b("z1-07"))
     with datos.sesion(personas["entidad_a"]) as s:
         antes = p_de(s, ids, "z1-07", "a", "kit de recuperación")["probabilidad"]
-        qr = identidad.qr_vigente(s, UUID(ids.b("z1-07")))
     with datos.sesion(personas["entregador_a3"]) as s:
         confirmada = entregas.confirmar_con_qr(s, entrega, qr, clave_idempotencia="clave-1")
         assert confirmada["estado"] == "confirmada"
@@ -344,8 +346,7 @@ def test_confirmar_con_qr_es_la_unica_via_y_sube_el_puntaje_de_ese_apoyo(persona
 def test_un_segundo_intento_con_otra_clave_o_sin_clave_se_rechaza(personas, ids):
     visto = capturar()
     entrega = UUID(ids.entrega("a2", "z1-07"))
-    with datos.sesion(personas["entidad_a"]) as s:
-        qr = identidad.qr_vigente(s, UUID(ids.b("z1-07")))
+    qr = qr_real(personas, ids.b("z1-07"))
     with datos.sesion(personas["entregador_a3"]) as s:
         entregas.confirmar_con_qr(s, entrega, qr, clave_idempotencia="clave-1")
         with pytest.raises(Conflicto):
@@ -358,8 +359,7 @@ def test_un_segundo_intento_con_otra_clave_o_sin_clave_se_rechaza(personas, ids)
 
 def test_la_clave_de_idempotencia_es_de_una_entrega_y_no_se_guarda_si_falla(personas, ids):
     en_camino, otra = UUID(ids.entrega("a2", "z1-07")), UUID(ids.entrega("a2", "z1-08"))
-    with datos.sesion(personas["entidad_a"]) as s:
-        qr7 = identidad.qr_vigente(s, UUID(ids.b("z1-07")))
+    qr7 = qr_real(personas, ids.b("z1-07"))
     with datos.sesion(personas["entregador_a3"]) as s:
         with pytest.raises(Conflicto, match="no corresponde"):  # CA-5: desconocido y ajeno, el mismo rechazo
             entregas.confirmar_con_qr(s, en_camino, "QRS-INVENTADO", clave_idempotencia="clave-1")
@@ -369,23 +369,22 @@ def test_la_clave_de_idempotencia_es_de_una_entrega_y_no_se_guarda_si_falla(pers
         entregas.confirmar_con_qr(s, otra, qr7, clave_idempotencia="clave-1")  # la clave de otra entrega no vale aquí
 
 
-def test_un_qr_ajeno_revocado_o_inventado_da_el_error_que_le_corresponde(personas, ids):
+def test_un_qr_ajeno_revocado_o_inventado_da_el_mismo_rechazo(personas, ids):
     entrega = UUID(ids.entrega("a2", "z1-07"))
-    with datos.sesion(personas["entidad_a"]) as s:
-        ajeno = identidad.qr_vigente(s, UUID(ids.b("z1-08")))
-        propio = identidad.qr_vigente(s, UUID(ids.b("z1-07")))
-        identidad.revocar_qr(s, UUID(ids.b("z1-07")), "perdido (FICTICIO)")
-        nuevo = identidad.emitir_qr(s, UUID(ids.b("z1-06")))  # emitir invalida el anterior de otra persona
-        viejo = identidad.qr_vigente(s, UUID(ids.b("z1-05")))
-        identidad.emitir_qr(s, UUID(ids.b("z1-05")))
+    ajeno = qr_real(personas, ids.b("z1-08"))
+    propio = qr_real(personas, ids.b("z1-07"))
+    revocar_qr_real(personas, ids.b("z1-07"))
+    nuevo = revocar_qr_real(personas, ids.b("z1-06"))  # el QR vigente de otra persona
+    viejo = qr_real(personas, ids.b("z1-05"))
+    revocar_qr_real(personas, ids.b("z1-05"))  # reemplazado por uno nuevo
     with datos.sesion(personas["entregador_a3"]) as s:
         with pytest.raises(Conflicto, match="Este QR no corresponde a esta entrega."):
             entregas.confirmar_con_qr(s, entrega, ajeno)  # existe, pero es de otra persona
-        with pytest.raises(Conflicto):
+        with pytest.raises(Conflicto, match="Este QR no corresponde a esta entrega."):
             entregas.confirmar_con_qr(s, entrega, nuevo)
-        with pytest.raises(Prohibido, match="Este QR ya no es válido."):
-            entregas.confirmar_con_qr(s, entrega, propio)  # revocado
-        with pytest.raises(Prohibido):
+        with pytest.raises(Conflicto, match="Este QR no corresponde a esta entrega."):
+            entregas.confirmar_con_qr(s, entrega, propio)  # revocado: el real no lo distingue de uno desconocido
+        with pytest.raises(Conflicto, match="Este QR no corresponde a esta entrega."):
             entregas.confirmar_con_qr(s, entrega, viejo)  # reemplazado por uno nuevo
         for inventado in ("QRS-INVENTADO", "", "qr-que-no-existe"):
             with pytest.raises(Conflicto, match="Este QR no corresponde a esta entrega."):  # CA-5: no revela si existió
@@ -396,8 +395,7 @@ def test_un_qr_ajeno_revocado_o_inventado_da_el_error_que_le_corresponde(persona
 
 def test_si_el_beneficiario_no_acepta_la_entrega_queda_en_revision_y_no_confirmada(personas, ids):
     entrega = UUID(ids.entrega("a2", "z1-07"))
-    with datos.sesion(personas["entidad_a"]) as s:
-        qr = identidad.qr_vigente(s, UUID(ids.b("z1-07")))
+    qr = qr_real(personas, ids.b("z1-07"))
     with datos.sesion(personas["entregador_a3"]) as s:
         fila = entregas.confirmar_con_qr(s, entrega, qr, aceptacion_beneficiario=False)
         assert fila["estado"] == "observada"
@@ -407,8 +405,7 @@ def test_si_el_beneficiario_no_acepta_la_entrega_queda_en_revision_y_no_confirma
 
 
 def test_confirmar_pide_que_la_entrega_vaya_en_camino_y_sea_de_quien_escanea(personas, ids):
-    with datos.sesion(personas["entidad_a"]) as s:
-        qr = identidad.qr_vigente(s, UUID(ids.b("z1-08")))
+    qr = qr_real(personas, ids.b("z1-08"))
     with datos.sesion(personas["entregador_a2"]) as s:
         with pytest.raises(Conflicto):
             entregas.confirmar_con_qr(s, UUID(ids.entrega("a2", "z1-08")), qr)  # asignada: todavía no sale

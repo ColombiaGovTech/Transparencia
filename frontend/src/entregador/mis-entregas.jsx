@@ -176,7 +176,7 @@ export default function MisEntregas() {
         cuerpo: { motivo: motivoAlt, nota: notaAlt.trim() },
         cabeceras: { "Idempotency-Key": claveIdem() },
       });
-      setAviso("Entrega registrada con procedimiento alternativo (queda en revisión).");
+      setAviso("Entrega reportada sin QR. Queda en revisión hasta que la persona la confirme con su QR.");
       setActiva(null);
       setModoAlternativo(false);
       setNotaAlt("");
@@ -381,7 +381,7 @@ export default function MisEntregas() {
 
           {modoAlternativo && (
             <form onSubmit={enviarAlternativa} className="mt-4 grid gap-4">
-              <p className="m-0 text-sm">Sin QR la entrega queda observada para que la entidad la revise; no cuenta como verificada.</p>
+              <p className="m-0 text-sm">Sin QR la entrega queda reportada, en revisión. No cuenta como verificada hasta que la persona la confirme con su QR.</p>
               <Campo etiqueta="Motivo">
                 {(c) => (
                   <Seleccion {...c} value={motivoAlt} onChange={(e) => setMotivoAlt(e.target.value)}>
@@ -396,7 +396,7 @@ export default function MisEntregas() {
               </Campo>
               <div>
                 <Boton type="submit" variante="alarma" enviando={enviando === true}>
-                  Registrar como observada
+                  Registrar como reportada
                 </Boton>
               </div>
             </form>

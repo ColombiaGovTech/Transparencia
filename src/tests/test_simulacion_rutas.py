@@ -11,6 +11,8 @@ from app.main import crear_app
 from app.modulos.puntaje import contrato as puntaje
 from app.nucleo.claims import Claims
 
+from .ayuda_qr import qr_real, revocar_qr_real
+
 pytestmark = pytest.mark.usefixtures("llaves_de_ejemplo")
 
 SENSIBLES = ("seudonimo_documento", "contacto_cifrado", "version_llave")
@@ -115,8 +117,7 @@ def test_el_puntaje_por_la_api_trae_las_columnas_fijadas_y_solo_lo_ve_una_entida
 def test_la_confirmacion_por_la_api_da_el_codigo_que_le_toca_a_cada_error(api, personas, ids):
     entrega = ids.entrega("a2", "z1-07")  # en camino, de Entregador Tres
     ruta = f"/api/entregas/entregas/{entrega}/confirmacion"
-    qr = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-07')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
-    ajeno = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-08')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
+    qr, ajeno = qr_real(personas, ids.b("z1-07")), qr_real(personas, ids.b("z1-08"))
     tres = cab(personas["entregador_a3"])
     desconocido = api.post(ruta, json={"codigo_qr": "no-existe"}, headers=tres)
     assert desconocido.status_code == 409  # CA-5: igual que uno ajeno, para no revelar si el identificador existió
@@ -128,18 +129,22 @@ def test_la_confirmacion_por_la_api_da_el_codigo_que_le_toca_a_cada_error(api, p
     assert api.post(ruta, json={"codigo_qr": qr}, headers={**tres, "Idempotency-Key": "abc"}).json() == primera.json()
     assert api.post(ruta, json={"codigo_qr": qr}, headers={**tres, "Idempotency-Key": "otra"}).status_code == 409
     assert api.post(ruta, json={"codigo_qr": qr}, headers=tres).status_code == 409
-    revocado = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-06')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
-    assert api.post(f"/api/identidad/beneficiarios/{ids.b('z1-06')}/qr", headers=cab(personas["entidad_a"])).status_code == 201
+    revocado = qr_real(personas, ids.b("z1-06"))
+    revocar_qr_real(personas, ids.b("z1-06"))
     assert api.post(f"/api/entregas/entregas/{ids.entrega('a2', 'z1-07')}/confirmacion", json={"codigo_qr": revocado},
                     headers={**tres, "Idempotency-Key": "xyz"}).status_code == 409  # ya confirmada gana al revocado
 
 
-def test_un_qr_revocado_da_403_por_la_api(api, personas, ids):
-    qr = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-07')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
-    api.post(f"/api/identidad/beneficiarios/{ids.b('z1-07')}/qr", headers=cab(personas["entidad_a"]))  # emite uno nuevo
-    r = api.post(f"/api/entregas/entregas/{ids.entrega('a2', 'z1-07')}/confirmacion", json={"codigo_qr": qr},
-                 headers=cab(personas["entregador_a3"]))
-    assert r.status_code == 403
+def test_un_qr_revocado_da_409_por_la_api_igual_que_uno_desconocido(api, personas, ids):
+    qr = qr_real(personas, ids.b("z1-07"))
+    nuevo = revocar_qr_real(personas, ids.b("z1-07"))  # el anterior queda revocado
+    ruta = f"/api/entregas/entregas/{ids.entrega('a2', 'z1-07')}/confirmacion"
+    tres = cab(personas["entregador_a3"])
+    revocado = api.post(ruta, json={"codigo_qr": qr}, headers=tres)
+    desconocido = api.post(ruta, json={"codigo_qr": "no-existe"}, headers=tres)
+    assert (revocado.status_code, revocado.json()) == (desconocido.status_code, desconocido.json()) == (
+        409, {"detail": "Este QR no corresponde a esta entrega."})
+    assert api.post(ruta, json={"codigo_qr": nuevo}, headers=tres).json()["estado"] == "confirmada"
 
 
 def test_el_entregador_cambia_el_estado_de_sus_entregas_por_la_api(api, personas, ids):

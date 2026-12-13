@@ -39,8 +39,9 @@ def leer_semilla(directorio: Path = DIR_SEMILLA) -> dict[str, list[Fila]]:
             raise ErrorDeSemilla(f"Falta el archivo de datos simulados {ruta}.") from None
         except json.JSONDecodeError as exc:
             raise ErrorDeSemilla(f"{ruta.name} no es JSON válido: {exc}.") from None
-        if doc.get("ficticio") is not True or not doc.get("aviso"):
-            raise ErrorDeSemilla(f"{ruta.name} debe declarar ficticio=true y llevar su aviso.")
+        publico = t.publica and doc.get("ficticio") is False and doc.get("publico") is True
+        if (doc.get("ficticio") is not True and not publico) or not doc.get("aviso"):
+            raise ErrorDeSemilla(f"{ruta.name} debe declarar ficticio=true (o, si es un catálogo público, publico=true) y llevar su aviso.")
         if doc.get("tabla") != t.nombre or not isinstance(doc.get("filas"), list):
             raise ErrorDeSemilla(f"{ruta.name} debe ser la tabla {t.nombre!r} con una lista de filas.")
         filas: list[Fila] = []

@@ -44,7 +44,7 @@ La base de PostgreSQL con PostGIS está montada en la VPS. Staging y production 
 
 - Flujo SDD: spec como GitHub Issue (`spec-generator`), ADR si cambia una decisión (`adr-generator`), plan y tareas en el issue (`issue-planner`), luego código. Ver [CONTRIBUTING.md](./CONTRIBUTING.md).
 - Una rama por issue, desde `main` actualizado, con el formato de `CONTRIBUTING.md`. PR pequeños con `Closes #N`; rebase sobre `main` antes de abrirlos.
-- Nadie hace push directo a `main`. Un PR se fusiona con CI en verde, revisión de un agente de revisión y sin tocar carpetas de otro carril.
+- Nadie hace push directo a `main`. El CI no corre en las ramas de PR: corre en la cola de merge y en `main`. Un PR se fusiona con CI en verde en la cola, revisión de un agente de revisión y sin tocar carpetas de otro carril. El agente corre las pruebas en local antes de encolarlo.
 - Cada merge a `main` despliega a staging. Production se despliega a mano y con aprobación explícita.
 - Con Claude Code: un workflow por carril, un agente por issue en su propio worktree; un modelo escribe y otro revisa.
 

@@ -15,6 +15,8 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | Jornadas y entregas | `src/app/modulos/entregas/` | `contrato.py` | #18, #19 y #25 | `programa`, `jornada`, `entrega` |
 | Auditoría | `src/app/modulos/auditoria/` | `contrato.py` | núcleo, ya implementado | `auditoria` (por el repositorio) |
 | Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | #20 | `zona` |
+| Oferta | `src/app/modulos/oferta/` | `contrato.py` | #113 (ADR 0016) | `aviso_oferta` (`oferta` es un catálogo público que se carga con la semilla y nadie escribe desde la API) |
+| Asistente (Don Dato) | `src/app/modulos/asistente/` | `contrato.py` | #121 ([ADR 0015](../adr/0015-don-dato.md)) | ninguna: no guarda la conversación |
 
 Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion`, `emitir_enlace_de_acceso` y las de concesiones (`conceder_lectura`, `listar_concesiones`, `anular_concesion`, `listar_organizaciones_receptoras`, `listar_padron_concedido` y `obtener_beneficiario_concedido`) de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` funcionan desde la Parte 1 del #23, con los borradores en memoria del proceso, y por eso llevan la marca de simulación hasta que la Parte 2 los lleve a tablas. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
 
@@ -144,6 +146,8 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | observatorio | `listar_zonas`, `obtener_zona` | real | |
 | observatorio | `publicar_corte`, `cifras_por_zona` | simulada | #20 |
 | observatorio | `ultimo_corte` (agregada) | simulada | #20 |
+| oferta | `listar_ofertas`, `obtener_oferta`, `ofertas_posibles_para`, `confirmar_aviso`, `anular_aviso`, `listar_avisos` | real | #113 |
+| registro | `obtener_negocio` (agregada, para el cruce de oferta) | real | #113 |
 
 El mapa operativo (#21) y el portal de la entidad (#14) no son funciones de contrato: son pantallas que consumen estas rutas.
 
@@ -168,7 +172,7 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | Función | La necesita |
 | --- | --- |
 | `identidad.listar_beneficiarios`, `obtener_beneficiario`, `obtener_entregador` | conciliación, puntaje, entregas, observatorio |
-| `identidad.qr_vigente`, `estado_del_qr` | las rutas de QR y el error correcto de `confirmar_con_qr` |
+| `identidad.qr_vigente`, `estado_del_qr` | las rutas de QR de `identidad` (simuladas); `confirmar_con_qr` ya no las usa y solo acepta el QR opaco de `registro.resolver_qr` (#106) |
 | `identidad.tomar_registro`, `anular_toma`, `listar_tomas` | la entidad que ve un registro ciudadano |
 | `identidad.conceder_lectura`, `listar_concesiones`, `anular_concesion`, `listar_organizaciones_receptoras` | el administrador de la entidad dueña de un padrón |
 | `identidad.listar_padron_concedido`, `obtener_beneficiario_concedido` | la entidad que recibe la lectura de otro padrón |
@@ -189,6 +193,7 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `entregas.resolver_observacion` | la entidad que resuelve una entrega observada (CA-20) |
 | `entregas.reasignar_entrega`, `cancelar_entrega` | la entidad ante un entregador desactivado (CA-22) |
 | `observatorio.ultimo_corte` | la ruta pública y las pruebas |
+| `conversacion.voz_disponible`, `aviso_de_voz`, `retirar_sensibles`, `transcribir_nota` | Don Dato: la misma transcripción en memoria (ADR 0005) y el mismo filtro de documento, celular y clave |
 
 ### Cambios de comportamiento y de firma
 
@@ -219,16 +224,17 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | Entrega anulada o cancelada | `Conflicto` | 409 |
 | Entrega ya confirmada, con otra clave o sin clave | `Conflicto`: "Esta entrega ya fue confirmada." | 409 |
 | Entrega que no va en camino ni reportada | `Conflicto`: "Esta entrega está en estado <Estado> y no se puede escanear." | 409 |
-| QR que no existe o no se reconoce, o de otro beneficiario | `Conflicto`: "Este QR no corresponde a esta entrega." | 409 |
-| QR revocado o reemplazado por uno nuevo | `Prohibido`: "Este QR ya no es válido." | 403 |
+| QR que no existe o no se reconoce, revocado, reemplazado por uno nuevo o de otro beneficiario (incluido un código "QRS-..." de la lógica simulada de `identidad`) | `Conflicto`: "Este QR no corresponde a esta entrega." | 409 |
 | Misma clave de idempotencia que la primera petición | resultado de la primera, sin evento nuevo | 200 |
 | `aceptacion_beneficiario=False` | la entrega pasa a observada y no se confirma | 200 |
 
-Los errores se evalúan en ese orden. `escanear_qr` aplica las mismas validaciones sin confirmar. Cada rechazo posterior a la comprobación de que la entrega es de quien escanea queda en la auditoría como `entrega.escaneo_rechazado`, con el motivo (`ya_confirmada`, `estado_no_escaneable`, `qr_desconocido`, `qr_ajeno` o `qr_revocado`), el estado y la vía; se escribe en una transacción aparte, para que sobreviva a la reversión de la petición, y nunca lleva el código del QR ni datos personales (CL-6, CA-16). Por eso se escribe antes de cualquier escritura de la transacción de la petición.
+Los errores se evalúan en ese orden. `escanear_qr` aplica las mismas validaciones sin confirmar. Cada rechazo posterior a la comprobación de que la entrega es de quien escanea queda en la auditoría como `entrega.escaneo_rechazado`, con el motivo (`ya_confirmada`, `estado_no_escaneable`, `qr_desconocido` o `qr_ajeno`), el estado y la vía; se escribe en una transacción aparte, para que sobreviva a la reversión de la petición, y nunca lleva el código del QR ni datos personales (CL-6, CA-16). Por eso se escribe antes de cualquier escritura de la transacción de la petición.
 
 ### Observación, resolución y entregador desactivado (#19)
 
-La observación deja en el historial quién la pidió y de dónde viene: `origen` es "reporte del beneficiario" (el comerciante, con `motivo` `no_recibi` o `problema` y su `nota`), "confirmación alternativa" (el entregador, con `motivo` `sin_telefono`, `sin_qr` o `qr_ilegible` y su `nota`) o "el beneficiario no aceptó" (el escaneo sin aceptación). La nota queda en el historial y nunca en la auditoría, porque puede traer datos personales.
+La observación deja en el historial quién la pidió y de dónde viene: `origen` es "reporte del beneficiario" (el comerciante, con `motivo` `no_recibi` o `problema` y su `nota`), "el beneficiario no aceptó" (el escaneo sin aceptación). La nota queda en el historial y nunca en la auditoría, porque puede traer datos personales.
+
+`confirmar_sin_qr` (el entregador, con `motivo` `sin_telefono`, `sin_qr` o `qr_ilegible` y su `nota`) no observa la entrega: la deja reportada, con `origen` "confirmación alternativa" en el historial (#107). Desde reportada, el QR opaco de la persona (`confirmar_con_qr` o su aceptación en Mis apoyos) la pasa a confirmada; el reporte solo nunca confirma. La entidad la ve como reportada y puede dejarla observada con `cambiar_estado`.
 
 `resolver_observacion` agrega un evento de resolución (`tipo` "resolucion", con `resolucion` `se_sostiene` o `se_desestima` y el motivo). Si se sostiene, la entrega sigue observada y no cuenta; si se desestima, vuelve al estado que tenía antes de la observación según el historial (en camino, reportada o confirmada, nunca asignada ni programada). Una confirmación alternativa desestimada vuelve a reportada. Si el historial no conoce ese estado (la semilla no trae historial y el de la simulación se pierde al reiniciar), vuelve a reportada y el evento lo dice con `estado_previo_sin_historial`: sin el escaneo que la confirmó no se acredita como confirmada. Una observación se resuelve una sola vez.
 

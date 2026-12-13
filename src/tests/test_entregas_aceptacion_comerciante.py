@@ -14,10 +14,11 @@ from fastapi.testclient import TestClient
 from app.main import crear_app
 from app.modulos.auditoria import contrato as auditoria
 from app.modulos.entregas import contrato as entregas
-from app.modulos.identidad import contrato as identidad
 from app.nucleo import datos, simulacion
 from app.nucleo.claims import Claims
 from app.nucleo.datos.protocolo import ErrorDeDatos, Prohibido
+
+from .ayuda_qr import qr_real
 
 pytestmark = pytest.mark.usefixtures("llaves_de_ejemplo")
 
@@ -36,9 +37,7 @@ def _llevar_a_en_camino(personas, ids) -> tuple[UUID, str]:
     entrega = UUID(ids.entregas[ids.juan])
     with datos.sesion(personas["entregador_a"]) as s:
         entregas.cambiar_estado(s, entrega, "en_camino")
-    with datos.sesion(personas["entidad_a"]) as s:
-        qr = identidad.qr_vigente(s, UUID(ids.juan))
-    return entrega, qr
+    return entrega, qr_real(personas, ids.juan)
 
 
 def test_ca1_ca2_ca8_ca9_escaneo_deja_aceptacion_pendiente_en_en_camino_y_comerciante_acepta_sin_js(api, personas, ids):
@@ -140,6 +139,8 @@ def test_cl4_entrega_observada_rechaza_aceptacion_con_texto_fijado(api, personas
     with datos.sesion(personas["entregador_a"]) as s:
         entregas.escanear_qr(s, entrega, qr)
         entregas.confirmar_sin_qr(s, entrega, motivo="qr_ilegible", nota="Pantalla rota FICTICIO")
+    with datos.sesion(personas["entidad_a"]) as s:  # la entidad revisa el reporte sin QR y lo deja observado
+        entregas.cambiar_estado(s, entrega, "observada")
     juan = cab(personas["comerciante_a"])
     r = api.post(f"/api/entregas/mis-apoyos/{entrega}/aceptacion", headers=juan)
     assert r.status_code == 409 and entregas.TEXTO_EN_REVISION in r.text

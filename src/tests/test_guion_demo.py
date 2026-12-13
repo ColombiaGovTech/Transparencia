@@ -78,7 +78,7 @@ PESO_CONFIRMADA = 0.95
 # Si un carril monta otra ruta, la prueba cae al contrato y sigue pasando.
 RUTAS: dict[str, tuple[str, str]] = {
     "registrar": ("POST", "/api/registro/registros"),
-    "emitir_qr": ("POST", "/api/identidad/beneficiarios/{id}/qr"),
+    "emitir_qr": ("GET", "/api/registro/mi-qr"),
     "importar": ("POST", "/api/ingesta/importaciones"),
     "senales": ("GET", "/api/conciliacion/senales-registro-ciudadano"),
     "tomar": ("POST", "/api/identidad/tomas"),
@@ -122,7 +122,7 @@ _CONTRATOS: dict[str, Any] = {
 DEPENDENCIAS: dict[str, tuple[str, ...]] = {
     "beneficiario": ("identidad.crear_beneficiario",),
     "negocio": ("registro.registrar_negocio",),
-    "qr": ("identidad.emitir_qr", "identidad.resolver_qr"),
+    "qr": ("registro.qr_del_comerciante", "registro.resolver_qr"),
     "importacion": ("ingesta.importar_archivo",),
     "conciliacion": ("conciliacion.buscar_coincidencias", "conciliacion.resolver_coincidencia"),
     "puntaje": ("puntaje.puntaje_de", "puntaje.ordenar_por_puntaje"),
@@ -323,7 +323,7 @@ class Guion:
 
     def resolver_qr(self, codigo: str) -> str | None:
         try:
-            encontrado = self.en_sesion(self.quien_escanea, lambda s: identidad.resolver_qr(s, codigo))
+            encontrado = self.en_sesion(self.quien_escanea, lambda s: registro.resolver_qr(s, codigo))
         except NotImplementedError:
             self.simulada("qr", "   resolver QR")
             return self._qr.get(codigo)
@@ -429,14 +429,15 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
         "2. QR del beneficiario",
         etapa="qr",
         ruta="emitir_qr",
-        por_api=lambda: g.http("POST", RUTAS["emitir_qr"][1].format(id=juan_id), juan)["codigo"],
-        contrato=lambda: g.en_sesion(alcaldia, lambda s: identidad.emitir_qr(s, UUID(juan_id))),
+        por_api=lambda: g.http(RUTAS["emitir_qr"][0], RUTAS["emitir_qr"][1], juan)["codigo"],
+        contrato=lambda: g.en_sesion(juan, lambda s: registro.qr_del_comerciante(s)["codigo"]),
         simulacion=emitir_simulado,
     )
     assert len(qr) >= 16, "el QR es aleatorio y opaco"
     for dato in (*JUAN_DOCUMENTO, JUAN_CONTACTO["telefono"], juan_id, "Juan"):
         assert dato not in qr, "el QR no lleva datos personales (regla 2)"
-    assert g.resolver_qr(qr) == juan_id
+    # Solo el comerciante ve su QR: ninguna otra sesión lo resuelve hasta que su entidad tome el registro (paso 8).
+    assert g.resolver_qr(qr) is None
 
     # --- 3. La fundación sube su archivo; Juan aparece con un kit de alimentos ---------
     archivo = io.StringIO()
@@ -712,6 +713,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     ), "un QR ajeno o inexistente no confirma"
     assert g.leer(f"/api/entregas/entregas/{entrega_id}", alcaldia)["estado"] == "en_camino"
 
+    assert g.resolver_qr(qr) == juan_id, "con el registro tomado, el entregador de la Alcaldía resuelve el QR de Juan"
     confirmar("8b. confirmar con el QR de Juan", qr, "guion-confirmar-1")
     assert g.leer(f"/api/entregas/entregas/{entrega_id}", alcaldia)["estado"] == "confirmada"
 

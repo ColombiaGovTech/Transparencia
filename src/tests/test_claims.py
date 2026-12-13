@@ -166,6 +166,8 @@ def _tablas_del_dominio() -> list[esquema.Tabla]:
 def test_sin_claims_cada_tabla_del_dominio_da_cero_filas_en_los_dos_backends(almacen):
     with almacen.sesion(SIN_CLAIMS) as s:
         for t in _tablas_del_dominio():
+            if t.publica:  # catálogo público de oferta (ADR 0016): sin organización ni datos personales
+                continue
             assert s.repo(t.modulo).listar(t.nombre, incluir_anuladas=True) == [], t.nombre
         assert s.repo("auditoria").listar_auditoria() == []
 
@@ -183,6 +185,7 @@ def test_sin_claims_la_transaccion_de_la_api_ve_cero_filas_en_toda_tabla(base_pg
                      if admin.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier("traza", t))).fetchone()[0]}
     assert {"organizacion", "beneficiario", "usuario_organizacion"} <= con_filas, "la prueba necesita datos"
     internas = {"migracion_aplicada", "cuenta_acceso", "sesion_acceso", "enlace_acceso"}
+    publicas = {t.nombre for t in esquema.TABLAS.values() if t.publica}  # catálogo de oferta (ADR 0016)
     with db.transaccion(SIN_CLAIMS, pool=base_pg.pool) as conn:
         for tabla in tablas:
             consulta = sql.SQL("SELECT count(*) AS n FROM {}").format(sql.Identifier("traza", tabla))
@@ -190,6 +193,8 @@ def test_sin_claims_la_transaccion_de_la_api_ve_cero_filas_en_toda_tabla(base_pg
                 with pytest.raises(errors.InsufficientPrivilege):
                     with conn.transaction():
                         conn.execute(consulta)
+                continue
+            if tabla in publicas:
                 continue
             assert conn.execute(consulta).fetchone()["n"] == 0, tabla
 

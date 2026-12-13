@@ -260,3 +260,53 @@ def obtener_conversacion(sesion: Sesion, conversacion_id: UUID) -> Fila | None:
     """La conversación con su estado y sus datos declarados, o None si no existe o venció."""
     estado = almacen.leer(str(conversacion_id))
     return _vista(estado, _contexto()) if estado is not None else None
+
+
+# ------------------------------------------------------------------ capacidades para otros módulos (Don Dato, ADR 0015)
+
+def voz_disponible() -> bool:
+    """True si hay un proveedor de transcripción registrado (sin llave, la voz queda apagada)."""
+    return capacidades.transcriptor() is not None
+
+
+def aviso_de_voz() -> str:
+    """Aviso previo a la primera nota de voz fuera del registro: adónde viaja el audio y que no se guarda."""
+    voz = configuracion.voz()
+    return (
+        f"Si usted habla, su voz se envía a {voz.proveedor}, que la convierte en texto en {voz.pais} "
+        "y no la conserva después de transcribirla (ADR 0005). TRAZA tampoco guarda el audio. "
+        "Hablar es opcional: puede escribir."
+    )
+
+
+def retirar_sensibles(texto: str) -> str:
+    """El texto sin documento, celular ni clave (regla 5), con el mismo filtro del registro."""
+    from . import filtro
+
+    return filtro.retirar_sensibles(texto).texto
+
+
+def transcribir_nota(sesion: Sesion, audio: bytes, tipo_mime: str | None, *, origen: str) -> str:
+    """Transcribe una nota de voz en memoria con el proveedor configurado (ADR 0005) y devuelve el texto.
+
+    Lanza ValorInvalido con un texto para la persona si la voz está apagada, el audio no se
+    admite, el proveedor falla o no se entendió nada. El audio no se guarda; la auditoría
+    registra el hecho, sin contenido.
+    """
+    t = capacidades.transcriptor()
+    if t is None:
+        raise ValorInvalido(MENSAJE_SIN_VOZ)
+    try:
+        tipo = capacidades.validar_audio(audio, tipo_mime)
+        transcripcion = capacidades.transcribir_con_reintentos(t, audio, tipo, configuracion.voz().localizacion)
+    except capacidades.AudioNoAdmitido as exc:
+        raise ValorInvalido(str(exc)) from None
+    except capacidades.FalloDelProveedor:
+        raise ValorInvalido(MENSAJE_VOZ_CAIDA) from None
+    sesion.repo("conversacion").auditar(
+        "conversacion.transcripcion", "conversacion", origen,
+        {"proveedor": t.proveedor, "duracion_segundos": transcripcion.duracion_segundos},
+    )
+    if not transcripcion.texto.strip():
+        raise ValorInvalido(MENSAJE_AUDIO_VACIO)
+    return transcripcion.texto

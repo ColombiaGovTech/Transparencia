@@ -5,6 +5,9 @@ cruzan organizaciones (Mis apoyos) y las de las rutas, solo con JSON. Todos los 
 la semilla ficticia. Mapa de la jornada 2 de la Alcaldía (ver docs/desarrollo/contratos.md):
 z1-07 en camino de Entregador Tres, z1-06 reportada y z1-08 asignada de Entregador Dos,
 z1-01 confirmada, z1-10 observada de Tres y z1-09 programada.
+
+La confirmación acepta solo el QR opaco de `registro` (#106): los códigos de estas pruebas salen de
+`ayuda_qr`, y el código de la lógica simulada de `identidad` ("QRS-...") cuenta como desconocido.
 """
 
 from __future__ import annotations
@@ -26,10 +29,12 @@ from app.nucleo.claims import Claims
 from app.nucleo.datos.postgres_store import AlmacenPostgres
 from app.nucleo.datos.protocolo import Conflicto, NoEncontrado, Prohibido, ValorInvalido
 
+from .ayuda_qr import qr_real as qr_de
+from .ayuda_qr import revocar_qr_real
+
 pytestmark = pytest.mark.usefixtures("llaves_de_ejemplo")
 
 AJENO = "Este QR no corresponde a esta entrega."
-REVOCADO = "Este QR ya no es válido."
 CONFIRMADA = "Esta entrega ya fue confirmada."
 ALCALDIA = "Alcaldía Ficticia de Cali (FICTICIO)"
 RECHAZO = "entrega.escaneo_rechazado"
@@ -55,7 +60,8 @@ def cab(c: Claims) -> dict[str, str]:
 
 # ------------------------------------------------------------------- ayudas
 
-def qr_de(personas, beneficiario_id: str) -> str:
+def qr_simulado_de(personas, beneficiario_id: str) -> str:
+    """El código "QRS-..." que la lógica simulada de `identidad` da por válido (ya no confirma nada)."""
     with datos.sesion(personas["entidad_a"]) as s:
         return identidad.qr_vigente(s, UUID(beneficiario_id))
 
@@ -255,16 +261,42 @@ def test_ca5_un_qr_ajeno_o_desconocido_se_rechaza_con_el_mismo_texto_y_la_entreg
     assert fila_de(personas, entrega) == antes and historial_de(personas, entrega) == []
 
 
-def test_ca6_un_qr_revocado_se_rechaza_con_su_texto(backend, personas, ids):
+def test_ca2_un_qr_revocado_no_confirma_y_el_vigente_si(backend, personas, ids):
     entrega = en_camino(ids)
     viejo = qr_de(personas, ids.b("z1-07"))
-    with datos.sesion(personas["entidad_a"]) as s:
-        identidad.revocar_qr(s, UUID(ids.b("z1-07")), "perdido (FICTICIO)")
+    nuevo = revocar_qr_real(personas, ids.b("z1-07"))
+    assert nuevo != viejo
     for operacion in (entregas.escanear_qr, entregas.confirmar_con_qr):
-        with datos.sesion(personas["entregador_a3"]) as s, pytest.raises(Prohibido) as e:
+        with datos.sesion(personas["entregador_a3"]) as s, pytest.raises(Conflicto) as e:
             operacion(s, entrega, viejo)
-        assert str(e.value) == REVOCADO
+        assert str(e.value) == AJENO, "el real no distingue un revocado de uno desconocido"
     assert fila_de(personas, entrega)["estado"] == "en_camino"
+    with datos.sesion(personas["entregador_a3"]) as s:
+        assert entregas.confirmar_con_qr(s, entrega, nuevo)["estado"] == "confirmada"
+
+
+def test_106_ca1_un_qrs_valido_segun_la_logica_simulada_se_rechaza_como_uno_desconocido(backend, personas, ids):
+    entrega = en_camino(ids)
+    simulado = qr_simulado_de(personas, ids.b("z1-07"))
+    assert simulado.startswith("QRS-")
+    with datos.sesion(personas["entregador_a3"]) as s:
+        assert identidad.resolver_qr(s, simulado) == UUID(ids.b("z1-07")), "la lógica simulada lo da por bueno"
+    antes = fila_de(personas, entrega)
+    textos = []
+    for codigo in (simulado, "QRS-INVENTADO"):
+        for operacion in (entregas.escanear_qr, entregas.confirmar_con_qr):
+            with datos.sesion(personas["entregador_a3"]) as s, pytest.raises(Conflicto) as e:
+                operacion(s, entrega, codigo)
+            textos.append(str(e.value))
+    assert set(textos) == {AJENO}
+    assert fila_de(personas, entrega) == antes and historial_de(personas, entrega) == []
+    # CA-4: el rechazo queda en la auditoría, con el mismo motivo que un código desconocido y sin el código.
+    rechazos = [f for f in auditoria_de(personas, entrega) if f["accion"] == RECHAZO]
+    assert [f["detalle"]["motivo"] for f in rechazos] == ["qr_desconocido"] * 4
+    assert simulado not in json.dumps(rechazos)
+    # CA-2: el QR opaco vigente del beneficiario correcto sí confirma.
+    with datos.sesion(personas["entregador_a3"]) as s:
+        assert entregas.confirmar_con_qr(s, entrega, qr_de(personas, ids.b("z1-07")))["estado"] == "confirmada"
 
 
 def test_ca7_una_entrega_confirmada_no_se_confirma_otra_vez_ni_cambia_el_puntaje(backend, personas, ids):
@@ -302,14 +334,13 @@ def test_cl6_el_rechazo_queda_en_la_auditoria_aunque_la_transaccion_se_revierta(
     entrega = en_camino(ids)
     ajeno = qr_de(personas, ids.b("z1-08"))
     revocado = qr_de(personas, ids.b("z1-07"))
-    with datos.sesion(personas["entidad_a"]) as s:
-        identidad.revocar_qr(s, UUID(ids.b("z1-07")), "perdido (FICTICIO)")
+    revocar_qr_real(personas, ids.b("z1-07"))
     for codigo in (ajeno, "QRS-INVENTADO", revocado):
         with pytest.raises(Exception):  # noqa: B017 - la transacción de la petición se revierte con el error
             with datos.sesion(personas["entregador_a3"]) as s:
                 entregas.confirmar_con_qr(s, entrega, codigo)
     rechazos = [f for f in auditoria_de(personas, entrega) if f["accion"] == RECHAZO]
-    assert [f["detalle"]["motivo"] for f in rechazos] == ["qr_ajeno", "qr_desconocido", "qr_revocado"]
+    assert [f["detalle"]["motivo"] for f in rechazos] == ["qr_ajeno", "qr_desconocido", "qr_desconocido"]
     assert {f["usuario_id"] for f in rechazos} == {str(personas["entregador_a3"].usuario_id)}
     texto = json.dumps(rechazos)
     assert not any(c and c in texto for c in (ajeno, revocado, "QRS-INVENTADO")), "ni el código ni datos personales"
@@ -350,9 +381,9 @@ def test_ca10_ninguna_via_lleva_a_confirmada_sin_un_qr_valido(backend, personas,
         with datos.sesion(personas[quien]) as s, pytest.raises(Prohibido):
             entregas.cambiar_estado(s, entrega, "confirmada")
     with datos.sesion(personas["entregador_a3"]) as s:  # el procedimiento alternativo tampoco confirma
-        assert entregas.confirmar_sin_qr(s, entrega, motivo="sin_qr", nota="No tiene el código.")["estado"] == "observada"
+        assert entregas.confirmar_sin_qr(s, entrega, motivo="sin_qr", nota="No tiene el código.")["estado"] == "reportada"
     assert "confirmada" not in {h["estado_nuevo"] for h in historial_de(personas, entrega)}
-    assert fila_de(personas, entrega)["estado"] == "observada"
+    assert fila_de(personas, entrega)["estado"] == "reportada"
 
 
 def test_ca15_un_entregador_no_ve_ni_escanea_ni_confirma_ni_mueve_entregas_ajenas(backend, personas, ids):
@@ -406,30 +437,62 @@ def test_ca21_el_aviso_lleva_solo_identificadores_opacos_y_un_rechazo_no_emite_n
 
 # ------------------------------------------------------- CA-14: sin QR
 
-def test_ca14_el_procedimiento_alternativo_pasa_por_reportada_y_queda_observada_sin_verificar(backend, personas, ids):
+def test_ca14_el_procedimiento_alternativo_deja_la_entrega_reportada_en_revision_sin_verificar(backend, personas, ids):
     visto = capturar()
     entrega = en_camino(ids)
     antes = confirmadas_por_zona(personas)
     with datos.sesion(personas["entregador_a3"]) as s:
         fila = entregas.confirmar_sin_qr(s, entrega, motivo="qr_ilegible", nota="  El QR está  borroso. ", clave_idempotencia="k-alt")
         assert entregas.confirmar_sin_qr(s, entrega, motivo="qr_ilegible", nota="otra", clave_idempotencia="k-alt") == fila
-    assert fila["estado"] == "observada"
-    historial = historial_de(personas, entrega)
-    assert [(h["estado_anterior"], h["estado_nuevo"]) for h in historial] == [("en_camino", "reportada"), ("reportada", "observada")]
-    assert {h["origen"] for h in historial} == {"confirmación alternativa"} and {h["motivo"] for h in historial} == {"qr_ilegible"}
-    assert historial[-1]["nota"] == "El QR está borroso."
-    assert visto == [("en_camino", "reportada"), ("reportada", "observada")]
+    assert fila["estado"] == "reportada"  # 107 CA-1: reportada, no observada
+    [evento] = historial_de(personas, entrega)
+    assert (evento["estado_anterior"], evento["estado_nuevo"]) == ("en_camino", "reportada")
+    assert (evento["origen"], evento["motivo"], evento["nota"]) == ("confirmación alternativa", "qr_ilegible", "El QR está borroso.")
+    assert visto == [("en_camino", "reportada")]
     assert confirmadas_por_zona(personas) == antes, "no figura como confirmada ni verificada"
-    assert probabilidad(personas, ids, "z1-07") == 0.0, "observada no suma al puntaje"
+    assert probabilidad(personas, ids, "z1-07") == pytest.approx(0.60), "reportada pesa medio, no alto"
     detalle = next(f for f in auditoria_de(personas, entrega) if f["accion"] == "entrega.confirmacion_alternativa")["detalle"]
-    assert detalle["origen"] == "confirmación alternativa" and "nota" not in detalle
+    assert detalle["origen"] == "confirmación alternativa" and detalle["de"] == "en_camino" and "nota" not in detalle
 
 
-def test_ca14_desde_reportada_agrega_un_solo_evento(backend, personas, ids):
+def test_ca14_desde_reportada_conserva_el_estado_y_agrega_el_reporte_al_historial(backend, personas, ids):
+    visto = capturar()
     entrega = UUID(ids.entrega("a2", "z1-06"))  # reportada, de Dos
     with datos.sesion(personas["entregador_a2"]) as s:
-        assert entregas.confirmar_sin_qr(s, entrega, motivo="sin_telefono", nota="No tiene celular.")["estado"] == "observada"
-    assert [(h["estado_anterior"], h["estado_nuevo"]) for h in historial_de(personas, entrega)] == [("reportada", "observada")]
+        assert entregas.confirmar_sin_qr(s, entrega, motivo="sin_telefono", nota="No tiene celular.")["estado"] == "reportada"
+    [evento] = historial_de(personas, entrega)
+    assert (evento["estado_anterior"], evento["estado_nuevo"]) == ("reportada", "reportada")
+    assert (evento["origen"], evento["motivo"], evento["nota"]) == ("confirmación alternativa", "sin_telefono", "No tiene celular.")
+    assert visto == [], "el estado no cambió: ningún aviso"
+
+
+def test_107_ca2_ca3_la_entrega_reportada_sin_qr_la_confirma_despues_el_qr_de_la_persona(backend, personas, ids):
+    entrega, otra = en_camino(ids), UUID(ids.entrega("a2", "z1-08"))
+    qr, ajeno = qr_de(personas, ids.b("z1-07")), qr_de(personas, ids.b("z1-08"))
+    antes = confirmadas_por_zona(personas)
+    with datos.sesion(personas["entregador_a3"]) as s:
+        entregas.confirmar_sin_qr(s, entrega, motivo="sin_qr", nota="No tiene el QR.")
+    # CA-3: el reporte solo no confirma, y reportada no es un estado final: la entidad la ve para revisarla (CA-4).
+    assert fila_de(personas, entrega)["estado"] == "reportada" and confirmadas_por_zona(personas) == antes
+    with datos.sesion(personas["entidad_a"]) as s:
+        assert {f["id"]: f["estado"] for f in entregas.lista_de_jornada(s, UUID(ids.j("a2")))}[str(entrega)] == "reportada"
+        reportadas = {f["id"] for f in entregas.listar_entregas(s, jornada_id=ids.j("a2")) if f["estado"] == "reportada"}
+    assert str(entrega) in reportadas
+    # CA-2: un QR ajeno o desconocido no la confirma; el de la persona correcta, sí.
+    with datos.sesion(personas["entregador_a3"]) as s:
+        for codigo in (ajeno, "QRS-INVENTADO"):
+            with pytest.raises(Conflicto) as e:
+                entregas.confirmar_con_qr(s, entrega, codigo)
+            assert str(e.value) == AJENO
+    assert fila_de(personas, entrega)["estado"] == "reportada"
+    with datos.sesion(personas["entregador_a3"]) as s:
+        assert entregas.confirmar_con_qr(s, entrega, qr)["estado"] == "confirmada"
+    assert [(h["estado_anterior"], h["estado_nuevo"]) for h in historial_de(personas, entrega)] == [
+        ("en_camino", "reportada"), ("reportada", "confirmada")]
+    assert historial_de(personas, entrega)[-1]["via"] == "qr"
+    assert total_confirmadas(personas) == sum(z["entregas"] for z in antes.values()) + 1
+    assert probabilidad(personas, ids, "z1-07") == pytest.approx(0.95)
+    assert fila_de(personas, str(otra))["estado"] == "asignada", "ninguna otra entrega se movió"
 
 
 def test_el_procedimiento_alternativo_pide_motivo_de_la_lista_nota_breve_y_un_estado_que_lo_admita(backend, personas, ids):
@@ -472,6 +535,8 @@ def test_ca20_se_sostiene_y_la_entrega_sigue_observada_sin_contar(backend, perso
     entrega = UUID(ids.entrega("a2", "z1-06"))
     with datos.sesion(personas["entregador_a2"]) as s:
         entregas.confirmar_sin_qr(s, entrega, motivo="sin_qr", nota="Sin QR.")
+    with datos.sesion(personas["entidad_a"]) as s:  # la entidad la revisa y la deja observada
+        assert entregas.cambiar_estado(s, entrega, "observada")["estado"] == "observada"
     visto.clear()
     with datos.sesion(personas["entidad_a"]) as s:
         assert entregas.resolver_observacion(s, entrega, resultado="se_sostiene", motivo="No hay evidencia.")["estado"] == "observada"
@@ -483,11 +548,12 @@ def test_ca20_se_sostiene_y_la_entrega_sigue_observada_sin_contar(backend, perso
     assert probabilidad(personas, ids, "z1-06") == 0.0
 
 
-def test_ca20_una_confirmacion_alternativa_desestimada_vuelve_a_reportada_y_nunca_a_confirmada(backend, personas, ids):
+def test_ca20_una_confirmacion_alternativa_observada_y_desestimada_vuelve_a_reportada_y_nunca_a_confirmada(backend, personas, ids):
     entrega = en_camino(ids)
     with datos.sesion(personas["entregador_a3"]) as s:
         entregas.confirmar_sin_qr(s, entrega, motivo="sin_telefono", nota="No tiene celular.")
     with datos.sesion(personas["entidad_a"]) as s:
+        entregas.cambiar_estado(s, entrega, "observada")
         assert entregas.resolver_observacion(s, entrega, resultado="se_desestima", motivo="Se verificó la entrega.")["estado"] == "reportada"
     assert fila_de(personas, entrega)["estado"] == "reportada"
     assert probabilidad(personas, ids, "z1-07") == pytest.approx(0.60)  # reportada pesa medio, no alto
@@ -625,6 +691,28 @@ def test_cl5_una_entrega_confirmada_que_el_beneficiario_reporta_deja_de_contar_c
     assert total_confirmadas(personas) == antes
 
 
+def test_107_ca2_la_persona_confirma_desde_su_celular_la_entrega_reportada_sin_qr(personas, ids):
+    entrega = entrega_de_juan(personas, ids)  # asignada a Entregador Uno
+    qr = qr_de(personas, ids.juan)
+    with datos.sesion(personas["entregador_a"]) as s:
+        entregas.cambiar_estado(s, entrega, "en_camino")
+        assert entregas.confirmar_sin_qr(s, entrega, motivo="sin_telefono", nota="El teléfono no prende.")["estado"] == "reportada"
+    with datos.sesion(personas["comerciante_a"]) as s:
+        assert [f["estado"] for f in entregas.mis_apoyos(s)] == ["reportada"]
+        assert entregas.aceptaciones_pendientes(s) == [], "sin escaneo del QR no hay nada que aceptar"
+        with pytest.raises(Conflicto, match="No hay un escaneo vigente"):
+            entregas.aceptar_confirmacion_como_beneficiario(s, entrega)
+    assert fila_de(personas, entrega)["estado"] == "reportada", "el reporte solo no confirma"
+    with datos.sesion(personas["entregador_a"]) as s:  # la persona está presente con su QR
+        entregas.escanear_qr(s, entrega, qr)
+    with datos.sesion(personas["comerciante_a"]) as s:
+        [pendiente] = entregas.aceptaciones_pendientes(s)
+        assert pendiente["estado"] == "reportada"
+        assert entregas.aceptar_confirmacion_como_beneficiario(s, entrega)["estado"] == "confirmada"
+    assert [(h["estado_anterior"], h["estado_nuevo"]) for h in historial_de(personas, entrega)] == [
+        ("asignada", "en_camino"), ("en_camino", "reportada"), ("reportada", "confirmada")]
+
+
 def test_cl8_reportar_una_entrega_ajena_o_inexistente_responde_que_no_existe(personas, ids):
     ajena = UUID(ids.entrega("a2", "z1-06"))  # reportada, de otra persona
     with datos.sesion(personas["comerciante_a"]) as s:
@@ -649,9 +737,12 @@ def test_las_rutas_del_entregador_recorren_el_escaneo_con_los_textos_del_issue(a
     tres, entrega = cab(personas["entregador_a3"]), ids.entrega("a2", "z1-07")
     base = f"/api/entregas/entregas/{entrega}"
     qr, ajeno = qr_de(personas, ids.b("z1-07")), qr_de(personas, ids.b("z1-08"))
-    for codigo in (ajeno, "no-existe"):
+    simulado = qr_simulado_de(personas, ids.b("z1-07"))  # 106 CA-1: el simulado válido recibe el mismo rechazo
+    for codigo in (ajeno, "no-existe", simulado):
         r = api.post(f"{base}/escaneo", json={"codigo_qr": codigo}, headers=tres)
         assert (r.status_code, r.json()["detail"]) == (409, AJENO)
+    r = api.post(f"{base}/confirmacion", json={"codigo_qr": simulado}, headers={**tres, "Idempotency-Key": "ruta-0"})
+    assert (r.status_code, r.json()["detail"]) == (409, AJENO) and simulado not in r.text
     escaneo = api.post(f"{base}/escaneo", json={"codigo_qr": qr}, headers=tres)
     assert escaneo.status_code == 200 and set(escaneo.json()) == {"negocio", "apoyo", "entidad"} and qr not in escaneo.text
     assert api.post(f"{base}/escaneo", json={"codigo_qr": qr}, headers=cab(personas["entregador_a2"])).status_code == 404  # CA-15
@@ -687,9 +778,14 @@ def test_las_rutas_de_la_alternativa_la_resolucion_y_el_entregador_desactivado(a
     entrega = ids.entrega("a2", "z1-07")
     r = api.post(f"/api/entregas/entregas/{entrega}/confirmacion-alternativa",
                  json={"motivo": "sin_qr", "nota": "No tiene el QR."}, headers=tres)
-    assert (r.status_code, r.json()["estado"]) == (200, "observada")
+    assert (r.status_code, r.json()["estado"]) == (200, "reportada")  # 107 CA-1
     assert api.post(f"/api/entregas/entregas/{entrega}/confirmacion-alternativa",
                     json={"motivo": "otro", "nota": "x"}, headers=tres).status_code == 422
+    historial = api.get(f"/api/entregas/entregas/{entrega}/historial", headers=alcaldia).json()["datos"]
+    assert [(h["estado_nuevo"], h["motivo"], h["nota"]) for h in historial] == [("reportada", "sin_qr", "No tiene el QR.")]
+    assert api.post(f"/api/entregas/entregas/{entrega}/resolucion",
+                    json={"resultado": "se_desestima", "motivo": "Aún no está observada."}, headers=alcaldia).status_code == 409
+    assert api.post(f"/api/entregas/entregas/{entrega}/estado", json={"estado": "observada"}, headers=alcaldia).json()["estado"] == "observada"
     resolucion = api.post(f"/api/entregas/entregas/{entrega}/resolucion",
                           json={"resultado": "se_desestima", "motivo": "Revisada."}, headers=alcaldia)
     assert (resolucion.status_code, resolucion.json()["estado"]) == (200, "reportada")

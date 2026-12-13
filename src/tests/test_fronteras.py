@@ -247,8 +247,12 @@ REALES = {
         "registrar_negocio", "listar_negocios", "conteos_por_zona",
         "campos_del_registro", "validar_registro", "confirmar_registro_de_canal",
         "qr_vigente", "emitir_qr", "revocar_qr", "resolver_qr", "emitir_qr_al_registrar", "qr_del_comerciante",
+        "obtener_negocio",  # para el cruce de oferta (ADR 0016)
     },
     "observatorio": {"listar_zonas", "obtener_zona"},
+    "oferta": {  # reales desde su creación (ADR 0016)
+        "listar_ofertas", "obtener_oferta", "ofertas_posibles_para", "confirmar_aviso", "anular_aviso", "listar_avisos",
+    },
     "entregas": {  # reales desde el #18
         "crear_programa", "crear_jornada", "asignar_entregador", "asignar_entregador_a_varias",
         "quitar_de_jornada", "cancelar_jornada", "candidatos_de_jornada", "incluir_en_jornada", "mis_entregas",
