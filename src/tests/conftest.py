@@ -217,6 +217,7 @@ ARCHIVOS_CI_API = frozenset({
     "test_seudonimo.py",
     "test_registro_qr.py",
     "test_seguimiento.py",
+    "test_telegram_documento.py",
     "test_marca_postgres.py",
     "test_sesion.py",
     "test_enlace.py",

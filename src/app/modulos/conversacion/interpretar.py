@@ -19,6 +19,13 @@ SINONIMOS_AFECTACION: Mapping[str, tuple[str, ...]] = {
     "equipos_danados": ("equipo", "herramienta", "maquina", "nevera", "horno", "vitrina", "computador"),
     "perdida_ingresos": ("ingreso", "ventas", "no he podido vender", "no puedo vender", "sin trabajar", "cerrado"),
 }
+SINONIMOS_DOCUMENTO: Mapping[str, tuple[str, ...]] = {
+    "CC": ("cc", "c c", "cedula", "cedula de ciudadania"),
+    "CE": ("ce", "c e", "cedula de extranjeria"),
+    "TI": ("ti", "t i", "tarjeta de identidad"),
+    "PA": ("pa", "p a", "pasaporte"),
+    "PPT": ("ppt", "p p t", "permiso por proteccion temporal"),
+}
 SINONIMOS_NECESIDAD: Mapping[str, tuple[str, ...]] = {
     "reparacion_local": ("reparar el local", "reparacion", "arreglar el local", "reconstruir"),
     "inventario_materia_prima": ("materia prima", "surtir", "inventario"),
@@ -85,6 +92,24 @@ def necesidades(texto: str, catalogo: Sequence[Mapping[str, str]]) -> list[str]:
 
 def solo_cifras(texto: str) -> str:
     return re.sub(r"\D", "", texto or "")
+
+
+def documento(texto: str, tipos: Sequence[Mapping[str, str]]) -> tuple[str | None, str | None]:
+    """Tipo y número de documento en un solo mensaje ("CC 12345678", "cédula 123...")."""
+    t = normalizar(texto)
+    hallados: list[str] = []
+    for item in tipos:
+        codigo = str(item.get("codigo", "")).upper()
+        claves = (
+            normalizar(codigo),
+            normalizar(item.get("etiqueta", "")),
+            *(normalizar(s) for s in SINONIMOS_DOCUMENTO.get(codigo, ())),
+        )
+        if any(c and re.search(rf"(?<!\w){re.escape(c)}(?!\w)", t) for c in claves):
+            hallados.append(codigo)
+    tipo = hallados[0] if len(hallados) == 1 else None
+    numero = solo_cifras(texto)
+    return tipo, numero if len(numero) >= 3 else None
 
 
 def texto_libre(texto: str, maximo: int = 150) -> str | None:

@@ -62,12 +62,12 @@ PREGUNTAS = {
     "telefono": "¿A qué número de celular lo podemos contactar?",
     "clave": "Cree una clave de 6 dígitos para entrar después a TRAZA. Escríbala en el campo de clave.",
     "clave_confirmacion": "Escriba de nuevo la clave de 6 dígitos para confirmarla.",
-    "tipo_documento": "Escoja el tipo de documento en su campo.",
-    "numero_documento": "Escriba el número de documento en su campo.",
+    "tipo_documento": "Escriba el tipo de documento: CC, CE, TI, PA o PPT.",
+    "numero_documento": "Escriba el número de documento, solo los dígitos.",
 }
 
 MENSAJE_SENSIBLE_RETIRADO = (
-    "Por seguridad, su documento o su clave no se toman de un mensaje: cada uno se escribe en su propio campo."
+    "Por seguridad, su documento o su clave no se toman de un mensaje libre: se los pediremos en un paso aparte."
 )
 MENSAJE_EXTRACCION_CAIDA = "El asistente no respondió. Seguimos campo por campo; lo que ya nos contó se conserva."
 MENSAJE_BIENVENIDA_IA = (
@@ -182,7 +182,8 @@ def _leer_campo(campo: str, texto: str, estado: dict[str, Any], ctx: Contexto) -
     if campo in ("clave", "clave_confirmacion"):
         return interpretar.solo_cifras(texto) or None
     if campo == "tipo_documento":
-        return (texto or "").strip().upper() or None
+        tipo, _ = interpretar.documento(texto, cat.get("tipos_documento", ()))
+        return tipo
     return interpretar.texto_libre(texto, 500 if campo == "detalle_libre" else 150)
 
 
@@ -239,6 +240,18 @@ def recibir_texto(estado: dict[str, Any], texto: str, ctx: Contexto) -> dict[str
         return estado
 
     corrigiendo = fase == FASE_RESUMEN
+    if pendiente == "tipo_documento" and not corrigiendo:
+        # En Telegram o WhatsApp no hay un campo aparte: la persona suele escribir
+        # "CC 12345678" en un solo mensaje. Se toman los dos datos si vienen.
+        tipo, numero = interpretar.documento(texto, ctx.catalogo.get("tipos_documento", ()))
+        if tipo:
+            _fijar(estado, "tipo_documento", tipo)
+        if numero:
+            _fijar(estado, "numero_documento", numero)
+        if not (tipo or numero):
+            estado["error_pendiente"] = "No entendimos el tipo de documento. Escriba CC, CE, TI, PA o PPT."
+        _avanzar(estado, ctx)
+        return estado
     if pendiente in SENSIBLES and not corrigiendo:
         _fijar(estado, pendiente, _leer_campo(pendiente, texto, estado, ctx))
     else:
@@ -323,6 +336,13 @@ def _siguiente(estado: dict[str, Any], errores: Mapping[str, str]) -> tuple[str 
             continue
         if campo in errores:
             return campo, errores[campo] if campos.get(campo) else None
+    # El beneficiario exige documento (la base guarda solo el seudónimo). El
+    # contrato lo marca opcional para no bloquear canales antiguos, pero el
+    # motor lo pide antes del resumen: sin él, la confirmación no puede guardar.
+    if not campos.get("tipo_documento"):
+        return "tipo_documento", None
+    if not campos.get("numero_documento"):
+        return "numero_documento", None
     return None, None
 
 
