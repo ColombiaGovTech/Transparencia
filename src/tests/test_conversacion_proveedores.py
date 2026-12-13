@@ -25,6 +25,7 @@ from app.modulos.conversacion import (
     canal_mensajeria,
     capacidades,
     configuracion,
+    kapso,
     proveedores,
     rutas,
     telegram,
@@ -208,6 +209,7 @@ def test_seleccion_canal_mensajeria(monkeypatch: pytest.MonkeyPatch):
 
     # Con canal_mensajeria=telegram (vigente), WhatsApp responde 503 incluso si tuviera credenciales.
     monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: "telegram")
+    monkeypatch.setattr(canal_mensajeria, "canales_activos", lambda: frozenset({"telegram"}))
     monkeypatch.setattr(
         whatsapp,
         "configuracion_whatsapp",
@@ -218,6 +220,7 @@ def test_seleccion_canal_mensajeria(monkeypatch: pytest.MonkeyPatch):
 
     # Al cambiar canal_mensajeria=whatsapp en configuración (sin tocar código), WhatsApp se activa y Telegram se apaga.
     monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: "whatsapp")
+    monkeypatch.setattr(canal_mensajeria, "canales_activos", lambda: frozenset({"whatsapp"}))
     monkeypatch.setattr(
         telegram,
         "configuracion_telegram",
@@ -233,6 +236,28 @@ def test_seleccion_canal_mensajeria(monkeypatch: pytest.MonkeyPatch):
     assert r_verify.text == "reto-42"
 
 
+def test_telegram_y_whatsapp_por_kapso_pueden_estar_activos_a_la_vez(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("TRAZA_CANAL_MENSAJERIA", "telegram,whatsapp")
+    assert canal_mensajeria.canales_activos() == frozenset({"telegram", "whatsapp"})
+    assert canal_mensajeria.canal_habilitado("telegram") is True
+    assert canal_mensajeria.canal_habilitado("whatsapp") is True
+    assert canal_mensajeria.canal_habilitado("kapso") is True  # alias técnico
+    assert canal_mensajeria.canal_activo() == "telegram"
+
+    monkeypatch.setattr(
+        telegram,
+        "configuracion_telegram",
+        lambda: telegram.ConfiguracionTelegram(bot_token="123456:token-ok", webhook_secret="sec-ok"),
+    )
+    monkeypatch.setattr(
+        kapso,
+        "configuracion_kapso",
+        lambda: kapso.ConfiguracionKapso(api_key="llave-ok", phone_number_id="1", webhook_secret="secreto-ok"),
+    )
+    assert telegram.AdaptadorTelegram().activo_para_webhook() is True
+    assert kapso.AdaptadorKapso().activo_para_webhook() is True
+
+
 @pytest.mark.parametrize("canal", ["telegram", "whatsapp"])
 def test_contrato_adaptadores_mensajeria(
     canal: str, monkeypatch: pytest.MonkeyPatch
@@ -241,6 +266,7 @@ def test_contrato_adaptadores_mensajeria(
     rutas._SESIONES_MENSAJERIA.clear()
     rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
     monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: canal)
+    monkeypatch.setattr(canal_mensajeria, "canales_activos", lambda: frozenset({canal}))
     enviados: list[tuple[str, str]] = []
 
     if canal == "telegram":
@@ -325,6 +351,7 @@ def test_webhook_telegram_http_503_403_200_e_idempotencia(monkeypatch: pytest.Mo
     rutas._SESIONES_MENSAJERIA.clear()
     rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
     monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: "telegram")
+    monkeypatch.setattr(canal_mensajeria, "canales_activos", lambda: frozenset({"telegram"}))
     cliente = TestClient(app)
 
     monkeypatch.setattr(telegram, "configuracion_telegram", lambda: telegram.ConfiguracionTelegram())

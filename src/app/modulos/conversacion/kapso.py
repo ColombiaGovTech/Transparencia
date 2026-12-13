@@ -423,7 +423,7 @@ class AdaptadorKapso:
     """
 
     canal = "whatsapp"
-    seleccion = "kapso"
+    seleccion = "whatsapp"
 
     def __init__(self, config: ConfiguracionKapso | None = None) -> None:
         self._config_fija = config
@@ -433,7 +433,7 @@ class AdaptadorKapso:
         return self._config_fija if self._config_fija is not None else configuracion_kapso()
 
     def activo_para_webhook(self) -> bool:
-        return canal_mensajeria.canal_activo() == self.seleccion and self._cfg().webhook_activo
+        return canal_mensajeria.canal_habilitado(self.seleccion) and self._cfg().webhook_activo
 
     def secreto_sesion(self) -> str:
         return self._cfg().webhook_secret
