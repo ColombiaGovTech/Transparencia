@@ -8,13 +8,15 @@ Juan, su documento, su teléfono, su negocio y el archivo de la fundación son f
 
 Mientras la autenticación real del issue [03] (#12) no exista, cada persona entra con la sesión simulada: las cabeceras `X-Traza-Usuario`, `X-Traza-Organizacion` y `X-Traza-Rol` ([nucleo/sesion.py](../../src/app/nucleo/sesion.py)). Las personas son las de la semilla ([datos_simulados](../../src/app/datos_simulados/)).
 
-| Persona | Rol | Organización | Pantalla de entrada |
+| Persona | Rol | Organización | Área de la interfaz |
 |---|---|---|---|
-| Juan Comerciante (FICTICIO) | comerciante | Alcaldía Ficticia de Cali | `#/comerciante/mi-registro` |
-| Analista Alcaldía (FICTICIO) | entidad | Alcaldía Ficticia de Cali | `#/entidad/registros-ayuda` |
-| Analista Fundación (FICTICIO) | entidad | Fundación Esperanza Ficticia | `#/entidad/registros-ayuda` |
-| Entregador Uno (FICTICIO) | entregador | Alcaldía Ficticia de Cali | `#/entregador/mis-entregas` |
+| Juan Comerciante (FICTICIO) | comerciante | Alcaldía Ficticia de Cali | comerciante: mi registro |
+| Analista Alcaldía (FICTICIO) | entidad | Alcaldía Ficticia de Cali | entidad: registros de ayuda |
+| Analista Fundación (FICTICIO) | entidad | Fundación Esperanza Ficticia | entidad: registros de ayuda |
+| Entregador Uno (FICTICIO) | entregador | Alcaldía Ficticia de Cali | entregador: mis entregas |
 | Admin Alcaldía (FICTICIO) | admin | Alcaldía Ficticia de Cali | auditoría |
+
+La interfaz se construye en `frontend/` y consume la API con `VITE_API_BASE_URL`; las pantallas se nombran por área y función porque sus rutas las fija el PR que reincorpora las áreas.
 
 Los issues llevan dos números: el de la spec entre corchetes, que usan los contratos (`[09]`), y el de GitHub (`#15`).
 
@@ -26,7 +28,7 @@ Las rutas de escritura no están fijadas en ningún issue. Las de la tabla son l
 |---|---|---|---|---|---|
 | 0 | Corte público antes de empezar | Ciudadano, observatorio público | `GET /api/observatorio/cifras` (sin sesión) | la misma | [14] #20 |
 | 1 | Juan se registra por chat y envía un audio con los daños de su local; confirma el resumen | Juan, chat web (pantalla nueva del área comerciante) | `POST /api/registro/registros` | `GET /api/identidad/beneficiarios/{id}` como Juan; `GET /api/registro/negocios` como entidad | [05] #13, [06] #23, [03] #12 |
-| 2 | Recibe su perfil y su QR | Juan, `#/comerciante/mi-registro` | `POST /api/identidad/beneficiarios/{id}/qr` | el QR resuelve a Juan y no contiene documento, teléfono, nombre ni id | [07] #24 |
+| 2 | Recibe su perfil y su QR | Juan, área comerciante, mi registro | `POST /api/identidad/beneficiarios/{id}/qr` | el QR resuelve a Juan y no contiene documento, teléfono, nombre ni id | [07] #24 |
 | 3a | La fundación sube su archivo sin adaptarlo | Analista Fundación, área entidad (pantalla de importación nueva) | `POST /api/ingesta/importaciones` (multipart) | `GET /api/ingesta/registros-ayuda` sin columnas sensibles | [09] #15 |
 | 3b | El motor propone que Juan aparece con un kit de alimentos | Analista Fundación, revisión de coincidencias | `GET /api/conciliacion/importaciones/{id}/coincidencias` | banda muy alta o media | [10] #16 |
 | 3c | Una persona confirma la coincidencia | Analista Fundación | `POST /api/conciliacion/coincidencias/{id}/resolucion` | auditoría | [10] #16 |
@@ -34,7 +36,7 @@ Las rutas de escritura no están fijadas en ningún issue. Las de la tabla son l
 | 4a | La alcaldía crea una jornada de kits de recuperación en `CALI-001` | Analista Alcaldía, área entidad | `POST /api/entregas/jornadas` | `GET /api/entregas/jornadas/{id}` | [12] #18 |
 | 4b | La lista sale ordenada por puntaje y Juan queda arriba | Analista Alcaldía | `GET /api/entregas/jornadas/{id}/candidatos` | nadie queda excluido; ninguno tiene menor puntaje que Juan | [12] #18, [11] #17 |
 | 4c | La alcaldía incluye a Juan | Analista Alcaldía | `POST /api/entregas/jornadas/{id}/entregas` | `GET /api/entregas/entregas/{id}` en estado programada | [12] #18 |
-| 5 | Asigna un entregador; el entregador lo ve en su lista | Analista Alcaldía; Entregador Uno, `#/entregador/mis-entregas` | `POST /api/entregas/entregas/{id}/entregador` | `GET /api/entregas/entregas` como entregador: la ve asignada y no ve ajenas | [12] #18 |
+| 5 | Asigna un entregador; el entregador lo ve en su lista | Analista Alcaldía; Entregador Uno, área entregador, mis entregas | `POST /api/entregas/entregas/{id}/entregador` | `GET /api/entregas/entregas` como entregador: la ve asignada y no ve ajenas | [12] #18 |
 | 6 | El entregador inicia la ruta | Entregador Uno | `POST /api/entregas/entregas/{id}/estado` | estado en camino; el mapa operativo es diferenciador | [13] #19; mapa [16] #21 |
 | 7 | Juan recibe el aviso de proximidad | Juan, chat web | ninguna | se omite; el guion salta al 8 | diferenciador sin issue |
 | 8 | Se escanea el QR y se confirma | Entregador Uno con la cámara; Juan acepta | `POST /api/entregas/entregas/{id}/confirmacion` con `Idempotency-Key` | QR ajeno rechazado; estado confirmada; un segundo intento no agrega eventos; sube el puntaje de recuperación; auditoría con cadena íntegra | [13] #19, [15] #25 |
