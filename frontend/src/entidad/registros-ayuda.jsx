@@ -2,6 +2,7 @@
 // organización de la sesión (#14 CA-2); sin importaciones, la pantalla lo dice (CL-4).
 import { TablaDeDatos } from "../comun/ui/tabla.jsx";
 import { TEXTOS } from "./roles.js";
+import { Encabezado } from "./encabezado.jsx";
 
 const columnas = [
   { clave: "fecha", titulo: "Fecha", tipo: "fecha" },
@@ -14,5 +15,10 @@ const columnas = [
 ];
 
 export default function RegistrosAyuda() {
-  return <TablaDeDatos titulo="Registros de ayuda" singular="Registro de ayuda" endpoint="/api/ingesta/registros-ayuda" columnas={columnas} vacio={TEXTOS.vacio} />;
+  return (
+    <>
+      <Encabezado titulo="Registros de ayuda">Ayudas que la organización ya entregó, según sus archivos importados. Sirven para el puntaje de recepción previa.</Encabezado>
+      <TablaDeDatos titulo="Registros de ayuda" singular="Registro de ayuda" endpoint="/api/ingesta/registros-ayuda" columnas={columnas} vacio={TEXTOS.vacio} mostrarTitulo={false} />
+    </>
+  );
 }

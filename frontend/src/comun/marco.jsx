@@ -60,7 +60,10 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
 
   // Quien ya tiene sesión no necesita registrarse: esas áreas salen del menú (la dirección sigue
   // funcionando). Con sesión, lo propio va primero y lo público después de una regla.
+  const publico = !sesion; // lo público lleva encabezado mínimo, sin menú lateral en escritorio
   const enMenu = (sesion ? areas.filter((a) => !a.soloSinSesion) : areas)
+    .map((a) => ({ ...a, paginas: a.paginas.filter((p) => p.enMenu !== false) }))
+    .filter((a) => a.paginas.length > 0)
     .map((a, i) => ({ a, i }))
     .sort((x, y) => (sesion ? Number(!!x.a.publica) - Number(!!y.a.publica) : 0) || x.i - y.i)
     .map(({ a }) => a);
@@ -83,7 +86,7 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
         Saltar al contenido
       </a>
       <header ref={franja} className="franja sticky top-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-2 bg-tinta px-4 py-2 text-inverso">
-        <Boton ref={botonMenu} variante="franja" aria-controls="menu" aria-expanded={!plegado} onClick={alternar}>
+        <Boton ref={botonMenu} variante="franja" className={publico ? "md:hidden" : undefined} aria-controls="menu" aria-expanded={!plegado} onClick={alternar}>
           Menú
         </Boton>
         <span className="inline-flex items-center gap-2 text-base font-semibold tracking-[0.2em]">
@@ -95,6 +98,30 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
           <span className="max-md:hidden">{ROTULO}</span>
         </span>
         {ENTORNO !== "production" && <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs max-md:hidden">Entorno: {ENTORNO}</span>}
+        {publico && (
+          <nav aria-label="Secciones públicas" className="ml-auto flex items-center gap-1 max-md:hidden">
+            {enMenu.flatMap((area) =>
+              area.paginas.map((p) => {
+                const esActual = area.id === actual?.areaId && p.ruta === actual?.paginaId;
+                return (
+                  <a
+                    key={`${area.id}-${p.ruta}`}
+                    href={`#/${area.id}/${p.ruta}`}
+                    aria-current={esActual ? "page" : undefined}
+                    className={cn("inline-flex min-h-11 items-center rounded-pildora px-4 text-sm text-inverso no-underline hover:bg-inverso hover:text-tinta", esActual && "underline decoration-cielo decoration-2 underline-offset-8")}
+                  >
+                    {p.titulo}
+                  </a>
+                );
+              }),
+            )}
+            {actual?.areaId !== "entrada" && (
+              <Boton variante="franja" asChild className="ml-2">
+                <a href="#/entrada">Entrar</a>
+              </Boton>
+            )}
+          </nav>
+        )}
         {sesion && (
           <span className="ml-auto text-sm max-md:hidden">
             {sesion.nombre} · {nombreDeRol(sesion.rol)}
@@ -110,6 +137,7 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
           hidden={plegado}
           className={cn(
             "w-72 shrink-0 border-r border-regla bg-panel p-4",
+            publico && "md:hidden",
             "max-md:fixed max-md:bottom-0 max-md:left-0 max-md:top-[var(--alto-franja)] max-md:z-40 max-md:w-[min(18rem,85vw)] max-md:overflow-y-auto max-md:border-tinta",
           )}
         >

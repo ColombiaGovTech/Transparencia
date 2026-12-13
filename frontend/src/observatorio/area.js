@@ -8,6 +8,6 @@ export default {
   publica: true,
   paginas: [
     { ruta: "cifras", titulo: "Cifras por zona", endpoint: "/api/observatorio/cifras", cargar: () => import("./cifras.jsx") },
-    { ruta: "estado", titulo: "Estado de la API", endpoint: "/api/health", cargar: () => import("./estado.jsx") },
+    { ruta: "estado", titulo: "Estado de la API", endpoint: "/api/health", enMenu: false, cargar: () => import("./estado.jsx") }, // técnica: la dirección funciona, el menú no la ofrece
   ],
 };

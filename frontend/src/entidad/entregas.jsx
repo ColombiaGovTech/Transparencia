@@ -136,7 +136,7 @@ export default function Entregas() {
                     </p>
                     <p className="m-0 mt-1 text-sm text-secundario">
                       {f.jornada ?? `Jornada ${abreviarCodigo(f.jornada_id)}`}
-                      {f.zona && ` · ${f.zona}`} · <span className="cifras">Entrega {abreviarCodigo(f.id)}</span>
+                      {f.zona && ` · ${f.zona}`}
                     </p>
                     {f.clave === "cancelada" && f.anulado_motivo && <p className="m-0 text-sm text-secundario">Motivo: {f.anulado_motivo}</p>}
                   </div>

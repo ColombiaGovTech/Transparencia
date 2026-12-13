@@ -10,6 +10,13 @@ import { cn } from "../comun/ui/cn.js";
 // Fondos del selector de capas: las mismas teselas de OpenStreetMap (ADR 0009), en gris para que
 // los datos en cielo se lean primero, o a color. Sin satélite: el ADR no lo admite.
 const ATRIBUCION = '&copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a>';
+// El botón que despliega el selector llega de Leaflet con título en inglés y sin nombre accesible.
+function nombrarSelector(control) {
+  const boton = control.getContainer().querySelector(".leaflet-control-layers-toggle");
+  boton?.setAttribute("aria-label", "Capas del mapa");
+  boton?.setAttribute("title", "Capas del mapa");
+}
+
 function fondos(maxZoom) {
   const url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
   return {
@@ -46,7 +53,7 @@ export default function MapaOperativo({ items, seleccion, alSeleccionar }) {
       grupos.current[clave].nombre = nombre;
     }
     const capas = Object.fromEntries(Object.values(grupos.current).map((g) => [g.nombre, g]));
-    L.control.layers(base, capas, { collapsed: true, position: "topright" }).addTo(m);
+    nombrarSelector(L.control.layers(base, capas, { collapsed: true, position: "topright" }).addTo(m));
     L.control.scale({ imperial: false }).addTo(m);
     m.setView([3.4516, -76.532], 13);
     mapa.current = m;

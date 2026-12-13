@@ -5,9 +5,9 @@ import { Boton } from "../comun/ui/boton.jsx";
 import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
 import { cn } from "../comun/ui/cn.js";
 import { ContenidoDeDialogo, Dialogo } from "../comun/ui/dialogo.jsx";
-import { Aviso, Cargando, Vacio } from "../comun/ui/estado.jsx";
+import { Aviso, Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
-import { formatearFecha } from "../comun/formato.js";
+import { formatearFecha, formatearFechaHora } from "../comun/formato.js";
 import { Encabezado } from "../comun/ui/encabezado.jsx";
 
 function claveIdem() {
@@ -26,6 +26,8 @@ export default function MiRegistro() {
   const [aviso, setAviso] = useState(null);
   const [motivoRevocar, setMotivoRevocar] = useState("");
   const [revocando, setRevocando] = useState(false);
+  const [fallos, setFallos] = useState({});
+  const [consultadoEn, setConsultadoEn] = useState(null);
   const botonRevocar = useRef(null);
   const [enviando, setEnviando] = useState(false);
   const [reporteAbierto, setReporteAbierto] = useState(null);
@@ -36,14 +38,19 @@ export default function MiRegistro() {
     setCargando(true);
     setError(null);
     try {
+      // Cada consulta por separado: una caída de red no puede leerse como "no tiene QR" ni
+      // como "no tiene apoyos". Lo que falló se dice y se ofrece Reintentar.
+      const fallo = {};
       const [infoQr, listaPend, listaApoyos] = await Promise.all([
-        obtener("/api/registro/mi-qr").catch(() => null),
-        obtener("/api/entregas/mis-apoyos/pendientes").catch(() => ({ datos: [] })),
-        obtener("/api/entregas/mis-apoyos").catch(() => ({ datos: [] })),
+        obtener("/api/registro/mi-qr").catch((e) => ((fallo.qr = e), null)),
+        obtener("/api/entregas/mis-apoyos/pendientes").catch((e) => ((fallo.pendientes = e), null)),
+        obtener("/api/entregas/mis-apoyos").catch((e) => ((fallo.apoyos = e), null)),
       ]);
-      setQr(infoQr);
-      setPendientes(listaPend?.datos ?? []);
-      setApoyos(listaApoyos?.datos ?? []);
+      setFallos(fallo);
+      if (!fallo.qr) setQr(infoQr);
+      if (!fallo.pendientes) setPendientes(listaPend?.datos ?? []);
+      if (!fallo.apoyos) setApoyos(listaApoyos?.datos ?? []);
+      setConsultadoEn(new Date().toISOString());
     } catch (e) {
       setError(e.message || "No se pudo cargar su información.");
     } finally {
@@ -133,6 +140,11 @@ export default function MiRegistro() {
         <Cargando mensaje="Cargando su QR y sus apoyos" />
       ) : (
         <>
+          {fallos.pendientes && (
+            <Aviso titulo="No pudimos revisar si tiene entregas por confirmar." tono="alarma" rol="alert">
+              <Boton variante="secundario" className="mt-2" onClick={cargar}>Reintentar</Boton>
+            </Aviso>
+          )}
           {pendientes.length > 0 && (
             <section aria-labelledby="titulo-pendientes" className="mb-10 border-t-2 border-cielo pt-3">
               <h2 id="titulo-pendientes" className="mt-0 text-lg">Entregas por confirmar</h2>
@@ -146,9 +158,37 @@ export default function MiRegistro() {
                         {p.entidad} · {p.negocio}
                       </p>
                     </div>
-                    <Boton onClick={() => aceptarEntrega(p.id)} enviando={enviando}>
-                      {enviando ? "Guardando" : "Sí, la recibí"}
-                    </Boton>
+                    <div className="flex flex-wrap gap-2">
+                      <Boton onClick={() => aceptarEntrega(p.id)} enviando={enviando}>
+                        {enviando ? "Guardando" : "Sí, la recibí"}
+                      </Boton>
+                      {p.estado === "reportada" ? (
+                      <Boton
+                        variante="secundario"
+                        aria-expanded={reporteAbierto === p.id}
+                        onClick={() => {
+                          setMotivoObs("no_recibi");
+                          setReporteAbierto(reporteAbierto === p.id ? null : p.id);
+                        }}
+                      >
+                        No la recibí
+                      </Boton>
+                      ) : (
+                        <p className="m-0 w-full text-sm text-secundario">Si no la recibió, dígaselo al entregador: él la deja en revisión.</p>
+                      )}
+                    </div>
+                    {reporteAbierto === p.id && (
+                      <form onSubmit={(e) => enviarObservacion(e, p.id)} className="grid w-full gap-4 bg-hundido p-3">
+                        <Campo etiqueta="Cuéntenos qué pasó" ayuda="La entrega queda en revisión; la revisará una persona de la entidad.">
+                          {(c) => <Entrada {...c} required maxLength={280} value={notaObs} onChange={(e) => setNotaObs(e.target.value)} />}
+                        </Campo>
+                        <div>
+                          <Boton type="submit" variante="alarma" enviando={enviando}>
+                            {enviando ? "Guardando" : "Enviar: no la recibí"}
+                          </Boton>
+                        </div>
+                      </form>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -157,7 +197,9 @@ export default function MiRegistro() {
 
           <section aria-labelledby="titulo-qr" className="mb-10">
             <h2 id="titulo-qr" className="mt-0 text-lg">Mi código QR</h2>
-            {qr?.estado === "vigente" && qr?.codigo ? (
+            {fallos.qr && !qr ? (
+              <ErrorDeCarga error={fallos.qr} alReintentar={cargar} />
+            ) : qr?.estado === "vigente" && qr?.codigo ? (
               <div className="grid justify-items-start gap-3">
                 {qr.svg && (
                   <div
@@ -200,7 +242,9 @@ export default function MiRegistro() {
 
           <section aria-labelledby="titulo-apoyos">
             <h2 id="titulo-apoyos" className="mt-0 text-lg">Mis apoyos</h2>
-            {apoyos.length === 0 ? (
+            {fallos.apoyos && apoyos.length === 0 ? (
+              <ErrorDeCarga error={fallos.apoyos} alReintentar={cargar} />
+            ) : apoyos.length === 0 ? (
               <Vacio>Todavía no tiene entregas registradas en Mis apoyos.</Vacio>
             ) : (
               <ul className="m-0 list-none border-t border-tinta p-0">
@@ -248,6 +292,7 @@ export default function MiRegistro() {
               </ul>
             )}
           </section>
+          {consultadoEn && <Procedencia>Datos ficticios. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).</Procedencia>}
         </>
       )}
     </div>

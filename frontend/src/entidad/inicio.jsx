@@ -100,8 +100,8 @@ function Atencion({ rol }) {
         {filas.map((f, i) => (
           <div key={f.titulo} className={"grid content-between gap-2 border-regla py-3 sm:px-4 " + (i > 0 ? "max-sm:border-t sm:border-l" : "")}>
             <dt className="text-sm text-secundario">{f.titulo}</dt>
-            <dd className="m-0">
-              <span className="cifras block text-xl font-semibold">{f.valor}</span>
+            <dd className="m-0 flex flex-wrap items-baseline gap-x-3">
+              <span className="cifras text-lg font-semibold">{f.valor}</span>
               <a href={`#/entidad/${f.destino}`} className="inline-flex min-h-11 items-center text-sm text-cielo-tinta">
                 {f.accion}
               </a>

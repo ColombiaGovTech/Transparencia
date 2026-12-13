@@ -16,6 +16,13 @@ import { CLASES, claseDe, DATO_PROTEGIDO, textoDeCifra, tipoDeCifra } from "./ci
 // Fondos del selector de capas: las mismas teselas de OpenStreetMap (ADR 0009), en gris para que
 // los datos en cielo se lean primero, o a color. Sin satélite: el ADR no lo admite.
 const ATRIBUCION = '&copy; <a href="https://www.openstreetmap.org/copyright">colaboradores de OpenStreetMap</a>';
+// El botón que despliega el selector llega de Leaflet con título en inglés y sin nombre accesible.
+function nombrarSelector(control) {
+  const boton = control.getContainer().querySelector(".leaflet-control-layers-toggle");
+  boton?.setAttribute("aria-label", "Capas del mapa");
+  boton?.setAttribute("title", "Capas del mapa");
+}
+
 function fondos(maxZoom) {
   const url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
   return {
@@ -29,12 +36,19 @@ const ENFOCABLES = 'a[href], button:not([disabled]), select, input, [tabindex]:n
 function estilo(valor) {
   const tipo = tipoDeCifra(valor);
   const clase = claseDe(valor);
+  // Menos de 5, dato protegido y sin dato se distinguen por trazo y relleno, no solo por color.
+  const NO_NUMERO = {
+    menos: { fillColor: "#eaf6fd", fillOpacity: 0.7, dashArray: "4 4" },
+    protegido: { fillColor: "#ffffff", fillOpacity: 0.5, dashArray: "1 5" },
+    "sin-dato": { fillColor: "#ffffff", fillOpacity: 0, dashArray: "8 4" },
+  };
   return {
     color: "#0b6a9a",
     weight: 1.5,
-    fillOpacity: tipo === "numero" ? 0.6 : 0.15,
+    fillOpacity: 0.6,
     fillColor: clase?.relleno ?? "#ffffff",
-    dashArray: tipo === "numero" ? null : "4 4",
+    dashArray: null,
+    ...(tipo === "numero" ? {} : NO_NUMERO[tipo]),
   };
 }
 
@@ -74,6 +88,7 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
     const base = fondos(18);
     base["Calles en gris"].addTo(m);
     selector.current = L.control.layers(base, {}, { collapsed: true, position: "topright" }).addTo(m);
+    nombrarSelector(selector.current);
     L.control.scale({ imperial: false }).addTo(m);
     ajustarTacto(m, false);
     mapa.current = m;
@@ -209,8 +224,16 @@ export default function Mapa({ geojson, zonas, metrica, ciudad, seleccion, alSel
           </li>
         ))}
         <li className="flex items-center gap-2">
-          <span aria-hidden="true" className="inline-block size-4 border border-dashed border-tinta bg-panel" />
-          menos de 5, {DATO_PROTEGIDO.toLowerCase()} o sin dato
+          <span aria-hidden="true" className="inline-block size-4 border border-dashed border-cielo-tinta bg-cielo-fondo" />
+          menos de 5
+        </li>
+        <li className="flex items-center gap-2">
+          <span aria-hidden="true" className="inline-block size-4 border border-dotted border-cielo-tinta bg-panel" />
+          {DATO_PROTEGIDO.toLowerCase()}
+        </li>
+        <li className="flex items-center gap-2">
+          <span aria-hidden="true" className="inline-block size-4 border border-dashed border-control" />
+          sin dato
         </li>
       </ul>
     </figure>

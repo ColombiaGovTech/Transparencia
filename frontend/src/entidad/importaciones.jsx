@@ -6,13 +6,14 @@ import { formatearFechaHora, formatearNumero } from "../comun/formato.js";
 import { sesionActual } from "../comun/sesion.js";
 import { usarConsulta } from "../comun/usar-consulta.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
+import { Aviso, Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { Encabezado } from "./encabezado.jsx";
 import {
   agruparPorArchivo, CAMPOS_DESTINO, rotuloDelCampo, CERTEZA_MAXIMA, camposDelEnvio, mapeoInicial, RUTA_IMPORTAR, RUTA_PREVIA,
 } from "./importaciones-datos.js";
 import { TEXTOS } from "./roles.js";
 import { recordarImportacion } from "./importaciones-recientes.js";
+import { Campo, Entrada } from "../comun/ui/campo.jsx";
 
 const RUTA = "/api/ingesta/registros-ayuda?incluir_anuladas=true";
 export default function Importaciones() {
@@ -82,47 +83,36 @@ export default function Importaciones() {
       <Encabezado titulo="Importaciones" />
 
       {puedeOperar && (
-        <div className="space-y-4 rounded-xl border border-regla bg-panel p-4">
-          <h2 className="font-semibold text-tinta">Importar archivo CSV o XLSX</h2>
+        <div className="mb-8 space-y-4 border-b border-regla pb-6">
+          <h2 className="mt-0 text-lg">Importar archivo CSV o XLSX</h2>
           <p className="text-sm text-secundario">
             El mapeo es una propuesta: usted revisa cada columna y confirma la certeza de la fuente (máximo 0,90).
           </p>
-          {mensaje && (
-            <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-2 text-sm text-tinta">
-              {mensaje}
-            </div>
-          )}
-          {errorForm && (
-            <div role="alert" className="rounded-lg border border-alarma bg-alarma-fondo px-4 py-2 text-sm text-alarma">
-              {errorForm}
-            </div>
-          )}
+          {mensaje && <Aviso titulo={mensaje} />}
+          {errorForm && <Aviso titulo="No se pudo completar la importación" tono="alarma" rol="alert">{errorForm}</Aviso>}
           <form onSubmit={previsualizar} className="flex flex-wrap items-end gap-3">
-            <label className="text-sm text-tinta">
-              Archivo (.csv o .xlsx)
-              <input
-                type="file"
-                accept=".csv,.xlsx"
-                onChange={(e) => {
-                  setArchivo(e.target.files?.[0] ?? null);
-                  setPrevia(null);
-                  setHoja("");
-                }}
-                className="mt-1 block text-sm"
-              />
-            </label>
-            <label className="text-sm text-tinta">
-              Certeza de la fuente (0 a 0,90)
-              <input
-                type="number"
-                step="0.05"
-                min="0"
-                max={CERTEZA_MAXIMA}
-                value={certeza}
-                onChange={(e) => setCerteza(e.target.value)}
-                className="mt-1 block w-32 rounded-md border border-control bg-fondo px-3 py-1.5 text-sm"
-              />
-            </label>
+            <div className="grid gap-2">
+              <span id="etiqueta-archivo" className="text-sm font-semibold">Archivo (.csv o .xlsx)</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex min-h-11 cursor-pointer items-center rounded-pildora border border-control bg-panel px-5 text-sm font-semibold hover:bg-hundido focus-within:outline focus-within:outline-[3px] focus-within:outline-offset-[3px] focus-within:outline-tinta">
+                  Elegir archivo
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx"
+                    aria-labelledby="etiqueta-archivo"
+                    className="sr-only"
+                    onChange={(e) => {
+                      setArchivo(e.target.files?.[0] ?? null);
+                      setPrevia(null);
+                    }}
+                  />
+                </label>
+                <span className="text-sm text-secundario">{archivo ? archivo.name : "Ningún archivo elegido"}</span>
+              </div>
+            </div>
+            <Campo etiqueta="Certeza de la fuente (0 a 0,90)" className="w-56">
+              {(c) => <Entrada {...c} type="number" step="0.05" min="0" max="0.9" inputMode="decimal" value={certeza} onChange={(e) => setCerteza(e.target.value)} />}
+            </Campo>
             <Boton type="submit" variante="secundario" enviando={enviando} disabled={!archivo}>
               Previsualizar mapeo
             </Boton>
