@@ -202,6 +202,39 @@ def llaves_de_ejemplo(monkeypatch):
 # para que el CI no pierda cobertura en silencio. `make test` la pasa con la base de `make db-up`.
 URL_SERVIDOR = os.environ.get("TRAZA_TEST_ADMIN_URL") or None
 _FIXTURES_DE_BASE = {"servidor_pg", "plantilla_pg", "base_pg", "base_vacia_pg"}
+# Subconjunto crítico que corre en cada PR. La suite completa (1.600+ pruebas)
+# la corren los agentes en local con `make test`; ver README.
+ARCHIVOS_CI_API = frozenset({
+    "test_configuracion.py",
+    "test_esquema.py",
+    "test_fronteras.py",
+    "test_migraciones_reglas.py",
+    "test_migraciones_contra_main.py",
+    "test_http.py",
+    "test_json_store.py",
+    "test_eventos.py",
+    "test_credenciales.py",
+    "test_seudonimo.py",
+    "test_registro_qr.py",
+    "test_marca_postgres.py",
+    "test_sesion.py",
+    "test_enlace.py",
+    "test_entregas_operativo_sse.py",
+})
+ARCHIVOS_CI_DB = frozenset({
+    "test_postgres.py",
+    "test_claims.py",
+    "test_rol_consulta.py",
+    "test_politicas_registro_y_entrega.py",
+    "test_identificador_qr.py",
+    "test_contrato_datos.py",
+    "test_enlace.py",
+    "test_sesion.py",
+    "test_entregas_escaneo.py",
+    "test_registro_deuda.py",
+    "test_entregas_jornada.py",
+    "test_cruce.py",
+})
 
 
 def usa_postgres(item: pytest.Item) -> bool:
@@ -220,6 +253,10 @@ def usa_postgres(item: pytest.Item) -> bool:
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Toda prueba que toca PostgreSQL lleva la marca `postgres`: `-m "not postgres"` no toca ninguna base."""
     for item in items:
+        if item.path.name in ARCHIVOS_CI_API:
+            item.add_marker(pytest.mark.ci_api)
+        if item.path.name in ARCHIVOS_CI_DB:
+            item.add_marker(pytest.mark.ci_db)
         if usa_postgres(item) and item.get_closest_marker("postgres") is None:
             item.add_marker(pytest.mark.postgres)
 

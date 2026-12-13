@@ -33,7 +33,8 @@ def test_el_estado_se_guarda_aparte_y_solo_con_lo_que_cambio(tmp_path, personas,
     assert set(contenido["filas"]) == {"beneficiario", "negocio"}
     assert list(contenido["filas"]["beneficiario"]) == [nuevo["id"]]
     assert len(contenido["auditoria"]) == 2
-    assert stat.S_IMODE(estado.stat().st_mode) == 0o600
+    if os.name != "nt":
+        assert stat.S_IMODE(estado.stat().st_mode) == 0o600
     assert {p.name: p.read_bytes() for p in DIR_SEMILLA.glob("*.json")} == semilla_antes, "la semilla nunca se reescribe"
 
     # Un proceso nuevo retoma exactamente donde quedó, auditoría incluida.

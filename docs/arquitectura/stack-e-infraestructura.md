@@ -195,7 +195,7 @@ server {
 
 - Artefactos: 7 días.
 - `GIT_DEFAULT_HASH: sha256` porque el repositorio es SHA-256.
-- Las pruebas se separan por la marca `postgres`: `ci-api` no levanta PostGIS y `ci-db` solo corre las de base. Ambas usan `pytest-xdist -n 2 --dist loadscope`; `--durations=20` deja los casos más lentos en el registro.
+- Las pruebas se separan por la marca `postgres`: `ci-api` no levanta PostGIS y `ci-db` solo corre las de base. El CI corre además el subconjunto marcado `ci_api` y `ci_db` (crítico), no las 1.600+ pruebas; los agentes corren la suite completa en local con `make test`. `ci-api` usa `pytest-xdist -n 2 --dist loadscope`; `ci-db` corre en un solo proceso porque cada worker migraría roles del clúster a la vez y PostgreSQL responde `tuple concurrently updated`; `--durations=20` deja los casos más lentos en el registro.
 - Los tres CI usan el runner group `Default`. El runner es Windows: `ci-db` levanta PostGIS con Docker Desktop (contenedores Linux) en `127.0.0.1:55432`, y `ci-api` usa el binario Windows de gitleaks y PowerShell para empaquetar y comprobar resultados.
 - Entornos de GitHub: `staging` y `production`, con variables y secrets propios.
 - Variables de entorno: `CORS_ALLOWED_ORIGINS`, `NGINX_SERVER_NAME`, `NGINX_LISTEN_PORT`, `GREETING`, `FEATURES__DEBUG`, `APPNAME`, entre otras.

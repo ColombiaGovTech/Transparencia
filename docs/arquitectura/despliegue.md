@@ -59,8 +59,8 @@ Otros hechos del repositorio que el cambio toca:
 
 | Archivo | Estado actual |
 |---|---|
-| `ci-api.yml` | Python 3.14; pruebas que no tocan PostgreSQL (`-m "not postgres"`) en paralelo con `pytest-xdist`; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
-| `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; pruebas de PostgreSQL (`-m postgres`) en paralelo; `merge_group` |
+| `ci-api.yml` | Python 3.14; subconjunto crítico que no toca PostgreSQL (`-m "ci_api and not postgres"`) en paralelo con `pytest-xdist`; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
+| `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; subconjunto crítico de PostgreSQL (`-m "ci_db and postgres"`) en un solo proceso; `merge_group` |
 | `cd-api.yml` | Staging automático al terminar bien `ci-api.yml` sobre `main`; production manual con aprobación; artefacto del `run_id` indicado o del último CI exitoso de `main` |
 | `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS |
 | `ci-frontend.yml` | Node 24, `npm ci`, `npm run build`, artefacto y `merge_group` |

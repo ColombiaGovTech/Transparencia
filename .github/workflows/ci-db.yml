@@ -86,7 +86,7 @@ jobs:
 
       - name: Pruebas de PostgreSQL (contrato, RLS y migrador)
         working-directory: ./src
-        run: python -m pytest -q -n 2 --dist loadscope --durations=20 -m postgres
+        run: python -m pytest -q --durations=20 -m "ci_db and postgres"
 
       - name: Stop PostGIS container
         if: always()
