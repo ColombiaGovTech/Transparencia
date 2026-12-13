@@ -179,7 +179,8 @@ def test_la_ruta_del_qr_es_privada_y_sin_cache(api, personas):
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     assert FORMA.fullmatch(r.json()["codigo"])
     assert api.get("/api/registro/mi-qr").status_code == 401
-    assert api.get("/api/registro/mi-qr", headers=cab(personas["entidad_a"])).status_code == 403
+    ajeno = api.get("/api/registro/mi-qr", headers=cab(personas["entidad_a"]))
+    assert ajeno.status_code == 200 and ajeno.json() == {"beneficiario_id": None, "codigo": None, "estado": "sin_registro"}
 
 
 def test_revocar_por_la_ruta_exige_sesion_y_motivo(api, personas):

@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from ...nucleo import datos, limite
-from ...nucleo.claims import Claims
+from ...nucleo.claims import ROL_COMERCIANTE, Claims
 from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http, router_de_lectura
@@ -379,7 +379,12 @@ def _demasiadas(espera: int) -> HTTPException:
 
 @router.get("/mi-qr")
 def mi_qr(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
-    """El QR del comerciante de la sesión: `codigo` (26 caracteres) y `estado`. Con `Cache-Control: no-store`."""
+    """El QR del comerciante de la sesión: `codigo` (26 caracteres) y `estado`. Con `Cache-Control: no-store`.
+
+    Como toda lectura, a otro rol no le corresponde nada: `estado` "sin_registro" y ningún código (CA-8).
+    """
+    if claims.rol != ROL_COMERCIANTE:
+        return {"beneficiario_id": None, "codigo": None, "estado": "sin_registro"}
     with errores_http(), datos.sesion(claims) as s:
         return contrato.qr_del_comerciante(s)
 
