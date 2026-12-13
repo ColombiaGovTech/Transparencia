@@ -35,6 +35,7 @@ SIN_PERMISOS_DE_LA_APLICACION = {"migracion_aplicada", "cuenta_acceso", "sesion_
 FUERA_DEL_REGISTRO = {"auditoria"} | SIN_PERMISOS_DE_LA_APLICACION
 FUNCIONES_DEL_DUENO = {
     "encadenar_auditoria", "verificar_cadena_auditoria",
+    "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano", "acceso_tomar_membresia",
     "acceso_buscar_cuenta", "acceso_registrar_fallo", "acceso_resolver_sesion",
     "acceso_abrir_sesion", "acceso_cerrar_sesion",
     "acceso_emitir_enlace", "acceso_consumir_enlace", "acceso_sesion_sin_clave", "acceso_crear_clave",
