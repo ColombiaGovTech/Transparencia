@@ -211,6 +211,12 @@
   clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 
+/* Computador: el lanzador crece para que se vea en pantallas grandes. */
+@media (min-width: 641px) {
+  .dd-lanzador { min-height: 76px; padding: 6px 28px 6px 6px; gap: 0.875rem; font-size: 1.25rem; }
+  .dd-lanzador .dd-avatar { width: 64px; height: 64px; }
+}
+
 /* Celular: el lanzador queda solo con el avatar y el panel ocupa el ancho, como hoja inferior. */
 @media (max-width: 640px) {
   .dd-lanzador { padding: 4px; }
