@@ -3,7 +3,14 @@ import { useCallback, useEffect, useState } from "react";
 import { enviar, obtener } from "../comun/api.js";
 import { sesionActual } from "../comun/sesion.js";
 import { Boton } from "../comun/ui/boton.jsx";
-import { Cargando, Vacio } from "../comun/ui/estado.jsx";
+import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
+import { cn } from "../comun/ui/cn.js";
+import { Aviso, Cargando, Vacio } from "../comun/ui/estado.jsx";
+import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
+import { claveDeEstado, nombreDeEstado } from "../comun/estados-entrega.js";
+import { abreviarCodigo } from "../comun/formato.js";
+import { Encabezado } from "./encabezado.jsx";
+import { unir } from "./operativo-datos.js";
 import { TEXTOS } from "./roles.js";
 
 export default function Entregas() {
@@ -19,13 +26,21 @@ export default function Entregas() {
   const [abierta, setAbierta] = useState(null);
   const [resultado, setResultado] = useState("se_desestima");
   const [motivo, setMotivo] = useState("");
+  const [pagina, setPagina] = useState(0);
 
   const cargar = useCallback(async () => {
     setCargando(true);
     setError(null);
     try {
-      const r = await obtener("/api/entregas/entregas");
-      setFilas(r?.datos ?? []);
+      const [r, j, n] = await Promise.all([
+        obtener("/api/entregas/entregas?incluir_anuladas=true"),
+        obtener("/api/entregas/jornadas").catch(() => ({ datos: [] })),
+        obtener("/api/registro/negocios").catch(() => ({ datos: [] })),
+      ]);
+      const entregas = r?.datos ?? [];
+      // Nombre de negocio y jornada para leer la fila; si esas consultas fallan, queda el código.
+      const nombres = new Map(unir({ entregas, negocios: n?.datos ?? [], jornadas: j?.datos ?? [] }).map((x) => [x.id, x]));
+      setFilas(entregas.map((e) => ({ ...e, negocio: nombres.get(e.id)?.negocio ?? null, jornada: nombres.get(e.id)?.jornada ?? null, zona: nombres.get(e.id)?.zona ?? null })));
     } catch (e) {
       setError(e.message || "No se pudieron cargar las entregas.");
     } finally {
@@ -58,90 +73,116 @@ export default function Entregas() {
     }
   }
 
-  const visibles = filtro === "todas" ? filas : filas.filter((f) => f.estado === filtro);
+  const ORDEN = ["observada", "cancelada", "reportada", "en_camino", "asignada", "programada", "confirmada"];
+  const conClave = filas.map((f) => ({ ...f, clave: claveDeEstado(f) }));
+  const conteo = conClave.reduce((m, f) => m.set(f.clave, (m.get(f.clave) ?? 0) + 1), new Map());
+  const visibles = (filtro === "todas" ? conClave : conClave.filter((f) => f.clave === filtro)).sort(
+    (a, b) => ORDEN.indexOf(a.clave) - ORDEN.indexOf(b.clave) || String(a.negocio ?? "").localeCompare(String(b.negocio ?? ""), "es"),
+  );
+
+  const POR_PAGINA = 20;
+  const paginas = Math.max(1, Math.ceil(visibles.length / POR_PAGINA));
+  const actual = Math.min(pagina, paginas - 1);
+  const enPagina = visibles.slice(actual * POR_PAGINA, (actual + 1) * POR_PAGINA);
+  const filtrar = (v) => { setFiltro(v); setPagina(0); };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-tinta">Entregas</h1>
-          <p className="text-sm text-secundario">Seguimiento de estados y revisión humana de entregas observadas.</p>
-        </div>
-        <select
-          aria-label="Filtrar por estado"
-          value={filtro}
-          onChange={(e) => setFiltro(e.target.value)}
-          className="rounded-md border border-control bg-panel px-3 py-2 text-sm text-tinta"
-        >
-          <option value="todas">Todos los estados ({filas.length})</option>
-          <option value="programada">Programada</option>
-          <option value="asignada">Asignada</option>
-          <option value="en_camino">En camino</option>
-          <option value="reportada">Reportada</option>
-          <option value="confirmada">Confirmada</option>
-          <option value="observada">Observada</option>
-        </select>
+    <div>
+      <Encabezado titulo="Entregas">Seguimiento de estados y revisión humana de las entregas observadas. Las observadas van primero.</Encabezado>
+
+      {aviso && <Aviso titulo={aviso} />}
+      {error && <Aviso titulo="No se pudo completar la acción" tono="alarma" rol="alert">{error}</Aviso>}
+
+      <div className="mb-4 flex flex-wrap items-end gap-4">
+        <Campo etiqueta="Estado" className="w-72">
+          {(c) => (
+            <Seleccion {...c} value={filtro} onChange={(e) => filtrar(e.target.value)}>
+              <option value="todas">Todos los estados ({filas.length})</option>
+              {ORDEN.filter((k) => conteo.get(k)).map((k) => (
+                <option key={k} value={k}>
+                  {nombreDeEstado(k)} ({conteo.get(k)})
+                </option>
+              ))}
+            </Seleccion>
+          )}
+        </Campo>
+        {filtro !== "todas" && (
+          <Boton variante="texto" onClick={() => filtrar("todas")}>
+            Limpiar filtro
+          </Boton>
+        )}
+        <p className="m-0 ml-auto text-sm text-secundario" role="status">
+          <span className="cifras">{visibles.length}</span> de <span className="cifras">{filas.length}</span> entregas
+        </p>
       </div>
 
-      {aviso && (
-        <div role="status" className="rounded-lg border border-marca/40 bg-marca/10 px-4 py-3 text-sm text-tinta">
-          {aviso}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="rounded-lg border border-alarma bg-alarma-fondo px-4 py-3 text-sm text-alarma">
-          {error}
-        </div>
-      )}
-
       {cargando ? (
-        <Cargando mensaje="Cargando entregas..." />
+        <Cargando mensaje="Cargando entregas" />
       ) : visibles.length === 0 ? (
-        <Vacio>{TEXTOS.vacio}</Vacio>
+        <Vacio accion={filtro !== "todas" && <Boton variante="secundario" onClick={() => filtrar("todas")}>Limpiar filtro</Boton>}>
+          {filtro !== "todas" ? "Ninguna entrega tiene ese estado." : TEXTOS.vacio}
+        </Vacio>
       ) : (
-        <div className="space-y-3">
-          {visibles.map((f) => (
-            <article key={f.id} className="rounded-xl border border-regla bg-panel p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-semibold text-tinta">Entrega {f.id.slice(0, 8)} · Estado: {f.estado}</p>
-                  <p className="text-xs text-secundario">
-                    Jornada: {f.jornada_id?.slice(0, 8)} · Beneficiario: {f.beneficiario_id?.slice(0, 8)}
-                  </p>
+        <ul className="m-0 list-none border-t border-tinta p-0">
+          {enPagina.map((f) => {
+            const enRevision = abierta === f.id;
+            return (
+              <li key={f.id} className={cn("border-b border-regla py-3", enRevision && "bg-hundido px-3")}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="m-0 flex flex-wrap items-center gap-2 font-semibold">
+                      <EtiquetaEstado estado={f.clave} />
+                      {f.negocio ?? `Beneficiario ${abreviarCodigo(f.beneficiario_id)}`}
+                    </p>
+                    <p className="m-0 mt-1 text-sm text-secundario">
+                      {f.jornada ?? `Jornada ${abreviarCodigo(f.jornada_id)}`}
+                      {f.zona && ` · ${f.zona}`} · <span className="cifras">Entrega {abreviarCodigo(f.id)}</span>
+                    </p>
+                    {f.clave === "cancelada" && f.anulado_motivo && <p className="m-0 text-sm text-secundario">Motivo: {f.anulado_motivo}</p>}
+                  </div>
+                  {puedeOperar && f.estado === "observada" && !f.anulado_en && (
+                    <Boton variante="secundario" aria-expanded={enRevision} onClick={() => setAbierta(enRevision ? null : f.id)}>
+                      {enRevision ? "Cerrar" : "Resolver observación"}
+                    </Boton>
+                  )}
                 </div>
-                {puedeOperar && f.estado === "observada" && (
-                  <Boton variante="secundario" onClick={() => setAbierta(abierta === f.id ? null : f.id)}>
-                    {abierta === f.id ? "Cancelar" : "Resolver observación"}
-                  </Boton>
+                {enRevision && (
+                  <form onSubmit={(e) => resolver(e, f.id)} className="mt-3 grid gap-4">
+                    <Campo etiqueta="Resultado de la revisión">
+                      {(c) => (
+                        <Seleccion {...c} value={resultado} onChange={(e) => setResultado(e.target.value)}>
+                          <option value="se_desestima">Desestimar la observación (vuelve al estado previo)</option>
+                          <option value="se_sostiene">Sostener la observación (sigue en revisión)</option>
+                        </Seleccion>
+                      )}
+                    </Campo>
+                    <Campo etiqueta="Motivo de la resolución" ayuda="Queda en el historial de la entrega.">
+                      {(c) => <Entrada {...c} required maxLength={500} value={motivo} onChange={(e) => setMotivo(e.target.value)} />}
+                    </Campo>
+                    <div>
+                      <Boton type="submit" enviando={enviando}>
+                        {enviando ? "Guardando" : "Guardar resolución"}
+                      </Boton>
+                    </div>
+                  </form>
                 )}
-              </div>
-              {abierta === f.id && (
-                <form onSubmit={(e) => resolver(e, f.id)} className="mt-3 space-y-2 border-t border-regla pt-3">
-                  <select
-                    value={resultado}
-                    onChange={(e) => setResultado(e.target.value)}
-                    className="w-full rounded-md border border-control bg-fondo px-3 py-2 text-sm text-tinta"
-                  >
-                    <option value="se_desestima">Desestimar observación (vuelve al estado previo)</option>
-                    <option value="se_sostiene">Sostener observación (sigue en revisión)</option>
-                  </select>
-                  <input
-                    type="text"
-                    required
-                    maxLength={500}
-                    value={motivo}
-                    onChange={(e) => setMotivo(e.target.value)}
-                    placeholder="Motivo de la resolución humana"
-                    className="w-full rounded-md border border-control bg-fondo px-3 py-2 text-sm text-tinta"
-                  />
-                  <Boton type="submit" enviando={enviando}>
-                    Guardar resolución
-                  </Boton>
-                </form>
-              )}
-            </article>
-          ))}
-        </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {paginas > 1 && (
+        <nav aria-label="Páginas de entregas" className="mt-4 flex flex-wrap items-center gap-3">
+          <Boton variante="secundario" disabled={actual === 0} onClick={() => setPagina(actual - 1)}>
+            Anterior
+          </Boton>
+          <span className="cifras text-sm">
+            Página {actual + 1} de {paginas}
+          </span>
+          <Boton variante="secundario" disabled={actual >= paginas - 1} onClick={() => setPagina(actual + 1)}>
+            Siguiente
+          </Boton>
+        </nav>
       )}
     </div>
   );

@@ -13,6 +13,8 @@ import { cn } from "../comun/ui/cn.js";
 import { Aviso, Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { Encabezado } from "./encabezado.jsx";
 import { filtrar, GRUPOS, INTERVALO_SONDEO_MS, resumenPorJornada, SIN_ENTREGAS, SIN_UBICACION, unir } from "./operativo-datos.js";
+import { Boton } from "../comun/ui/boton.jsx";
+import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
 
 const Mapa = lazy(() => import("./mapa-operativo-leaflet.jsx"));
 const RUTAS = {
@@ -72,7 +74,7 @@ export default function MapaOperativoPagina() {
 
   return (
     <section aria-labelledby="titulo-pagina">
-      <Encabezado titulo="Mapa operativo" />
+      <Encabezado titulo="Mapa operativo">Estado de las entregas de las jornadas activas, en el punto de cada negocio.</Encabezado>
       {!listos && !error && <Cargando mensaje="Cargando las entregas…" />}
       {error && !listos && <ErrorDeCarga error={error} alReintentar={() => { entregas.recargar(); negocios.recargar(); jornadas.recargar(); }} />}
       {error && listos && <Aviso titulo="No se pudo actualizar. Se muestra la última consulta." tono="alarma" rol="alert" />}
@@ -141,20 +143,26 @@ export default function MapaOperativoPagina() {
                   <th scope="col" className="px-2 py-3 text-left font-semibold">Estado</th>
                   <th scope="col" className="px-2 py-3 text-left font-semibold">Negocio</th>
                   <th scope="col" className="px-2 py-3 text-left font-semibold">Jornada</th>
-                  <th scope="col" className="px-2 py-3 text-left font-semibold">Ubicación</th>
+                  <th scope="col" className="px-2 py-3 text-right font-semibold">Ubicación</th>
                 </tr>
               </thead>
               <tbody>
                 {visibles.map((x) => (
                   <tr key={x.id} aria-current={seleccion === x.id || undefined} className={cn("border-b border-regla", seleccion === x.id && "bg-hundido font-semibold")}>
-                    <td className={cn("px-2 py-1", x.grupo === "fallidas" && "text-alarma")}>
-                      <button type="button" className="min-h-11 cursor-pointer text-left underline underline-offset-4" onClick={() => setSeleccion(x.id)}>
-                        {x.etiqueta}
-                      </button>
+                    <td className="px-2 py-2">
+                      <EtiquetaEstado estado={x.etiqueta === "Cancelada" ? "cancelada" : x.estado} texto={x.etiqueta} />
                     </td>
-                    <td className="px-2 py-1">{x.negocio ?? "sin dato"}</td>
-                    <td className="px-2 py-1">{x.jornada}</td>
-                    <td className="px-2 py-1">{x.punto ? "En el mapa" : SIN_UBICACION}</td>
+                    <td className="px-2 py-2">{x.negocio ?? "sin dato"}</td>
+                    <td className="px-2 py-2">{x.jornada}</td>
+                    <td className="px-2 py-1 text-right">
+                      {x.punto ? (
+                        <Boton variante="texto" aria-pressed={seleccion === x.id} onClick={() => setSeleccion(x.id)}>
+                          Ver en el mapa<span className="sr-only">: {x.negocio ?? "entrega"}</span>
+                        </Boton>
+                      ) : (
+                        <span className="text-secundario">{SIN_UBICACION}</span>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
