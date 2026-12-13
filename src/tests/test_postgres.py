@@ -21,7 +21,7 @@ from app.nucleo import db, seudonimo
 from app.nucleo.claims import Claims
 from app.nucleo.datos import esquema
 from app.nucleo.datos.json_store import AlmacenJson
-from app.nucleo.datos.postgres_store import AlmacenPostgres, cargar_semilla
+from app.nucleo.datos.postgres_store import AlmacenPostgres, cargar_semilla, sin_rls_para_semilla
 from app.nucleo.migrar import MigracionInvalida, descubrir, estado, migrar
 
 from .conftest import CLAVE_CONEXION, SRC
@@ -103,6 +103,34 @@ def test_con_set_role_pero_sin_claims_no_se_ve_ninguna_fila(base_pg):
 def test_las_organizaciones_para_simulacion_devuelven_solo_ids(base_pg, ids):
     almacen = AlmacenPostgres(pool=base_pg.pool)
     assert almacen.ids_de_organizaciones() == sorted([ids.org_a, ids.org_b, ids.org_ciudadana])
+
+
+def test_la_semilla_carga_con_un_dueno_sin_bypassrls_y_restaura_force(base_pg):
+    with base_pg.propietario() as conn:
+        puede = conn.execute(
+            "SELECT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()[0]
+        if puede:
+            pytest.skip("El dueño del servidor de pruebas salta RLS; la prueba corre en el CI con traza_admin_ci.")
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute(
+                "INSERT INTO traza.organizacion (id, nombre, tipo) VALUES (%s, 'Sin RLS', 'veedor')",
+                (uuid.uuid4(),),
+            )
+        with sin_rls_para_semilla(conn):
+            conn.execute(
+                "INSERT INTO traza.organizacion (id, nombre, tipo) VALUES (%s, 'Con semilla', 'veedor')",
+                (uuid.uuid4(),),
+            )
+        with pytest.raises(errors.InsufficientPrivilege):
+            conn.execute(
+                "INSERT INTO traza.organizacion (id, nombre, tipo) VALUES (%s, 'Otra', 'veedor')",
+                (uuid.uuid4(),),
+            )
+        forzada = conn.execute(
+            "SELECT relforcerowsecurity FROM pg_class WHERE oid = 'traza.organizacion'::regclass"
+        ).fetchone()[0]
+        assert forzada is True
 
 
 def test_el_rol_publico_no_lee_ninguna_tabla_ni_con_claims(base_pg, ids):

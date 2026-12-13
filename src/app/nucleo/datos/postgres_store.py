@@ -119,11 +119,44 @@ def _insertar(conn: psycopg.Connection, t: Tabla, fila: Fila, *, ignorar_existen
     return conn.execute(consulta, params).fetchone()
 
 
+_TABLAS_DE_SEMILLA: tuple[str, ...] = tuple(esquema.TABLAS) + ("cuenta_acceso",)
+
+
+@contextmanager
+def sin_rls_para_semilla(conn: psycopg.Connection) -> Iterator[None]:
+    """Permite cargar la semilla con un dueño NOSUPERUSER y NOBYPASSRLS.
+
+    El dueño de las tablas está sujeto a `FORCE ROW LEVEL SECURITY`. Para la carga
+    inicial se desactiva FORCE dentro de una transacción y se vuelve a activar antes
+    de confirmar. Si algo falla, la transacción revierte y las tablas conservan FORCE.
+    Con un rol que ya salta RLS (superusuario o BYPASSRLS) no hace nada.
+    """
+    fila = conn.execute(
+        "SELECT (rolsuper OR rolbypassrls) AS puede FROM pg_roles WHERE rolname = current_user"
+    ).fetchone()
+    if fila is None:
+        raise RuntimeError("No se pudo consultar el rol actual de PostgreSQL.")
+    puede = fila["puede"] if isinstance(fila, dict) else fila[0]
+    if puede:
+        yield
+        return
+    with conn.transaction():
+        for nombre in _TABLAS_DE_SEMILLA:
+            conn.execute(
+                sql.SQL("ALTER TABLE traza.{} NO FORCE ROW LEVEL SECURITY").format(sql.Identifier(nombre))
+            )
+        yield
+        for nombre in _TABLAS_DE_SEMILLA:
+            conn.execute(
+                sql.SQL("ALTER TABLE traza.{} FORCE ROW LEVEL SECURITY").format(sql.Identifier(nombre))
+            )
+
+
 def cargar_semilla(conn: psycopg.Connection, datos: dict[str, list[Fila]]) -> dict[str, int]:
     """Inserta los datos simulados con una conexión del administrador. Es idempotente.
 
-    Usa un rol que salta las políticas por fila (en local, el superusuario del
-    contenedor). No carga la auditoría: la semilla no tiene.
+    No carga la auditoría: la semilla no tiene. Si el rol administrador no salta RLS,
+    `semilla.main` lo envuelve en `sin_rls_para_semilla`.
     """
     conteo: dict[str, int] = {}
     with conn.transaction():
