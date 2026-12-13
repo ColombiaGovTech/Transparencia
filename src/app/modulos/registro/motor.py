@@ -231,8 +231,12 @@ def _deduplicar_orden(valores: Sequence[str]) -> tuple[str, ...]:
     return tuple(vistos)
 
 
-def validar_borrador(borrador: BorradorRegistro) -> ResultadoValidacion:
-    """Valida todos los campos del registro sin depender de HTTP (CA-6, CA-9, CA-12, CL-4..CL-9)."""
+def validar_borrador(borrador: BorradorRegistro, *, exigir_clave: bool = True) -> ResultadoValidacion:
+    """Valida todos los campos del registro sin depender de HTTP (CA-6, CA-9, CA-12, CL-4..CL-9).
+
+    `exigir_clave=False` es para el canal conversacional: quien se registra por WhatsApp crea
+    su clave después, con el enlace de un solo uso (ADR 0004). Si trae clave, se valida igual.
+    """
     errores: dict[str, str] = {}
 
     nombre = (borrador.nombre or "").strip()
@@ -318,6 +322,8 @@ def validar_borrador(borrador: BorradorRegistro) -> ResultadoValidacion:
             clave_hash = borrador.clave_hash_precalculada
         else:
             errores["clave"] = "Debe ingresar nuevamente su clave de acceso."
+    elif not exigir_clave and not borrador.clave and not borrador.clave_confirmacion:
+        clave_hash = ""  # sin clave todavía: la crea con el enlace de acceso
     else:
         error_clave = validar_clave(borrador.clave, borrador.clave_confirmacion)
         if error_clave is not None:
@@ -366,13 +372,14 @@ def confirmar_registro(
     *,
     adaptadores: AdaptadoresRegistro | None = None,
     idempotencia: RegistroIdempotencia | None = None,
+    exigir_clave: bool = True,
 ) -> tuple[ResultadoConfirmacion | None, dict[str, str]]:
     """Valida, verifica aviso e idempotencia y crea el registro completo en una sola transacción.
 
     Devuelve `(resultado, errores)`. Si hay errores de validación o falta aceptar el aviso,
     devuelve `(None, errores)` sin tocar la base (CA-5, CA-7, CL-2).
     """
-    validacion = validar_borrador(borrador)
+    validacion = validar_borrador(borrador, exigir_clave=exigir_clave)
     errores = dict(validacion.errores)
     if not borrador.acepta_tratamiento:
         errores["acepta_tratamiento"] = "Debe aceptar el aviso de tratamiento de datos para confirmar."
@@ -422,6 +429,8 @@ def confirmar_registro(
         }
         if datos_ok.detalle_libre is not None:
             contacto["detalle_libre"] = datos_ok.detalle_libre
+        if not datos_ok.clave_hash:
+            del contacto["clave_hash"]  # canal sin clave todavía: no se guarda un hash vacío
 
         beneficiario = deps.crear_beneficiario(
             sesion,
