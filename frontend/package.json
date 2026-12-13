@@ -10,7 +10,8 @@
     "probar": "node scripts/probar-rutas.mjs",
     "probar:sesion": "node --test scripts/probar-sesion.mjs",
     "probar:base": "node --test scripts/probar-base.mjs",
-    "probar:entidad": "node --test scripts/probar-entidad.mjs"
+    "probar:entidad": "node --test scripts/probar-entidad.mjs",
+    "probar:registro": "node --test scripts/probar-registro.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
