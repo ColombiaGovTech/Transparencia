@@ -325,6 +325,9 @@ def limpio():
     rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
     rutas._MODO_KAPSO.clear()
     rutas._VISTOS_ASISTENTE.clear()
+    rutas._AVISADOS_VOZ.clear()
+    rutas.TOPE_WHATSAPP.reiniciar()
+    rutas.TOPE_VOZ_WHATSAPP.reiniciar()
     capacidades.fijar()
     yield capacidades
     capacidades.fijar()
@@ -354,20 +357,107 @@ def test_whatsapp_saluda_responde_con_la_pagina_y_pasa_al_registro(limpio):
     assert rutas._MODO_KAPSO == {}
 
 
-def test_whatsapp_nota_de_voz_se_responde_por_escrito_y_en_voz(limpio):
+def _nota(mid: str, media: str) -> dict[str, Any]:
+    return {
+        "message": {"id": mid, "type": "audio", "from": TELEFONO, "audio": {"id": media, "mime_type": "audio/ogg; codecs=opus"}},
+        "conversation": {"id": "conv_ficticia"},
+    }
+
+
+def test_whatsapp_nota_de_voz_avisa_y_luego_responde_en_voz(limpio):
     audio = b"OggS" + b"\x02" * 80
     limpio.fijar(
         transcriptor=limpio.TranscriptorDePrueba(textos={audio: "qué ofertas de apoyo hay"}),
         sintetizador=limpio.SintetizadorDePrueba(),
     )
     canal = _Canal({"media_1": audio})
-    evento = {
-        "message": {"id": "wamid.v1", "type": "audio", "from": TELEFONO, "audio": {"id": "media_1", "mime_type": "audio/ogg; codecs=opus"}},
-        "conversation": {"id": "conv_ficticia"},
-    }
-    rutas.atender_kapso(canal, evento)
-    assert len(canal.textos) == 1 and "REGISTRARME" in canal.textos[0]
+    rutas.atender_kapso(canal, _nota("wamid.v0", "media_1"))
+    assert "no la conserva" in canal.textos[0] and "micrófono" not in canal.textos[0]
+    assert canal.audios == []  # sin aviso no se transcribe
+
+    rutas.atender_kapso(canal, _nota("wamid.v1", "media_1"))
+    assert len(canal.textos) == 2 and "REGISTRARME" in canal.textos[1]
     assert len(canal.audios) == 1 and canal.audios[0]
+
+
+def test_whatsapp_respuesta_libre_no_va_a_la_voz(limpio):
+    audio = b"OggS" + b"\x03" * 80
+    hablado: list[str] = []
+
+    class Sintetizador:
+        proveedor = "doble"
+
+        def sintetizar(self, texto: str) -> bytes:
+            hablado.append(texto)
+            return b"ID3audio"
+
+    class Extractor:
+        def responder(self, pregunta: str, contexto: str) -> str:
+            assert "ayudas de la página" in contexto
+            return "Hola Ana Ficticia, TRAZA conecta comerciantes con apoyos."
+
+    limpio.fijar(
+        transcriptor=limpio.TranscriptorDePrueba(textos={audio: "soy Ana Ficticia, qué es esto exactamente"}),
+        sintetizador=Sintetizador(),
+        extractor=Extractor(),
+    )
+    canal = _Canal({"media_1": audio})
+    rutas._AVISADOS_VOZ.add(rutas._clave_remitente(TELEFONO, SECRETO))
+    rutas.atender_kapso(canal, _nota("wamid.v3", "media_1"))
+    assert "Ana Ficticia" in canal.textos[0]  # por escrito, solo a la persona
+    assert hablado == [rutas.VOZ_RESPUESTA_LIBRE]  # nada de la persona sale hacia la voz
+
+
+def test_whatsapp_saludo_con_pregunta_responde_la_pregunta(limpio):
+    canal = _Canal()
+    rutas.atender_kapso(canal, _evento_texto("wamid.h1", "Hola, ¿qué hacen con mis datos?"))
+    assert "seudónimo" in canal.textos[0]
+
+
+def test_whatsapp_pide_registro_solo_con_una_orden():
+    assert rutas._pide_registro("REGISTRARME") and rutas._pide_registro("Quiero registrarme")
+    assert not rutas._pide_registro("¿Qué necesito para registrarme?")
+    assert not rutas._pide_registro("no quiero registrar nada")
+
+
+def test_whatsapp_registro_confirmado_vuelve_a_preguntas(limpio, monkeypatch: pytest.MonkeyPatch):
+    canal = _Canal()
+    rutas.atender_kapso(canal, _evento_texto("wamid.c1", "REGISTRARME"))
+    assert list(rutas._MODO_KAPSO.values()) == ["registro"]
+    monkeypatch.setattr(
+        rutas, "procesar_evento_de_adaptador",
+        lambda *a, **k: [{"procesado": True, "respuesta": "Su registro quedó guardado.", "fase": "confirmado"}],
+    )
+    rutas.atender_kapso(canal, _evento_texto("wamid.c2", "Sí, acepto"))
+    assert rutas.REGISTRO_TERMINADO in canal.textos[-1] and rutas._MODO_KAPSO == {}
+
+
+def test_whatsapp_registro_caido_no_atrapa_a_la_persona(limpio, monkeypatch: pytest.MonkeyPatch):
+    def caido(*a: Any, **k: Any) -> Any:
+        raise rutas.RegistroNoDisponible()
+
+    monkeypatch.setattr(rutas, "procesar_evento_de_adaptador", caido)
+    canal = _Canal()
+    rutas.atender_kapso(canal, _evento_texto("wamid.n1", "REGISTRARME"))
+    assert canal.textos[-1].startswith(rutas.REGISTRO_NO_DISPONIBLE_WA) and rutas._MODO_KAPSO == {}
+
+
+def test_whatsapp_salir_repetido_no_se_responde_dos_veces(limpio):
+    canal = _Canal()
+    rutas.atender_kapso(canal, _evento_texto("wamid.x1", "REGISTRARME"))
+    rutas.atender_kapso(canal, _evento_texto("wamid.x2", "Salir"))
+    antes = len(canal.textos)
+    rutas.atender_kapso(canal, _evento_texto("wamid.x2", "Salir"))
+    assert len(canal.textos) == antes
+
+
+def test_whatsapp_tope_por_numero(limpio, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(rutas, "MENSAJES_WHATSAPP_POR_HORA", 2)
+    rutas.TOPE_WHATSAPP.reiniciar()
+    canal = _Canal()
+    for i in range(3):
+        rutas.atender_kapso(canal, _evento_texto(f"wamid.t{i}", "¿Qué hacen con mis datos?"))
+    assert canal.textos[-1] == rutas.DEMASIADOS
 
 
 def test_whatsapp_voz_ilegible_pide_escribir(limpio):

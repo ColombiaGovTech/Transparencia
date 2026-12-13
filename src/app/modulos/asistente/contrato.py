@@ -161,7 +161,7 @@ def responder(sesion: Sesion, *, pantalla: str | None, texto: str, publico: bool
     }
     if tema is None:
         libre = conversacion.responder_don_dato(
-            limpio, contexto=f"Pantalla: {p.nombre}. Rol: {rol}."
+            limpio, contexto=_conocimiento(rol, f"Pantalla: {p.nombre}. Rol: {rol}.")
         )
         if libre:
             respuesta.update(
@@ -211,20 +211,30 @@ def responder_en_canal(sesion: Sesion, *, texto: str) -> Fila:
             "parrafos": [*avisos, NO_ENTENDI_CANAL], "fuente": "Ayuda de TRAZA"}
 
 
-def _conocimiento_publico() -> str:
-    """Las ayudas curadas públicas de todas las pantallas, como contexto del modelo de lenguaje."""
+def _conocimiento(rol: str, encabezado: str) -> str:
+    """Las ayudas curadas del rol en todas las pantallas, como contexto del modelo de lenguaje.
+
+    El modelo responde solo con esto: así dice lo que la página dice y no lo que supone.
+    """
     vistos: set[str] = set()
-    lineas = ["Canal: WhatsApp. Rol: público. Información de TRAZA (ayudas de la página):"]
+    lineas = [encabezado, "Información de TRAZA (ayudas de la página):"]
     for p in (ayudas.GENERAL, *ayudas.PANTALLAS):
-        if ayudas.PUBLICO not in p.roles:
+        if rol not in p.roles:
             continue
-        for t in ayudas.temas_de(p, ayudas.PUBLICO):
+        for t in ayudas.temas_de(p, rol):
             if t.id in vistos:
                 continue
             vistos.add(t.id)
             lineas.append(f"- {t.titulo}: {' '.join(t.parrafos)}")
-    lineas.append("Para inscribirse por WhatsApp la persona escribe REGISTRARME.")
     return "\n".join(lineas)
+
+
+def _conocimiento_publico() -> str:
+    return _conocimiento(
+        ayudas.PUBLICO,
+        "Canal: WhatsApp, sin pantallas; no menciones botones, mapas ni el cursor. Rol: público. "
+        "Para inscribirse por WhatsApp la persona escribe REGISTRARME.",
+    )
 
 
 def transcribir_pregunta(sesion: Sesion, *, audio: bytes, tipo_mime: str | None, publico: bool = False) -> Fila:
