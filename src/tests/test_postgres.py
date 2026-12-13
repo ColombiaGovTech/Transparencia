@@ -497,7 +497,7 @@ def test_el_cifrado_no_se_puede_mover_de_una_fila_a_otra_en_la_base(base_pg, sem
 
 def test_el_migrador_aplica_todo_una_sola_vez_y_fija_la_clave_del_rol(base_vacia_pg):
     todas = [m.clave for m in descubrir()]
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         assert migrar(conn, clave_conexion=CLAVE_CONEXION) == todas
         assert migrar(conn) == [], "la segunda vez no aplica nada"
         assert all(situacion == "aplicada" for _, situacion in estado(conn))
@@ -522,13 +522,13 @@ def test_las_migraciones_se_aplican_en_orden_nucleo_y_luego_cada_modulo(base_vac
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int PRIMARY KEY);")
     _escribir(tmp_path / "modulos" / "identidad" / "migraciones", "0001_b.sql", "CREATE TABLE traza.b (a int REFERENCES traza.a (id));")
     _escribir(tmp_path / "modulos" / "registro" / "migraciones", "0001_c.sql", "CREATE TABLE traza.c (b int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         assert _migrar_en(conn, tmp_path) == ["nucleo/0001_a.sql", "identidad/0001_b.sql", "registro/0001_c.sql"]
 
 
 def test_una_migracion_ya_aplicada_no_se_puede_modificar(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         _migrar_en(conn, tmp_path)
         _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int, extra text);")
         with pytest.raises(MigracionInvalida, match="cambió"):
@@ -537,7 +537,7 @@ def test_una_migracion_ya_aplicada_no_se_puede_modificar(base_vacia_pg, tmp_path
 
 def test_solo_avanza_una_migracion_con_numero_anterior_a_una_aplicada_se_rechaza(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0002_b.sql", "CREATE TABLE traza.b (id int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         _migrar_en(conn, tmp_path)
         _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
         with pytest.raises(MigracionInvalida, match="Numérela después"):
@@ -546,7 +546,7 @@ def test_solo_avanza_una_migracion_con_numero_anterior_a_una_aplicada_se_rechaza
 
 def test_un_archivo_aplicado_que_desaparece_se_detecta(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         _migrar_en(conn, tmp_path)
         (tmp_path / "base" / "0001_a.sql").rename(tmp_path / "base" / "0001_a.sql.bak")
         with pytest.raises(MigracionInvalida, match="no existe"):
@@ -556,7 +556,7 @@ def test_un_archivo_aplicado_que_desaparece_se_detecta(base_vacia_pg, tmp_path):
 def test_una_migracion_que_falla_no_queda_aplicada_ni_registrada(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
     _escribir(tmp_path / "base", "0002_mala.sql", "CREATE TABLE traza.b (id int); SELECT 1 / 0;")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         with pytest.raises(errors.DivisionByZero):
             _migrar_en(conn, tmp_path)
         assert conn.execute("SELECT nombre FROM traza.migracion_aplicada").fetchall() == [("0001_a.sql",)]
@@ -568,7 +568,7 @@ def test_una_migracion_que_falla_no_queda_aplicada_ni_registrada(base_vacia_pg, 
 def test_una_migracion_que_borra_no_se_aplica(base_vacia_pg, tmp_path):
     _escribir(tmp_path / "base", "0001_a.sql", "CREATE TABLE traza.a (id int);")
     _escribir(tmp_path / "base", "0002_borra.sql", "DELETE FROM traza.a;")
-    with base_vacia_pg.admin() as conn:
+    with base_vacia_pg.propietario() as conn:
         with pytest.raises(MigracionInvalida, match="nada se borra"):
             _migrar_en(conn, tmp_path)
         assert conn.execute("SELECT to_regclass('traza.a')").fetchone()[0] is None, "ni siquiera la anterior: se valida todo antes"

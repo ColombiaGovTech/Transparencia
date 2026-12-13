@@ -210,15 +210,21 @@ class BasePg:
         from psycopg.conninfo import make_conninfo
 
         self.nombre = nombre
-        # Las migraciones y las inspecciones usan el dueño NOSUPERUSER; crear y
-        # soltar bases usa el superusuario del servidor de pruebas.
-        self.conninfo_admin = make_conninfo(URL_PROPIETARIO, dbname=nombre)
+        # Las migraciones usan el dueño NOSUPERUSER; las pruebas cargan datos y
+        # hacen inspecciones con el superusuario del servidor de pruebas.
+        self.conninfo_admin = make_conninfo(url_servidor, dbname=nombre)
+        self.conninfo_propietario = make_conninfo(URL_PROPIETARIO, dbname=nombre)
         self.conninfo_conexion = make_conninfo(url_servidor, dbname=nombre, user="traza_conexion", password=CLAVE_CONEXION)
 
     def admin(self):
         import psycopg
 
         return psycopg.connect(self.conninfo_admin, autocommit=True)
+
+    def propietario(self):
+        import psycopg
+
+        return psycopg.connect(self.conninfo_propietario, autocommit=True)
 
     def conexion(self):
         import psycopg
@@ -292,8 +298,9 @@ def plantilla_pg(servidor_pg, semilla):
     _instalar_extensiones(servidor_pg, nombre)
     try:
         base = BasePg(nombre, servidor_pg)
-        with base.admin() as conn:
+        with base.propietario() as conn:
             migrar(conn, clave_conexion=CLAVE_CONEXION)
+        with base.admin() as conn:
             cargar_semilla(conn, semilla)
         yield nombre
     finally:
