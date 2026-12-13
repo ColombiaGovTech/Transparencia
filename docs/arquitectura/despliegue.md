@@ -9,7 +9,7 @@ Estado real del despliegue en `main` (diciembre de 2026), estado objetivo de TRA
 | Interfaz: observatorio público y áreas con sesión | Cloudflare Pages, rama `main` para production y rama `staging` para staging | `ci-frontend.yml` y `cd-frontend.yml`; el GeoJSON de las zonas y `public/_headers` viajan en el build. Interfaz y API se publican por separado: la API acepta como origen la interfaz de su entorno |
 | API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` (pruebas de API, lint, tipos, auditoría y gitleaks) y `ci-db.yml` (PostGIS, migraciones y pruebas de base) |
 | Proceso trabajador | VPS: segunda unidad de systemd por entorno, con el mismo código | Pendiente en #49; el wrapper actual solo instala la API |
-| PostgreSQL con PostGIS | VPS: un clúster con una base por entorno, sin puerto público | Aprovisionamiento una sola vez; migraciones en el CD |
+| PostgreSQL con PostGIS | VPS: un clúster con una base por entorno, sin puerto público | Aprovisionamiento una sola vez; migraciones y semilla ficticia en el CD; staging y production usan el backend `postgres` |
 | Nginx | VPS: puerto 443 con certificado de origen de Cloudflare; enruta por el `Origin` de la UI | `transparencia-deploy` |
 | Regla de caché del corte público | Cloudflare, sobre la ruta pública de la API | Panel de Cloudflare; se describe más abajo |
 | Respaldos | VPS y fuera de la VPS | `migrar-remoto.sh` cifra y publica el respaldo en cada migración; la tarea diaria está pendiente |
@@ -42,12 +42,12 @@ Leído del repositorio en `main` (diciembre de 2026).
 | Pieza | Pipeline | Destino | Entornos |
 |---|---|---|---|
 | Interfaz (Vite) | `ci-frontend.yml` instala con `npm ci` (Node 24), compila y publica el artefacto `frontend-build`; `cd-frontend.yml` despliega a mano con Wrangler | Cloudflare Pages | staging y production por rama de Pages (`staging` y `main`) |
-| API FastAPI de demostración (solo `/api/health` y `/api/hello`) | `ci-api.yml` instala `src/requirements.txt` con Python 3.13, importa `app.main` y empaqueta `src/` como artefacto `api-source`; `cd-api.yml` despliega a mano por SSH | VPS con systemd y Nginx | production en el puerto local 3001, staging en el 5001 |
+| API FastAPI | `ci-api.yml` instala `src/requirements.txt` con Python 3.14, corre el subconjunto crítico de pruebas, importa `app.main` y empaqueta `src/` como artefacto `api-source`; `cd-api.yml` despliega por SSH | VPS con systemd y Nginx | production en el puerto local 3001, staging en el 5001 |
 
 Otros hechos del repositorio que el cambio toca:
 
 - `src/requirements.txt` fija `fastapi==0.168.0` y `uvicorn==0.56.0`, sin archivo de bloqueo.
-- `cd-api.yml` descarga el artefacto, genera `appsettings.json`, copia `src/` con `rsync --delete` a `/opt/transparencia-api-staging/src` o `/opt/transparencia-api-production/src` (excluye `venv`, `.venv` y cachés), crea o actualiza con `python3 -m venv` un entorno virtual por entorno, instala `requirements.txt`, ejecuta `transparencia-deploy` con `sudo` y consulta `/api/health` en `127.0.0.1` hasta 15 veces.
+- `cd-api.yml` descarga el artefacto, genera `appsettings.json` con `datos.backend` en `postgres` (y `seguridad.sesion_simulada` en `false` para production), copia `src/` con `rsync --delete` a `/opt/transparencia-api-staging/src` o `/opt/transparencia-api-production/src` (excluye `venv`, `.venv` y cachés), crea o actualiza con `python3 -m venv` un entorno virtual por entorno, instala `requirements.txt`, ejecuta `transparencia-deploy` con `sudo` y consulta `/api/health` en `127.0.0.1` hasta 15 veces.
 - `transparencia-deploy.sh` escribe la unidad de systemd con `uvicorn app.main:app --host 127.0.0.1` y el puerto local del entorno (3001 en production, 5001 en staging), con `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=full`, `ProtectHome` y `APPSETTINGS_PATH`.
 - Nginx escucha en el puerto **443** con el certificado de origen y un solo site con `map $http_origin`: staging (`https://staging.transparencia-1ih.pages.dev`) va al 5001 y el resto al 3001. El sitio por defecto responde 444. El CD exige la versión 2 del wrapper, que valida el certificado, la llave y los nombres, y ejecuta `nginx -t` antes de reiniciar la API.
 - `bootstrap-vps.sh` instala `python3`, `python3-venv`, `python3-pip`, Nginx y ufw, crea `/etc/nginx/tls`, instala el wrapper y el script de firewall, y aplica las reglas de Cloudflare.
@@ -61,8 +61,8 @@ Otros hechos del repositorio que el cambio toca:
 |---|---|
 | `ci-api.yml` | Python 3.14; subconjunto crítico que no toca PostgreSQL (`-m "ci_api and not postgres"`) en paralelo con `pytest-xdist`; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
 | `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; subconjunto crítico de PostgreSQL (`-m "ci_db and postgres"`) en un solo proceso; `merge_group` |
-| `cd-api.yml` | Staging automático al terminar bien `ci-api.yml` sobre `main`; production manual con aprobación; artefacto del `run_id` indicado o del último CI exitoso de `main` |
-| `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS |
+| `cd-api.yml` | Staging automático al terminar bien `ci-api.yml` sobre `main`; production manual con aprobación; artefacto del `run_id` indicado o del último CI exitoso de `main`; genera `appsettings.json` con backend `postgres` |
+| `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS; carga la semilla ficticia de forma idempotente |
 | `ci-frontend.yml` | Node 24, `npm ci`, `npm run build`, artefacto y `merge_group` |
 | `cd-frontend.yml` | Manual, con grupo de concurrencia por entorno |
 | `transparencia-deploy.sh` | Unidad de la API, unidad independiente del trabajador (`transparencia-worker-<entorno>` si existe `app/trabajador.py`), sitio Nginx por `server_name` con `limit_conn` y SSE sin buffering (#49, #43) |
@@ -165,13 +165,15 @@ Instalado en la VPS el 13 de diciembre de 2026 (UTC), antes de cargar cualquier 
 | Disco libre medido antes de instalar | 34 GB |
 | Bases | `traza_staging` y `traza_production` |
 | Registros | `log_statement=none`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0` |
-| Migraciones aplicadas | 17 por base: 6 del núcleo y 9 de módulos (`identidad`, `registro`, `ingesta`, `entregas`) |
+| Migraciones aplicadas | 22 en staging (9 del núcleo y 13 de módulos: `identidad`, `registro`, `ingesta` y `entregas`) al 13 de diciembre de 2026 |
 
 Los roles compartidos se crean con `deploy/postgres/roles.sql` y no con las migraciones: `traza_aplicacion` y `traza_publico` (sin login, agrupan privilegios) y `traza_funciones` (sin login, dueño de las funciones `SECURITY DEFINER`). Cada entorno tiene sus propios roles con login: `traza_admin_<entorno>` (migraciones), `traza_conexion_<entorno>` (aplicación) y `traza_respaldo_<entorno>` (respaldo). Ninguno es superusuario. El administrador es NOCREATEROLE y NOBYPASSRLS; el respaldo es el único con `BYPASSRLS`, porque `pg_dump` debe leer todas las filas aunque RLS esté forzado. `traza_admin` y `traza_conexion` quedan como roles históricos sin login cuando termina la transición. `deploy/postgres/provision.sh` crea las bases, extensiones, permisos y contraseñas; `deploy/postgres/instalar.sh` instala el clúster y el verificador de restauraciones.
 
 La separación de credenciales es por entorno: cada base solo acepta la conexión de sus roles, y las contraseñas son distintas. PostgreSQL comparte nombres de rol en el clúster, por eso los roles con login llevan el sufijo del entorno.
 
-El respaldo previo a cada migración lo hace `deploy/postgres/migrar-remoto.sh`: `pg_dump -Fc` con el rol de respaldo, verificación con `pg_restore --list`, restauración real en una base temporal, cifrado con `age` y copia fuera de la VPS (artefacto del CD y, si se configura, `rclone`). La tarea diaria programada sigue pendiente; el CD ya deja un respaldo cifrado por cada migración. La carga de datos no forma parte de este issue: se hará desde CSV en otro issue.
+El respaldo previo a cada migración lo hace `deploy/postgres/migrar-remoto.sh`: `pg_dump -Fc` con el rol de respaldo, verificación con `pg_restore --list`, restauración real en una base temporal, cifrado con `age` y copia fuera de la VPS (artefacto del CD y, si se configura, `rclone`). La tarea diaria programada sigue pendiente; el CD ya deja un respaldo cifrado por cada migración.
+
+Después de migrar, `deploy/postgres/sembrar-remoto.sh` carga la semilla ficticia de `app/datos_simulados/` con el rol administrador. Es idempotente: no duplica filas y solo crea las cuentas de prueba en local, test y staging; production no recibe cuentas ficticias. La carga de datos reales desde CSV sigue siendo otro issue.
 
 
 ## Migraciones
@@ -203,16 +205,22 @@ Staging:
 
 Production: quien despliega ejecuta `cd-api.yml` o `cd-frontend.yml` con el entorno `production` y, si hace falta, el `run_id`, y espera la aprobación del Environment.
 
-Desde ahí, para la API, el orden es el mismo en los dos entornos:
+Para la API, `cd-api.yml` hace, en los dos entornos:
 
-1. El CD descarga el artefacto y genera `appsettings.json` con las variables no secretas y los secrets del entorno; falla si una clave secreta llega como variable.
+1. Descarga el artefacto y genera `appsettings.json` con las variables no secretas y los secrets del entorno; falla si una clave secreta llega como variable y fija `datos.backend` en `postgres`.
 2. Sube fuente y configuración al directorio del entorno, `/opt/transparencia-api-staging/` o `/opt/transparencia-api-production/`, y deja `appsettings.json` con permisos 600.
-3. Hace el respaldo previo, verifica que se pueda listar y restaurar, lo cifra y lo publica fuera de la VPS.
-4. Aplica con el rol administrador las migraciones que aún no se han aplicado.
-5. Crea o actualiza el entorno virtual e instala las dependencias.
-6. Ejecuta `transparencia-deploy`, que valida el certificado de origen y los nombres de host, escribe el `server` TLS del entorno, valida `nginx -t`, reinicia la API y recarga Nginx.
-7. Verifica `/api/health` por `127.0.0.1`, para no depender del certificado, y en staging que el corte público salga de la caché. La unidad del trabajador queda para #49.
-8. Escribe el resumen del despliegue.
+3. Crea o actualiza el entorno virtual e instala las dependencias.
+4. Ejecuta `transparencia-deploy`, que valida el certificado de origen y los nombres de host, escribe el `server` TLS del entorno, valida `nginx -t`, reinicia la API y recarga Nginx.
+5. Verifica `/api/health` por `127.0.0.1`, para no depender del certificado, y en staging que el corte público salga de la caché. La unidad del trabajador queda para #49.
+6. Escribe el resumen del despliegue.
+
+Para la base, `cd-db.yml` es manual y hace:
+
+1. Descarga el artefacto de `ci-api.yml` en `main` y sube las migraciones a `migraciones/latest` sin tocar el código en ejecución.
+2. Hace el respaldo previo, verifica que se pueda listar y restaurar, lo cifra y lo publica fuera de la VPS.
+3. Aplica con el rol administrador las migraciones que aún no se han aplicado.
+4. Carga la semilla ficticia con `deploy/postgres/sembrar-remoto.sh`; es idempotente y solo crea cuentas de prueba en staging.
+5. Copia el respaldo cifrado fuera de la VPS y escribe el resumen.
 
 ## Datos de infraestructura sin verificar
 

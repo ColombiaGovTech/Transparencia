@@ -1,8 +1,8 @@
 # PostgreSQL en la VPS
 
 Scripts del issue 10, endurecidos en el issue 38. Instalan PostgreSQL con PostGIS,
-crean los roles del clúster y despliegan migraciones desde el CD. **No cargan
-datos**: la ingesta de CSV es otro issue.
+crean los roles del clúster, despliegan migraciones desde el CD y cargan la
+semilla ficticia. La ingesta de datos reales desde CSV es otro issue.
 
 ## Orden de uso
 
@@ -53,8 +53,11 @@ datos**: la ingesta de CSV es otro issue.
    artefacto de una ejecución exitosa de `ci-api.yml` en `main`, lo sube a
    `migraciones/latest` (sin tocar el código de la API en ejecución), hace un
    `pg_dump` con el rol de respaldo, verifica con `pg_restore --list` y con una
-   restauración en una base temporal, cifra con `age` y publica el archivo
-   cifrado como artefacto fuera de la VPS.
+   restauración en una base temporal, cifra con `age`, aplica las migraciones,
+   carga la semilla ficticia de forma idempotente y publica el archivo cifrado
+   como artefacto fuera de la VPS. La semilla necesita el `appsettings.json` del
+   entorno ya desplegado; las cuentas de prueba solo se crean en local, test y
+   staging.
 
 ## Archivos
 
@@ -64,6 +67,7 @@ datos**: la ingesta de CSV es otro issue.
 | `roles.sql` | Crea los roles compartidos sin login (`traza_aplicacion`, `traza_publico`, `traza_funciones`) y el rol histórico `traza_conexion`. |
 | `provision.sh` | Crea la base y los roles con login de cada entorno, extensiones, permisos, respaldo y transición del legado. |
 | `migrar-remoto.sh` | Respaldo, restauración de prueba, cifrado y migraciones; lo invoca el CD por SSH. |
+| `sembrar-remoto.sh` | Carga la semilla ficticia de `app/datos_simulados/`; idempotente y sin cuentas de prueba en production. |
 | `restaurar-prueba.sh` | Restaura un volcado en una base temporal y la descarta. Solo root y solo rutas de respaldo de los dos entornos. |
 | `preparar-ci.sh` | Prepara el PostgreSQL del CI con un dueño NOSUPERUSER. |
 

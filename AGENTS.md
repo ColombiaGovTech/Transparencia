@@ -17,9 +17,9 @@ Monolito modular en FastAPI con PostgreSQL y PostGIS en la VPS; toda la interfaz
 | `frontend/src/comerciante/`, `frontend/src/entregador/` | Áreas del comerciante y del entregador | Carril 3 |
 | `.github/workflows/`, `deploy/` | CI, CD y aprovisionamiento | Carril 2 |
 
-## Datos: JSON simulado ahora, PostgreSQL después
+## Datos: PostgreSQL en staging y production, JSON para pruebas y local
 
-Mientras la base de PostgreSQL se monta en la VPS, la aplicación funciona con datos ficticios en `src/app/datos_simulados/*.json`. La fuente se elige con `datos.backend` en `appsettings.json` (`json` o `postgres`). Los módulos nunca leen archivos ni abren conexiones: usan el repositorio que entrega `nucleo/datos/`, que aplica las mismas reglas en los dos casos (filtro por organización, nada se borra, auditoría encadenada). El esquema de los JSON es el mismo de las tablas, así que pasar a PostgreSQL es cargar esos archivos. Toda prueba de contrato corre contra los dos backends; las de PostgreSQL se saltan si no hay base disponible.
+La base de PostgreSQL con PostGIS está montada en la VPS. Staging y production se despliegan con `datos.backend` en `postgres`; el backend `json` queda para las pruebas y para desarrollo local sin base, y el stack `docker-compose.local.yml` usa PostgreSQL por defecto. La fuente se elige con `datos.backend` en `appsettings.json` (`json` o `postgres`). Los módulos nunca leen archivos ni abren conexiones: usan el repositorio que entrega `nucleo/datos/`, que aplica las mismas reglas en los dos casos (filtro por organización, nada se borra, auditoría encadenada). El esquema de los JSON es el mismo de las tablas, así que la semilla ficticia se carga a PostgreSQL con `python -m app.nucleo.datos.semilla` (`cd-db.yml` lo hace en cada migración). Toda prueba de contrato corre contra los dos backends; las de PostgreSQL se saltan si no hay base disponible.
 
 ## Carriles
 

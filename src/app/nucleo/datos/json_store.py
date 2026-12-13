@@ -140,8 +140,9 @@ class AlmacenJson:
     def ids_de_organizaciones(self) -> list[str]:
         """Organizaciones vigentes de la semilla, para las simulaciones que cruzan entidades.
 
-        Solo existe en el backend JSON: PostgreSQL no entrega esa lista a la aplicación
-        (la organización solo ve la suya) y las simulaciones se reemplazan por funciones SQL.
+        En PostgreSQL el equivalente es `traza.organizaciones_para_simulacion()`: la
+        aplicación no enumera la tabla, pero la función con permisos propios devuelve
+        solo los ids y cada lectura sigue sujeta a RLS.
         """
         with self._lock:
             return sorted(pk for pk, f in self._tablas["organizacion"].items() if f["anulado_en"] is None)

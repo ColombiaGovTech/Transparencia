@@ -42,6 +42,7 @@ FUNCIONES_DEL_DUENO = {
     "resolver_qr", "anular_qr_del_beneficiario",
     "acceso_tomar_membresia",
     "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano",
+    "organizaciones_para_simulacion",
 }
 
 
@@ -97,6 +98,11 @@ def test_con_set_role_pero_sin_claims_no_se_ve_ninguna_fila(base_pg):
                     conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(tabla)))
                 continue
             assert conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(tabla))).fetchone()[0] == 0, tabla
+
+
+def test_las_organizaciones_para_simulacion_devuelven_solo_ids(base_pg, ids):
+    almacen = AlmacenPostgres(pool=base_pg.pool)
+    assert almacen.ids_de_organizaciones() == sorted([ids.org_a, ids.org_b, ids.org_ciudadana])
 
 
 def test_el_rol_publico_no_lee_ninguna_tabla_ni_con_claims(base_pg, ids):

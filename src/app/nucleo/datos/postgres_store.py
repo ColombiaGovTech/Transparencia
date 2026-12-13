@@ -22,7 +22,7 @@ from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
 from .. import db
-from ..claims import Claims
+from ..claims import SIN_CLAIMS, Claims
 from . import esquema
 from .base import SesionBase, reloj_utc
 from .esquema import Tabla
@@ -254,6 +254,17 @@ class AlmacenPostgres:
     def __init__(self, pool: ConnectionPool | None = None, reloj: Callable[[], datetime] = reloj_utc) -> None:
         self._pool = pool
         self._reloj = reloj
+
+    def ids_de_organizaciones(self) -> list[str]:
+        """Organizaciones vigentes para las simulaciones que cruzan entidades.
+
+        La función `traza.organizaciones_para_simulacion()` solo devuelve ids. Cada
+        lectura posterior abre una sesión con los claims de esa organización, así que
+        sigue sujeta a RLS y a sus políticas.
+        """
+        with db.transaccion(SIN_CLAIMS, pool=self._pool) as conn:
+            filas = conn.execute("SELECT traza.organizaciones_para_simulacion() AS id").fetchall()
+        return sorted(str(f["id"] if isinstance(f, dict) else f[0]) for f in filas)
 
     @contextmanager
     def sesion(self, claims: Claims) -> Iterator[SesionPostgres]:

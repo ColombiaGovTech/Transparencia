@@ -154,6 +154,23 @@ jobs:
           } | ssh "${VPS_USER}@${VPS_HOST}" \
             "TARGET_ENV='${TARGET_ENV}' SRC_DIR='${ROOT}/migraciones/latest' bash -s"
 
+      - name: Cargar la semilla ficticia (idempotente)
+        env:
+          ADMIN_URL_SECRET: ${{ secrets.TRAZA_ADMIN_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ADMIN_URL_SECRET:-}" ]; then
+            echo "::error::Falta el secret TRAZA_ADMIN_DATABASE_URL en el environment ${TARGET_ENV}."
+            exit 1
+          fi
+          ROOT="/opt/transparencia-api-${TARGET_ENV}"
+          {
+            echo "read -r ADMIN_URL"
+            printf '%s\n' "$ADMIN_URL_SECRET"
+            cat deploy/postgres/sembrar-remoto.sh
+          } | ssh "${VPS_USER}@${VPS_HOST}" \
+            "TARGET_ENV='${TARGET_ENV}' SRC_DIR='${ROOT}/migraciones/latest' bash -s"
+
       - name: Copy encrypted backup off the VPS
         run: |
           mkdir -p ./backup
@@ -176,5 +193,6 @@ jobs:
             echo "- Base: \`traza_${TARGET_ENV}\`"
             echo "- Código y migraciones: \`/opt/transparencia-api-${TARGET_ENV}/migraciones/latest\`"
             echo "- Respaldo previo, cifrado y verificado con restauración: \`/opt/transparencia-api-${TARGET_ENV}/backups\`"
+            echo "- Semilla ficticia cargada de forma idempotente (sin cuentas de prueba en production)"
             echo "- Copia fuera de la VPS: artefacto \`db-backup-${TARGET_ENV}-${GITHUB_RUN_ID}\`"
           } >> "$GITHUB_STEP_SUMMARY"

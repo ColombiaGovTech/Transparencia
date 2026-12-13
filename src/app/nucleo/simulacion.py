@@ -2,10 +2,11 @@
 
 Mientras un módulo no tiene su implementación real, su contrato devuelve datos
 coherentes calculados sobre las tablas que ya existen, siempre por el repositorio
-de `nucleo.datos`. Dos cosas no caben en esas tablas y viven aquí, en memoria del
-proceso: el estado que hoy no tiene tabla (QR emitidos y revocados, coincidencias
-rechazadas, historial de entregas, resumen de importaciones, último corte público)
-y la vista de sistema que usan las funciones que cruzan entidades.
+de `nucleo.datos`. El estado que hoy no tiene tabla (QR emitidos y revocados,
+coincidencias rechazadas, historial de entregas, resumen de importaciones, último
+corte público) vive aquí, en memoria del proceso. La vista de sistema que cruza
+entidades usa `ids_de_organizaciones`: en JSON recorre la semilla y en PostgreSQL
+llama a `traza.organizaciones_para_simulacion()`.
 
 Nada de esto llega a producción: cada función simulada lleva el comentario
 `# SIMULADO: lo reemplaza el issue #N` y se borra cuando el módulo dueño entrega la
@@ -84,9 +85,10 @@ def exigir_operador(sesion: Sesion, que: str) -> None:
 def ids_de_organizaciones(sesion: Sesion) -> list[str]:
     """Organizaciones que la simulación puede recorrer.
 
-    En el backend JSON son todas las de la semilla. En PostgreSQL la aplicación no
-    puede enumerarlas (cada organización ve solo la suya), así que se queda con la de
-    la sesión: lo que cruza entidades lo hará una función SQL con permisos propios.
+    En el backend JSON son todas las de la semilla. En PostgreSQL las entrega
+    `traza.organizaciones_para_simulacion()`, una función con permisos propios que
+    solo devuelve ids; la lectura de cada organización sigue pasando por sus claims
+    y por RLS.
     """
     listar = getattr(datos.almacen(), "ids_de_organizaciones", None)
     if callable(listar):

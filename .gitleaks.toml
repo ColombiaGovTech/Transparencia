@@ -1,0 +1,10 @@
+# Reglas por defecto de gitleaks más los falsos positivos conocidos del repositorio.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Mensajes de error que nombran variables de entorno, no secretos"
+regexTarget = "line"
+regexes = [
+  '''TELEGRAM_BOT_TOKEN, TELEGRAM_POLLING=true''',
+]
