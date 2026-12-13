@@ -118,7 +118,8 @@ def test_la_confirmacion_por_la_api_da_el_codigo_que_le_toca_a_cada_error(api, p
     qr = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-07')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
     ajeno = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-08')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
     tres = cab(personas["entregador_a3"])
-    assert api.post(ruta, json={"codigo_qr": "no-existe"}, headers=tres).status_code == 422
+    desconocido = api.post(ruta, json={"codigo_qr": "no-existe"}, headers=tres)
+    assert desconocido.status_code == 409  # CA-5: igual que uno ajeno, para no revelar si el identificador existió
     assert api.post(ruta, json={"codigo_qr": ajeno}, headers=tres).status_code == 409
     assert api.post(ruta, json={"codigo_qr": qr}, headers=cab(personas["entregador_a2"])).status_code == 404  # no es suya
     assert api.post(ruta, json={"codigo_qr": qr}).status_code == 401
