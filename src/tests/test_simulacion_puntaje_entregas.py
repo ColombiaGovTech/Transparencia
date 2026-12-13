@@ -361,7 +361,7 @@ def test_la_clave_de_idempotencia_es_de_una_entrega_y_no_se_guarda_si_falla(pers
     with datos.sesion(personas["entidad_a"]) as s:
         qr7 = identidad.qr_vigente(s, UUID(ids.b("z1-07")))
     with datos.sesion(personas["entregador_a3"]) as s:
-        with pytest.raises(ValorInvalido):
+        with pytest.raises(Conflicto, match="no corresponde"):  # CA-5: desconocido y ajeno, el mismo rechazo
             entregas.confirmar_con_qr(s, en_camino, "QRS-INVENTADO", clave_idempotencia="clave-1")
         confirmada = entregas.confirmar_con_qr(s, en_camino, qr7, clave_idempotencia="clave-1")  # el fallo no la quemó
         assert confirmada["estado"] == "confirmada"
@@ -379,16 +379,16 @@ def test_un_qr_ajeno_revocado_o_inventado_da_el_error_que_le_corresponde(persona
         viejo = identidad.qr_vigente(s, UUID(ids.b("z1-05")))
         identidad.emitir_qr(s, UUID(ids.b("z1-05")))
     with datos.sesion(personas["entregador_a3"]) as s:
-        with pytest.raises(Conflicto, match="no pertenece"):
+        with pytest.raises(Conflicto, match="Este QR no corresponde a esta entrega."):
             entregas.confirmar_con_qr(s, entrega, ajeno)  # existe, pero es de otra persona
         with pytest.raises(Conflicto):
             entregas.confirmar_con_qr(s, entrega, nuevo)
-        with pytest.raises(Prohibido, match="revocado"):
+        with pytest.raises(Prohibido, match="Este QR ya no es válido."):
             entregas.confirmar_con_qr(s, entrega, propio)  # revocado
         with pytest.raises(Prohibido):
             entregas.confirmar_con_qr(s, entrega, viejo)  # reemplazado por uno nuevo
         for inventado in ("QRS-INVENTADO", "", "qr-que-no-existe"):
-            with pytest.raises(ValorInvalido):
+            with pytest.raises(Conflicto, match="Este QR no corresponde a esta entrega."):  # CA-5: no revela si existió
                 entregas.confirmar_con_qr(s, entrega, inventado)
     with datos.sesion(personas["entidad_a"]) as s:
         assert next(f for f in entregas.listar_entregas(s, jornada_id=ids.j("a2")) if f["id"] == str(entrega))["estado"] == "en_camino"

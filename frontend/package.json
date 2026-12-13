@@ -10,7 +10,9 @@
     "probar": "node scripts/probar-rutas.mjs",
     "probar:sesion": "node --test scripts/probar-sesion.mjs",
     "probar:base": "node --test scripts/probar-base.mjs",
-    "probar:entidad": "node --test scripts/probar-entidad.mjs"
+    "probar:entidad": "node --test scripts/probar-entidad.mjs",
+    "probar:registro": "node --test scripts/probar-registro.mjs",
+    "probar:operativo": "node --test scripts/probar-operativo.mjs"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
@@ -23,6 +25,7 @@
     "@radix-ui/react-slot": "1.5.3",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
+    "leaflet": "1.9.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwind-merge": "3.7.3"

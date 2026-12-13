@@ -11,12 +11,12 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | Registro conversacional | `src/app/modulos/conversacion/` | `contrato.py` | #23 (carril 4b) | ninguna todavía |
 | Ingesta | `src/app/modulos/ingesta/` | `contrato.py` | #15 | `registro_ayuda` |
 | Conciliación | `src/app/modulos/conciliacion/` | `contrato.py` | #16 | ninguna todavía |
-| Puntaje | `src/app/modulos/puntaje/` | `contrato.py` | #17 | ninguna todavía |
+| Puntaje | `src/app/modulos/puntaje/` | `contrato.py` | #17 | ninguna todavía (el historial y la cola viven en memoria hasta que el núcleo tenga la tabla) |
 | Jornadas y entregas | `src/app/modulos/entregas/` | `contrato.py` | #18, #19 y #25 | `programa`, `jornada`, `entrega` |
 | Auditoría | `src/app/modulos/auditoria/` | `contrato.py` | núcleo, ya implementado | `auditoria` (por el repositorio) |
 | Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | #20 | `zona` |
 
-Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` solo lanzan `NotImplementedError("lo reemplaza el issue #23")` hasta que ese issue las construya. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
+Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` funcionan desde la Parte 1 del #23, con los borradores en memoria del proceso, y por eso llevan la marca de simulación hasta que la Parte 2 los lleve a tablas. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
 
 También está implementada `emitir_enlace_de_acceso` de identidad (issue #12, CA-25): el canal conversacional la llama al terminar el registro por WhatsApp, con la sesión de un administrador u operador de la organización del comerciante. Quien llama no escoge el teléfono: el enlace queda atado al que está cifrado en el registro del beneficiario, y el canal lo envía solo a `EnlaceEmitido.telefono`, con `EnlaceEmitido.valor` en el fragmento de la URL de la interfaz (`/acceso#` seguido del valor). El valor es secreto: no se guarda ni se registra. Vale 24 horas y una sola vez, y se consume con POST `/api/identidad/enlace`, nunca con GET, porque la vista previa de WhatsApp abriría el enlace. Si la persona no es comerciante vigente de esa organización, no tiene un beneficiario con teléfono, ya tiene clave o el teléfono es la cuenta de otra persona, lanza `EnlaceNoEmitido`.
 
@@ -27,6 +27,23 @@ Reglas de frontera:
 - Un módulo solo escribe y lee sus tablas. Las de otro las pide por el `contrato` de ese módulo; el repositorio lo exige y lanza `TablaAjena`.
 - Todas las funciones de contrato reciben la sesión de datos de quien llama, para que un cambio y sus eventos viajen en la misma transacción.
 - Para suscribirse a eventos, un módulo define `iniciar()` en su `__init__.py`; `main.py` lo llama al arrancar.
+
+## Configuración de un módulo
+
+Un módulo lee su bloque de `appsettings.json` con `nucleo.configuracion.seccion(nombre)`. No abre el archivo ni importa `app.config`: la función usa la misma carga y la misma caché que el resto de la API.
+
+```python
+from app.nucleo import configuracion
+
+voz = configuracion.seccion("conversacion").get("voz", {})
+if not voz.get("llave"):
+    ...  # sin llave la capacidad queda apagada (ADR 0003, punto 6)
+```
+
+- Devuelve una copia profunda del bloque de primer nivel con ese nombre, o `{}` si no existe o no es un objeto. Modificar la copia no altera la configuración cargada ni lo que lee otro módulo. Solo cuentan los bloques de primer nivel: `seccion("conversacion.voz")` devuelve `{}`.
+- No valida. Qué claves faltan y qué hacer sin ellas lo decide el módulo dueño del bloque. `validar()` solo exige lo que el núcleo ya valida (datos, base, llaves de seguridad, acceso y red).
+- No registra ni imprime valores, y el módulo tampoco debe hacerlo: un bloque puede traer llaves (ADR 0003).
+- `appsettings.example.json` documenta cada bloque con valores inofensivos. El bloque `conversacion` (ADR 0005 y 0011) trae la voz en Azure AI Speech, región `eastus2` y localización `es-CO`, y la extracción en Anthropic con inferencia en `us`; el modelo de extracción lo fija el primer issue de extracción. Las dos llaves van vacías, así que las capacidades arrancan apagadas, y production no exige nada de ese bloque todavía. Cuando haya llaves reales entrarán como secrets del Environment; el mapeo de secrets del CD aún no las incluye.
 
 ## Capa de datos
 
@@ -87,7 +104,7 @@ Una tabla nueva usa los cuatro; una columna nueva, los tres primeros. Una migrac
 - `TIPOS_DE_APOYO` lista los valores canónicos y `sinonimos_de(tipo)` los textos normalizados de uno. Un sinónimo en dos tipos hace fallar la importación del módulo.
 - El glosario lista "alimentos" como un tipo; el catálogo lo toma como sinónimo de `kit de alimentos`, porque la semilla solo usa ese valor y `ingesta/_archivos.py` ya lleva "alimentos" a él (`ingesta/mapeo.py` todavía los lista por separado). `kit de herramientas` apunta a `kit de recuperación` porque así lo lee hoy `ingesta/_archivos.py`; si se prefiere que apunte a `herramientas`, se cambia en este archivo.
 - Para agregar un tipo o un sinónimo se edita `catalogos.py` y se actualiza esta tabla en el mismo PR. Los valores de `programas.json` salen del generador de datos simulados: un tipo nuevo en la semilla exige agregarlo aquí; una prueba lo comprueba.
-- Quién lo adopta: `ingesta` (`mapeo.TIPOS_DE_APOYO`, `_archivos._TIPOS_DE_APOYO`), `puntaje`, `conciliacion` y `nucleo/cruce.py` conservan hoy sus propios `_tipo` y listas, y cada carril las reemplaza por este catálogo en su propio PR; este no las toca.
+- Quién lo adopta: `puntaje` ya lo usa: compara los tipos de apoyo por el valor canónico (`puntaje.motor.normalizar_tipo`) y, si el catálogo no conoce un texto, lo compara como texto simple sin inventarle un tipo. `ingesta` (`mapeo.TIPOS_DE_APOYO`, `_archivos._TIPOS_DE_APOYO`), `conciliacion` y `nucleo/cruce.py` conservan hoy sus propios `_tipo` y listas, y cada carril las reemplaza por este catálogo en su propio PR; este no las toca.
 
 ## Funciones simuladas
 
@@ -106,16 +123,18 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | registro | `registrar_negocio`, `listar_negocios`, `conteos_por_zona` | real (#39) | |
 | registro | `negocios_de_zona` (agregada) | simulada | #13 |
 | registro | `registrar_comerciante` (agregada) | simulada | #23 |
-| conversacion | `procesar_mensaje`, `obtener_conversacion` | sin implementar | #23 |
+| conversacion | `procesar_mensaje`, `obtener_conversacion`, `aviso_previo`, `iniciar_conversacion`, `responder_aviso`, `corregir_campo`, `confirmar` | borrador en memoria (Parte 1) | #23, Parte 2 |
 | ingesta | `importar_archivo`, `registros_de_ayuda_de` | simulada | #15 |
 | ingesta | `previsualizar_archivo`, `resumen_importacion`, `registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` (agregadas) | simulada | #15 |
-| conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | motor real, estado en memoria | #16 (tablas `coincidencia` y `umbral_conciliacion`, pedidas al carril 1 en el #12) |
-| conciliacion | `coincidencias_de`, `senales_de_registro_ciudadano`, `detalle_de_coincidencia`, `umbrales_vigentes`, `cambiar_umbrales` (agregadas) | motor real, estado en memoria | #16 |
-| puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | simulada | #17 |
-| puntaje | `puntajes_ordenados` (agregada) | simulada | #17 |
+| conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | simulada | #16 |
+| conciliacion | `coincidencias_de`, `senales_de_registro_ciudadano` (agregadas) | simulada | #16 |
+| puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | cálculo real (#17); siguen marcadas porque el historial está en memoria y la evidencia de otras entidades pasa por `nucleo/cruce.py` simulado | #17 con la tabla del núcleo |
+| puntaje | `puntajes_ordenados`, `historial_de`, `encolar_recalculo_de_programa` (agregadas) | cálculo real (#17); el historial y la cola en memoria | #17 con la tabla del núcleo |
 | entregas | `crear_programa`, `crear_jornada`, `asignar_entregador`, `asignar_entregador_a_varias`, `quitar_de_jornada`, `cancelar_jornada`, `candidatos_de_jornada`, `incluir_en_jornada`, `mis_entregas` | real | #18 (estado de la jornada, varias celdas e historial en tabla, pedidos al carril 1 en el #12) |
-| entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 |
-| entregas | `lista_de_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | simulada | #18 |
+| entregas | `reasignar_entrega`, `cancelar_entrega` (agregadas) | real | #19 (el historial sigue en memoria hasta que exista su tabla) |
+| entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 (historial y claves de idempotencia en memoria; QR simulado; función con permisos propios emulada) |
+| entregas | `escanear_qr`, `confirmar_sin_qr`, `resolver_observacion`, `mis_apoyos`, `observar_entrega` (agregadas) | simulada | #19 |
+| entregas | `lista_de_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | real | #18 |
 | entregas | `historial_de_entrega` (agregada) | simulada | #19 |
 | auditoria | `registrar`, `consultar`, `verificar_cadena` | real | |
 | observatorio | `listar_zonas`, `obtener_zona` | real | |
@@ -133,7 +152,7 @@ El mapa operativo (#21) y el portal de la entidad (#14) no son funciones de cont
 | ingesta | Lee CSV (coma o punto y coma, UTF-8 o Windows-1252) y XLSX con título antes de los encabezados, propone el mapeo por nombre de columna y valida fila por fila. | Una columna dudosa queda sin mapear; una fila con problema no se guarda y sale con su motivo; repetir la importación no duplica; la certeza de la fuente se topa en 0,90. |
 | conciliacion | Usa el motor de `conciliacion/motor.py` (ADR 0006): documento y teléfono exactos, nombre, representante y dirección con comparación difusa, ubicación e identificador de la fuente como apoyo, puntaje con motivos y tres bandas con umbrales por organización. Lo que no tiene tabla (resoluciones y umbrales) vive en memoria. Señala los registros ciudadanos que podrían ser los de personas que la entidad ya conoce. | Ninguna vinculación se crea sin que una persona identificada la confirme; un teléfono compartido solo llega a la banda media; el cruce entre entidades devuelve solo "posible duplicado" o "posible complemento"; la señal del registro ciudadano no lleva datos personales. |
 | puntaje | Aplica la fórmula del ADR 0007 (`1 - producto de (1 - peso x certeza)`) sobre entregas, ayudas vinculadas y coincidencias sin resolver, más lo que suman otras entidades. | Repetir el cálculo da lo mismo; una evidencia nueva no baja el valor; la evidencia ajena es una sola línea sin detalle; un entregador o un comerciante recibe `Prohibido`. |
-| entregas | Valida las transiciones del diagrama de estados, guarda el historial en memoria y confirma solo con un QR vigente de esa entrega. | Ningún estado salta a confirmada sin QR; repetir con la misma clave de idempotencia no agrega un evento. |
+| entregas | Valida las transiciones del diagrama de estados, guarda el historial y las claves de idempotencia en memoria y confirma solo con un QR vigente de esa entrega. El escaneo valida sin confirmar y devuelve negocio, apoyo y entidad; Mis apoyos y el reporte del comerciante cruzan organizaciones con una sesión de entidad por organización. | Ningún estado salta a confirmada sin QR; repetir con la misma clave de idempotencia no agrega un evento; un escaneo rechazado queda en la auditoría aunque la transacción se revierta; la confirmación alternativa nunca confirma. |
 | observatorio | Calcula cifras por zona y ciudad con k de 5 personas distintas, supresión secundaria y la prueba de reidentificación por diferencia. | Una cifra de 1 a 4 sale como "menos de 5"; el cero se publica; si la prueba falla, no se publica. |
 
 Lo que no tiene tabla vive en memoria del proceso (`nucleo/simulacion.py`): QR emitidos y revocados, resoluciones de coincidencias y umbrales de conciliación, historial de entregas, resumen de importaciones, claves de idempotencia y el último corte. Se pierde al reiniciar y las pruebas lo limpian en cada caso. Los registros, las entregas y los demás datos sí pasan por el repositorio, así que respetan las políticas, la anulación y la auditoría.
@@ -158,17 +177,28 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `entregas.listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` | puntaje, conciliación, observatorio |
 | `entregas.lista_de_jornada`, `candidatos_de_jornada`, `incluir_en_jornada` | flujo C, paso 1 |
 | `entregas.conteos_confirmadas_por_zona`, `historial_de_entrega` | observatorio y auditoría de la entrega |
+| `entregas.escanear_qr` | el escaneo del entregador: valida y muestra negocio, apoyo y entidad sin confirmar (CA-3) |
+| `entregas.confirmar_sin_qr` | el procedimiento alternativo del entregador (CA-14) |
+| `entregas.mis_apoyos`, `observar_entrega` | la página Mis apoyos del comerciante y sus acciones "No recibí esta entrega" y "Reportar un problema" (CA-13, CA-19) |
+| `entregas.resolver_observacion` | la entidad que resuelve una entrega observada (CA-20) |
+| `entregas.reasignar_entrega`, `cancelar_entrega` | la entidad ante un entregador desactivado (CA-22) |
 | `observatorio.ultimo_corte` | la ruta pública y las pruebas |
 
 ### Cambios de comportamiento y de firma
 
 | Función | Cambio |
 | --- | --- |
-| `entregas.confirmar_con_qr` | Dos parámetros opcionales: `clave_idempotencia` y `aceptacion_beneficiario` (por omisión True). Un segundo intento con otra clave o sin clave es `Conflicto`. |
+| `entregas.confirmar_con_qr` | Dos parámetros opcionales: `clave_idempotencia` y `aceptacion_beneficiario` (por omisión True). Un segundo intento con otra clave o sin clave es `Conflicto`. Desde el #19 los rechazos llevan los textos fijados en el issue y un QR desconocido es `Conflicto` (409) con el mismo texto que uno ajeno, no `ValorInvalido` (422): el rechazo no revela si el identificador existió. Solo escanean el entregador y quien opera la entidad. |
+| `entregas.cambiar_estado` | Parámetro opcional `clave_idempotencia` (por palabra clave). La clave vale para una persona y una operación sobre una entrega; una petición que falla no la consume. La ruta lee la cabecera `Idempotency-Key`. |
+| `entregas.lista_de_jornada` | A la entidad, cada fila trae además `entregador_desactivado`, `marca` ("entregador desactivado" en las que están en camino o reportadas) y `disponible_para_reasignar` (asignadas). |
 | `identidad.crear_beneficiario` | Si lo llama un comerciante, el registro queda a su nombre en el registro ciudadano y, si no tenía otra, recibe su membresía de comerciante allí. Pedir a nombre de otro es `Prohibido`. |
 | `identidad.listar_beneficiarios`, `obtener_beneficiario` | Para una entidad incluyen los registros ciudadanos que tiene tomados, y ningún otro. |
 | `registro.registrar_negocio` | Es real (#39). Esta rama le agregó una línea: si lo llama un comerciante, el negocio queda en el registro ciudadano, junto a su beneficiario. El carril de registro la conserva al tocar la función. |
 | `puntaje.puntaje_de`, `recalcular` | Las columnas quedan fijadas en `puntaje.contrato.COLUMNAS`. El valor se llama `probabilidad`. |
+| `puntaje.puntaje_de` | El `tipo_apoyo` pedido debe ser el de algún programa de la entidad; otro es `ValorInvalido` (422 en la ruta). Un tipo libre dejaría sondear, por la línea "evidencia de otra entidad", qué recibió una persona en otra (CA-18). Es la misma regla de `entregas.candidatos_de_jornada`. |
+| `puntaje.recalcular` | Escribe una fila en el historial, así que exige quien opera la entidad (antes, cualquier entidad): el rol `consulta` recibe `Prohibido`. Quien solo lee usa `puntaje_de` o `historial_de`. |
+| `puntaje.historial_de`, `encolar_recalculo_de_programa` | Funciones nuevas. `historial_de(sesion, beneficiario_id, tipo_apoyo, programa_id)` devuelve los cálculos guardados, del más antiguo al más reciente, solo de la organización de la sesión. `encolar_recalculo_de_programa(sesion, programa_id)` anota el pedido de recalcular los puntajes guardados de ese tipo de apoyo y devuelve 1, o 0 si ya estaba anotado; debe llamarla jornadas (#18) cuando una entidad cambia el periodo de un programa; hoy nadie la llama. |
+| `puntaje.COLUMNAS`, `AVISO` | `COLUMNAS` no cambia. El `aviso` dice ahora que un valor bajo indica ausencia de evidencia en los datos disponibles y no prueba que la persona no haya recibido. |
 | `observatorio.cifras_por_zona` | Una fila por zona con una cifra por métrica: el número, "menos de 5" o "reservado". |
 | `conciliacion` | La banda se llama "muy alta", "media" o "baja", como en el ADR 0006. |
 | `conciliacion.buscar_coincidencias`, `coincidencias_de` | Ya no hay una sola coincidencia por documento con puntaje 1: un registro puede tener varias, de cualquier banda, y trae las de cualquier estado. El puntaje del documento exacto sigue siendo 1, pero un teléfono compartido o un nombre parecido producen coincidencias de banda media con otra persona del padrón. Quien las consume (puntaje, entregas) no debe suponer una coincidencia por registro ni puntaje 1. Cada fila agrega `accion`, `umbrales`, `limitada_a_baja`, `version_de_parametros`, `resuelta_por` y `resuelta_en`, y cada motivo agrega `similitud` y `aporte` (`distancia_m` en la ubicación). |
@@ -179,29 +209,33 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | Situación | Error | HTTP |
 | --- | --- | --- |
 | Entrega inexistente o ajena al entregador | `NoEncontrado` | 404 |
-| Entrega anulada, cancelada o que aún no va en camino | `Conflicto` | 409 |
-| QR que no existe o no se reconoce | `ValorInvalido` | 422 |
-| QR revocado o reemplazado por uno nuevo | `Prohibido` | 403 |
-| QR de otro beneficiario | `Conflicto` | 409 |
-| Entrega ya confirmada, con otra clave o sin clave | `Conflicto` | 409 |
+| Entrega anulada o cancelada | `Conflicto` | 409 |
+| Entrega ya confirmada, con otra clave o sin clave | `Conflicto`: "Esta entrega ya fue confirmada." | 409 |
+| Entrega que no va en camino ni reportada | `Conflicto`: "Esta entrega está en estado <Estado> y no se puede escanear." | 409 |
+| QR que no existe o no se reconoce, o de otro beneficiario | `Conflicto`: "Este QR no corresponde a esta entrega." | 409 |
+| QR revocado o reemplazado por uno nuevo | `Prohibido`: "Este QR ya no es válido." | 403 |
 | Misma clave de idempotencia que la primera petición | resultado de la primera, sin evento nuevo | 200 |
 | `aceptacion_beneficiario=False` | la entrega pasa a observada y no se confirma | 200 |
 
-### Lo que devuelve la conciliación (#16)
+Los errores se evalúan en ese orden. `escanear_qr` aplica las mismas validaciones sin confirmar. Cada rechazo posterior a la comprobación de que la entrega es de quien escanea queda en la auditoría como `entrega.escaneo_rechazado`, con el motivo (`ya_confirmada`, `estado_no_escaneable`, `qr_desconocido`, `qr_ajeno` o `qr_revocado`), el estado y la vía; se escribe en una transacción aparte, para que sobreviva a la reversión de la petición, y nunca lleva el código del QR ni datos personales (CL-6, CA-16). Por eso se escribe antes de cualquier escritura de la transacción de la petición.
 
-Las funciones usan el motor de `conciliacion/motor.py` sobre los registros de ayuda y el padrón de la organización, sin modelo de lenguaje y sin red. El padrón es el que la sesión ve: los beneficiarios de la entidad y los registros ciudadanos que tomó. Cada coincidencia es un par (registro de ayuda, beneficiario) con un identificador estable, su puntaje de 0 a 1, su banda, su acción, sus motivos y su estado.
+### Observación, resolución y entregador desactivado (#19)
 
-| Banda | Cuándo | Acción |
-| --- | --- | --- |
-| muy alta | puntaje desde el umbral de la organización, con documento exacto o un nombre claramente igual | `proponer_vinculacion`; si el registro tiene dos coincidencias muy altas, o la persona dos registros, `revision_humana` (CL-5) |
-| media | puntaje entre los dos umbrales, o un teléfono compartido sin más evidencia fuerte | `revision_humana` |
-| baja | por debajo del umbral medio | `mantener_separados`: no está en la cola y no se resuelve |
+La observación deja en el historial quién la pidió y de dónde viene: `origen` es "reporte del beneficiario" (el comerciante, con `motivo` `no_recibi` o `problema` y su `nota`), "confirmación alternativa" (el entregador, con `motivo` `sin_telefono`, `sin_qr` o `qr_ilegible` y su `nota`) o "el beneficiario no aceptó" (el escaneo sin aceptación). La nota queda en el historial y nunca en la auditoría, porque puede traer datos personales.
 
-Los umbrales son por organización, empiezan en 0,85 y 0,60 (sin calibrar) y los cambia quien opera la entidad con `cambiar_umbrales`, que deja `umbral.cambiar` en la auditoría con los valores de antes y de después. Los pesos son del sistema y llevan versión (`version_de_parametros`): documento 1, teléfono 0,50, nombre del negocio 0,55, representante 0,45, dirección 0,30, ubicación y identificador de la fuente 0,25. El documento exacto vale 1 para que una coincidencia por documento exacto, aún sin resolver, siga contando como certeza 1 en el puntaje (ADR 0007).
+`resolver_observacion` agrega un evento de resolución (`tipo` "resolucion", con `resolucion` `se_sostiene` o `se_desestima` y el motivo). Si se sostiene, la entrega sigue observada y no cuenta; si se desestima, vuelve al estado que tenía antes de la observación según el historial (en camino, reportada o confirmada, nunca asignada ni programada). Una confirmación alternativa desestimada vuelve a reportada. Si el historial no conoce ese estado (la semilla no trae historial y el de la simulación se pierde al reiniciar), vuelve a reportada y el evento lo dice con `estado_previo_sin_historial`: sin el escaneo que la confirmó no se acredita como confirmada. Una observación se resuelve una sola vez.
 
-Una coincidencia trae los motivos con la similitud y el aporte de cada campo. La lista (`buscar_coincidencias`, `coincidencias_de`) no lleva valores personales. `detalle_de_coincidencia` agrega, solo para nombre del negocio, representante y dirección, el valor de cada lado, que son datos de la propia entidad; del documento y el teléfono muestra únicamente si coinciden, y de la ubicación la distancia en metros, nunca las coordenadas. Todas son solo para entidades: el rol consulta lee y no resuelve.
+Ante un entregador desactivado (su fila de `entregador` está anulada), `lista_de_jornada` marca sus entregas y la entidad las atiende con `asignar_entregador` (asignadas, que aún no salieron), `reasignar_entrega` (en camino o reportadas: conserva el estado y cambia solo el entregador) o `cancelar_entrega` (con motivo; la entrega se anula, no se borra).
 
-Dos cosas siguen simuladas y por eso las funciones conservan la marca `# SIMULADO`. Las coincidencias se recalculan al consultar, porque no hay tabla `coincidencia`. Y las resoluciones y los umbrales viven en memoria del proceso (`conciliacion/estado.py`): no viajan con la transacción de la sesión, de modo que si la sesión se revierte después de que la función devolvió, el rechazo o el umbral quedan vigentes sin su asiento de auditoría, y cada proceso del servidor tiene los suyos. Las tablas `coincidencia` y `umbral_conciliacion`, con su evento de coincidencia propuesta, las pide el carril de conciliación al de identidad y núcleo en el #12.
+Pedidos al carril 1 para reemplazar la simulación sin cambiar las firmas:
+
+1. Tabla del historial de la entrega (solo inserciones, con RLS) con las columnas del evento: `entrega_id`, `estado_anterior`, `estado_nuevo`, `ocurrido_en`, `usuario_id`, `rol` y los atributos `tipo`, `via`, `origen`, `motivo`, `nota`, `resolucion`, `beneficiario_id`, `entregador_id`, `entregador_anterior` y `estado_previo_sin_historial`. Hoy viven en `nucleo.simulacion.historial_entregas`.
+2. Tabla de claves de idempotencia, única por entrega, operación, usuario y clave, con el resultado de la primera petición. Hoy vive en `nucleo.simulacion.claves_idempotencia`.
+3. Función SQL con permisos propios (SECURITY DEFINER) para confirmar con QR: comprueba que la entrega es del entregador de la sesión y que va en camino o reportada, pasa a confirmada u observada y escribe el evento y la auditoría en la misma transacción. Otra para el procedimiento alternativo (en camino a reportada y a observada). Un disparador debe impedir que otra vía llegue a confirmada (CA-10 en la base).
+4. Funciones con permisos propios para el comerciante: leer sus entregas de cualquier organización (estado, nombre de la entidad, apoyo y fecha, nada más) y pasar a observada una suya que esté reportada o confirmada. Hoy las simula `simulacion.sesiones_por_organizacion`, que en PostgreSQL solo ve la organización de la sesión: con la base real, Mis apoyos responde vacío y reportar un problema, `NoEncontrado`, hasta que existan.
+5. El QR real (#24) debe seguir contestando `estado_del_qr` y `resolver_qr` al entregador sin dejarle ver el padrón.
+
+`tests/test_entregas_escaneo.py` corre el recorrido del entregador y de la entidad contra los dos backends; Mis apoyos y las rutas, solo contra JSON.
 
 ### Registro ciudadano, toma y permisos nuevos
 
@@ -277,7 +311,12 @@ La prueba del guion corre ahora sobre las rutas HTTP que propone `guion-demo.md`
 | `GET /api/puntaje/beneficiarios/{id}?tipo_apoyo=&programa_id=` | entidad | `puntaje.puntaje_de` |
 | `POST /api/entregas/programas`, `POST /api/entregas/jornadas`, `GET .../jornadas/{id}/candidatos?tipo_apoyo=`, `POST .../jornadas/{id}/entregas`, `POST .../jornadas/{id}/cancelacion`, `POST /api/entregas/asignaciones`, `POST .../entregas/{id}/retiro` | entidad | `entregas` |
 | `GET /api/entregas/mis-entregas` | entregador | `entregas` |
-| `POST /api/entregas/entregas/{id}/entregador`, `.../estado`, `.../confirmacion` (cabecera `Idempotency-Key`) | entidad o entregador | `entregas` |
+| `POST /api/entregas/entregas/{id}/entregador`, `.../estado`, `.../confirmacion` (cabecera `Idempotency-Key` en las dos últimas) | entidad o entregador | `entregas` |
+| `POST /api/entregas/entregas/{id}/escaneo` (el código viaja en el cuerpo) | entregador (o entidad que opera) | `entregas.escanear_qr` |
+| `POST /api/entregas/entregas/{id}/confirmacion-alternativa` (`Idempotency-Key`) | entregador | `entregas.confirmar_sin_qr` |
+| `GET /api/entregas/entregas/{id}/historial`, `GET /api/entregas/jornadas/{id}/entregas` | entidad | `entregas.historial_de_entrega`, `lista_de_jornada` |
+| `POST /api/entregas/entregas/{id}/resolucion`, `.../reasignacion`, `.../cancelacion` | entidad que opera | `entregas.resolver_observacion`, `reasignar_entrega`, `cancelar_entrega` |
+| `GET /api/entregas/mis-apoyos`, `POST /api/entregas/mis-apoyos/{id}/observacion` (`Idempotency-Key`) | comerciante | `entregas.mis_apoyos`, `observar_entrega` |
 | `GET /api/observatorio/cifras` | cualquiera, sin sesión | `observatorio.cifras_por_zona` |
 | `POST /api/observatorio/cortes` | entidad | `observatorio.publicar_corte` |
 
@@ -308,3 +347,18 @@ Tres archivos de ejemplo para la ingesta, en `src/app/datos_simulados/archivos/`
 
 - Sin base de datos, y por tanto en el CI: ninguna migración contiene DELETE, TRUNCATE ni DROP TABLE o COLUMN fuera de la región marcada; las fronteras entre módulos; los archivos JSON tienen las columnas del registro de esquema.
 - Con la base de `make db-up`: toda tabla del esquema `traza` tiene RLS habilitado y forzado, triggers contra DELETE y TRUNCATE, ningún permiso de borrado para la aplicación y ninguno para el rol público; el esquema registrado es el de la base; el mismo conjunto de pruebas de contrato pasa contra JSON y PostgreSQL. El CI no tiene base todavía y las salta; `pytest -ra` lista cada una con su motivo.
+
+## Registro conversacional (#23)
+
+`conversacion` no lee ni escribe tablas de otro módulo. Pregunta lo que el motor único de registro dice que falta y, al confirmar, le entrega los campos por `registro.contrato` (`campos_del_registro`, `validar_registro` y `confirmar_registro_de_canal`, PR #65). Mientras ese contrato no exista, las rutas del chat responden 503 con "El registro por chat todavía no está disponible. Puede registrarse con el formulario web.".
+
+| Método y ruta | Quién | Qué hace |
+| --- | --- | --- |
+| `GET /api/conversacion/aviso` | cualquiera | Aviso previo armado desde los proveedores configurados y capacidades activas |
+| `POST /api/conversacion/conversaciones` | cualquiera | Abre una conversación; su primer mensaje es el aviso |
+| `POST /api/conversacion/aviso` | quien tiene la conversación | Acepta o rechaza el aviso previo |
+| `POST /api/conversacion/mensajes`, `POST /api/conversacion/audio` (multipart, hasta 2 MiB) | quien tiene la conversación | Texto o nota de voz, con `Idempotency-Key` opcional |
+| `POST /api/conversacion/campos` | quien tiene la conversación | Fija o corrige un campo con su control propio (clave, documento, Corregir) |
+| `POST /api/conversacion/confirmacion` | quien tiene la conversación | Confirma con el aviso de tratamiento aceptado; `Idempotency-Key` obligatoria |
+
+El identificador de la conversación viaja en la cabecera `X-Traza-Conversacion`, nunca en la dirección, para que no quede en los registros de acceso. Cada cliente tiene un tope de 60 mensajes por hora. Transcripción y extracción están detrás de las interfaces `Transcriptor` y `Extractor` de `conversacion/capacidades.py`; sin implementación registrada, cada capacidad queda apagada y el chat sigue campo por campo.

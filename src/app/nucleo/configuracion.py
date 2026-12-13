@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import ipaddress
 import logging
 from typing import Any
@@ -272,6 +273,18 @@ def database() -> dict[str, Any]:
         "pool_min": int(cfg.get("pool_min") or 1),
         "pool_max": int(cfg.get("pool_max") or 5),
     }
+
+
+def seccion(nombre: str) -> dict[str, Any]:
+    """Copia del bloque de primer nivel de `appsettings.json` con ese nombre.
+
+    Es la forma en que un módulo lee su propia configuración sin abrir el archivo ni
+    importar `app.config`. Devuelve `{}` si el bloque no existe o no es un objeto. No valida
+    nada y no registra ni imprime valores: un bloque puede traer llaves (ADR 0003). La copia es
+    profunda, así que modificarla no altera la configuración cargada ni la de otros módulos.
+    """
+    bloque = get_config().get(nombre)
+    return copy.deepcopy(bloque) if isinstance(bloque, dict) else {}
 
 
 def llaves(nombre: str) -> tuple[int, dict[int, bytes]]:

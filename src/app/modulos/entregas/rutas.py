@@ -2,7 +2,7 @@ from datetime import date
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import Depends, Header, Query
+from fastapi import Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ...nucleo import datos
@@ -143,15 +143,49 @@ def mis_entregas(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
     return {"datos": filas, "total": len(filas)}
 
 
+@router.get("/jornadas/{id}/entregas")
+def lista_de_la_jornada(id: UUID, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Las entregas de la jornada para la entidad, en el orden de la lista y con la marca de entregador desactivado (CA-22)."""
+    if not claims.es_de_entidad:
+        raise HTTPException(status_code=403, detail="La lista de la jornada es de la entidad.")
+    with errores_http(), datos.sesion(claims) as s:
+        filas = contrato.lista_de_jornada(s, id)
+    return {"datos": [_entrega(f) for f in filas], "total": len(filas)}
+
+
 class EstadoEntrada(BaseModel):
     estado: str
 
 
 @router.post("/entregas/{id}/estado")
-def cambiar_estado(id: UUID, entrada: EstadoEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
-    """Cambia el estado de la entrega (el entregador, solo las suyas). SIMULADO (issue 19)."""
+def cambiar_estado(
+    id: UUID,
+    entrada: EstadoEntrada,
+    claims: Claims = Depends(claims_actuales),
+    clave: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    """Cambia el estado de la entrega (el entregador, solo las suyas). Con la misma `Idempotency-Key` repetir no duplica.
+
+    Una transición que el diagrama no contempla, 409; pasar a confirmada por aquí, 403 (solo el QR confirma).
+    SIMULADO (issue 19): el historial y las claves viven en memoria.
+    """
     with errores_http(), datos.sesion(claims) as s:
-        return _entrega(contrato.cambiar_estado(s, id, entrada.estado))
+        return _entrega(contrato.cambiar_estado(s, id, entrada.estado, clave_idempotencia=clave))
+
+
+class EscaneoEntrada(BaseModel):
+    codigo_qr: str
+
+
+@router.post("/entregas/{id}/escaneo")
+def escanear(id: UUID, entrada: EscaneoEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Valida el QR sin confirmar y devuelve solo negocio, apoyo y entidad (CA-3). El código viaja en el cuerpo, no en la dirección.
+
+    QR de otro beneficiario o desconocido, 409 con "Este QR no corresponde a esta entrega."; revocado, 403 con
+    "Este QR ya no es válido."; entrega ya confirmada, 409; entrega que no va en camino ni reportada, 409.
+    """
+    with errores_http(), datos.sesion(claims) as s:
+        return contrato.escanear_qr(s, id, entrada.codigo_qr)
 
 
 class ConfirmacionEntrada(BaseModel):
@@ -168,10 +202,99 @@ def confirmar(
 ) -> dict[str, Any]:
     """Confirma la entrega con el QR del beneficiario presente. Con la misma `Idempotency-Key` repetir no duplica.
 
-    QR inexistente, 422; QR revocado, 403; QR de otro beneficiario o entrega ya confirmada, 409.
+    QR de otro beneficiario o desconocido, 409; revocado, 403; entrega ya confirmada, 409. Los textos son
+    los de `/escaneo`. Si el beneficiario no acepta (`aceptacion_beneficiario` falso) la entrega queda observada.
     SIMULADO (issues 19 y 25).
     """
     with errores_http(), datos.sesion(claims) as s:
         return _entrega(contrato.confirmar_con_qr(
             s, id, entrada.codigo_qr, clave_idempotencia=clave, aceptacion_beneficiario=entrada.aceptacion_beneficiario,
         ))
+
+
+class AlternativaEntrada(BaseModel):
+    motivo: str
+    nota: str
+
+
+@router.post("/entregas/{id}/confirmacion-alternativa")
+def confirmar_sin_qr(
+    id: UUID,
+    entrada: AlternativaEntrada,
+    claims: Claims = Depends(claims_actuales),
+    clave: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    """Procedimiento alternativo sin QR (sin_telefono, sin_qr o qr_ilegible, con nota breve): la entrega queda observada, nunca confirmada (CA-14)."""
+    with errores_http(), datos.sesion(claims) as s:
+        return _entrega(contrato.confirmar_sin_qr(
+            s, id, motivo=entrada.motivo, nota=entrada.nota, clave_idempotencia=clave,
+        ))
+
+
+@router.get("/entregas/{id}/historial")
+def historial(id: UUID, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Los cambios de la entrega, del más antiguo al más reciente, con fecha, hora y autor (CA-12). Solo la entidad."""
+    if not claims.es_de_entidad:
+        raise HTTPException(status_code=403, detail="El historial de una entrega es de la entidad.")
+    with errores_http(), datos.sesion(claims) as s:
+        filas = contrato.historial_de_entrega(s, id)
+    return {"datos": filas, "total": len(filas)}
+
+
+class ResolucionEntrada(BaseModel):
+    resultado: str
+    motivo: str
+
+
+@router.post("/entregas/{id}/resolucion")
+def resolver(id: UUID, entrada: ResolucionEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """La entidad resuelve una entrega observada con motivo: `se_sostiene` o `se_desestima` (CA-20)."""
+    with errores_http(), datos.sesion(claims) as s:
+        return _entrega(contrato.resolver_observacion(s, id, resultado=entrada.resultado, motivo=entrada.motivo))
+
+
+class ReasignacionEntrada(BaseModel):
+    entregador_id: UUID
+    motivo: str
+
+
+@router.post("/entregas/{id}/reasignacion")
+def reasignar(id: UUID, entrada: ReasignacionEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Pasa a otro entregador una entrega en camino o reportada cuyo entregador se desactivó (CA-22)."""
+    with errores_http(), datos.sesion(claims) as s:
+        return _entrega(contrato.reasignar_entrega(s, id, entrada.entregador_id, entrada.motivo))
+
+
+@router.post("/entregas/{id}/cancelacion")
+def cancelar(id: UUID, entrada: CancelacionEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Cancela con motivo una entrega cuyo entregador se desactivó; se anula, no se borra (CA-22)."""
+    with errores_http(), datos.sesion(claims) as s:
+        return _entrega(contrato.cancelar_entrega(s, id, entrada.motivo))
+
+
+@router.get("/mis-apoyos")
+def mis_apoyos(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Los apoyos del comerciante de la sesión: entregas reportadas, confirmadas u observadas, sin puntajes (CA-19)."""
+    with errores_http(), datos.sesion(claims) as s:
+        filas = contrato.mis_apoyos(s)
+    return {"datos": filas, "total": len(filas)}
+
+
+class ObservacionEntrada(BaseModel):
+    motivo: str
+    nota: str
+
+
+@router.post("/mis-apoyos/{id}/observacion")
+def observar(
+    id: UUID,
+    entrada: ObservacionEntrada,
+    claims: Claims = Depends(claims_actuales),
+    clave: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> dict[str, Any]:
+    """"No recibí esta entrega" (`no_recibi`) o "Reportar un problema" (`problema`), con nota breve: la entrega pasa a observada (CA-13).
+
+    Una entrega que no es del comerciante responde 404, como si no existiera (CL-8).
+    """
+    with errores_http(), datos.sesion(claims) as s:
+        return contrato.observar_entrega(s, id, motivo=entrada.motivo, nota=entrada.nota, clave_idempotencia=clave)
