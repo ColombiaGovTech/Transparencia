@@ -15,7 +15,8 @@ const importar = (...partes) => import(pathToFileURL(path.join(src, ...partes)).
 const { default: area } = await importar("entidad", "area.js");
 const { TEXTOS, QUE_OPERAN } = await importar("entidad", "roles.js");
 const { resolver, areasVisibles } = await importar("comun", "rutas.js");
-const { agruparPorArchivo } = await importar("entidad", "importaciones-datos.js");
+const { agruparPorArchivo, RUTA_PREVIA, RUTA_IMPORTAR, CAMPOS_DESTINO, mapeoInicial, cuerpoDelMapeo, certezaAcotada, camposDelEnvio } =
+  await importar("entidad", "importaciones-datos.js");
 
 const AREAS = [area];
 const sesion = (rol) => ({ nombre: "Persona ficticia", rol });
@@ -84,4 +85,23 @@ test("importaciones agrupa por archivo, cuenta anulados y pone primero el más r
   assert.deepEqual([a.registros, a.anulados, a.ultimo], [2, 1, "2026-12-02T10:00:00Z"]);
   assert.equal(g[0].archivo, "Sin archivo de origen");
   assert.deepEqual(agruparPorArchivo(undefined), []);
+});
+
+// La pantalla habla el mismo idioma que la API de ingesta (rutas.py y mapeo.py).
+test("importaciones usa las rutas, los campos y el mapeo de la API de ingesta", async () => {
+  assert.equal(RUTA_PREVIA, "/api/ingesta/previsualizaciones");
+  assert.equal(RUTA_IMPORTAR, "/api/ingesta/importaciones");
+  const api = await readFile(path.join(aqui, "..", "..", "src", "app", "modulos", "ingesta", "mapeo.py"), "utf8");
+  const nombresApi = [...api.matchAll(/CampoDestino\("([a-z_]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(CAMPOS_DESTINO.map((c) => c.nombre), nombresApi);
+  const rutas = await readFile(path.join(aqui, "..", "..", "src", "app", "modulos", "ingesta", "rutas.py"), "utf8");
+  assert.ok(rutas.includes('@router.post("/previsualizaciones")') && rutas.includes("certeza_fuente: float = Form(...)"));
+  const previa = { mapeo: [{ columna: 0, encabezado: "Cédula", campo: "documento" }, { columna: 2, encabezado: "Rubro", campo: null }] };
+  assert.deepEqual(mapeoInicial(previa), { 0: "documento", 2: "" });
+  assert.equal(cuerpoDelMapeo({ 0: "documento", 2: "" }), JSON.stringify({ 0: "documento", 2: null }));
+  assert.deepEqual([certezaAcotada("0,85"), certezaAcotada("2"), certezaAcotada("-1"), certezaAcotada("x")], [0.85, 0.9, 0, 0]);
+  const campos = camposDelEnvio({ archivo: "A", hoja: "Dos", mapeo: { 0: "documento" }, certeza: "0,8" });
+  assert.deepEqual(campos.map(([k]) => k), ["archivo", "hoja", "mapeo", "certeza_fuente"]);
+  assert.equal(campos[3][1], "0.8");
+  assert.deepEqual(camposDelEnvio({ archivo: "A", mapeo: {} }).map(([k]) => k), ["archivo"]);
 });
