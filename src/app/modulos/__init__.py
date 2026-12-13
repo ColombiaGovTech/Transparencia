@@ -1,4 +1,4 @@
-"""Los ocho módulos de TRAZA. La lista y el orden viven en `app.nucleo.modulos`.
+"""Los módulos de TRAZA. La lista y el orden viven en `app.nucleo.modulos`.
 
 Cada módulo es un paquete con `contrato.py` (lo único que otros módulos pueden
 importar), `rutas.py` (el APIRouter que `main.py` monta en /api/<módulo>) y

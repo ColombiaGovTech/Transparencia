@@ -8,6 +8,7 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | --- | --- | --- | --- | --- |
 | Identidad y acceso | `src/app/modulos/identidad/` | `contrato.py` | #12 y #24 | `organizacion`, `usuario_organizacion`, `entregador`, `beneficiario`, `toma_registro` |
 | Registro y canales | `src/app/modulos/registro/` | `contrato.py` | #13 y #23 | `negocio` |
+| Registro conversacional | `src/app/modulos/conversacion/` | `contrato.py` | #23 (carril 4b) | ninguna todavía |
 | Ingesta | `src/app/modulos/ingesta/` | `contrato.py` | #15 | `registro_ayuda` |
 | Conciliación | `src/app/modulos/conciliacion/` | `contrato.py` | #16 | ninguna todavía |
 | Puntaje | `src/app/modulos/puntaje/` | `contrato.py` | #17 | ninguna todavía |
@@ -15,7 +16,7 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | Auditoría | `src/app/modulos/auditoria/` | `contrato.py` | núcleo, ya implementado | `auditoria` (por el repositorio) |
 | Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | #20 | `zona` |
 
-Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
+Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` solo lanzan `NotImplementedError("lo reemplaza el issue #23")` hasta que ese issue las construya. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
 
 También está implementada `emitir_enlace_de_acceso` de identidad (issue #12, CA-25): el canal conversacional la llama al terminar el registro por WhatsApp, con la sesión de un administrador u operador de la organización del comerciante. Quien llama no escoge el teléfono: el enlace queda atado al que está cifrado en el registro del beneficiario, y el canal lo envía solo a `EnlaceEmitido.telefono`, con `EnlaceEmitido.valor` en el fragmento de la URL de la interfaz (`/acceso#` seguido del valor). El valor es secreto: no se guarda ni se registra. Vale 24 horas y una sola vez, y se consume con POST `/api/identidad/enlace`, nunca con GET, porque la vista previa de WhatsApp abriría el enlace. Si la persona no es comerciante vigente de esa organización, no tiene un beneficiario con teléfono, ya tiene clave o el teléfono es la cuenta de otra persona, lanza `EnlaceNoEmitido`.
 
@@ -68,6 +69,24 @@ El esquema de una tabla vive en cuatro sitios que deben coincidir. Las pruebas c
 
 Una tabla nueva usa los cuatro; una columna nueva, los tres primeros. Una migración ya aplicada no se edita: se escribe otra con el número siguiente.
 
+## Catálogo único de tipos de apoyo
+
+`src/app/nucleo/catalogos.py` es la única fuente de los valores de `tipo_apoyo` de `programa` y de `registro_ayuda`. Ningún módulo define su propia lista: quien reciba un tipo de apoyo escrito por una persona, un archivo o un chat lo pasa por `normalizar_tipo_apoyo(texto)` y guarda lo que devuelve.
+
+| Valor canónico | Origen | Sinónimos que emparejan (después de normalizar) |
+| --- | --- | --- |
+| `kit de alimentos` | `programas.json` | kit alimentos, kits de alimentos, kit alimenticio, kit de mercado, mercado, mercado solidario, alimentos, ayuda alimentaria |
+| `kit de recuperación` | `programas.json` y glosario | kit de recuperacion, kit recuperacion, kits de recuperacion, kit de herramientas |
+| `bono de arriendo` | `programas.json` | bono arriendo, bonos de arriendo, bono para arriendo, arriendo, apoyo de arriendo |
+| `herramientas` | glosario | herramienta |
+| `dinero` | glosario | efectivo, apoyo en dinero, apoyo economico, transferencia monetaria, subsidio en dinero |
+
+- `normalizar_tipo_apoyo(texto) -> str | None` pasa el texto a minúsculas, le quita las tildes y reduce los espacios a uno. Devuelve el valor canónico, o `None` si no empareja con ningún sinónimo. No hay emparejamiento aproximado y nunca inventa: quien llama decide si pregunta o deja el valor sin clasificar.
+- `TIPOS_DE_APOYO` lista los valores canónicos y `sinonimos_de(tipo)` los textos normalizados de uno. Un sinónimo en dos tipos hace fallar la importación del módulo.
+- El glosario lista "alimentos" como un tipo; el catálogo lo toma como sinónimo de `kit de alimentos`, porque la semilla solo usa ese valor y `ingesta/_archivos.py` ya lleva "alimentos" a él (`ingesta/mapeo.py` todavía los lista por separado). `kit de herramientas` apunta a `kit de recuperación` porque así lo lee hoy `ingesta/_archivos.py`; si se prefiere que apunte a `herramientas`, se cambia en este archivo.
+- Para agregar un tipo o un sinónimo se edita `catalogos.py` y se actualiza esta tabla en el mismo PR. Los valores de `programas.json` salen del generador de datos simulados: un tipo nuevo en la semilla exige agregarlo aquí; una prueba lo comprueba.
+- Quién lo adopta: `ingesta` (`mapeo.TIPOS_DE_APOYO`, `_archivos._TIPOS_DE_APOYO`), `puntaje`, `conciliacion` y `nucleo/cruce.py` conservan hoy sus propios `_tipo` y listas, y cada carril las reemplaza por este catálogo en su propio PR; este no las toca.
+
 ## Funciones simuladas
 
 Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueño ni al núcleo. Cada una conserva la firma que dejó el esqueleto. Las funciones que el esqueleto no traía y que otro módulo necesitaba están en la sección siguiente.
@@ -85,6 +104,7 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | registro | `registrar_negocio`, `listar_negocios`, `conteos_por_zona` | real (#39) | |
 | registro | `negocios_de_zona` (agregada) | simulada | #13 |
 | registro | `registrar_comerciante` (agregada) | simulada | #23 |
+| conversacion | `procesar_mensaje`, `obtener_conversacion` | sin implementar | #23 |
 | ingesta | `importar_archivo`, `registros_de_ayuda_de` | simulada | #15 |
 | ingesta | `previsualizar_archivo`, `resumen_importacion`, `registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` (agregadas) | simulada | #15 |
 | conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | simulada | #16 |
