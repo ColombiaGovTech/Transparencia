@@ -7,11 +7,12 @@ dueño las reemplaza sin cambiar la firma (ver docs/desarrollo/contratos.md).
 
 from __future__ import annotations
 
+import base64
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from ...nucleo.claims import ROL_COMERCIANTE
-from ...nucleo.datos.protocolo import ErrorDeDatos, Fila, Prohibido, Sesion, ValorInvalido
+from ...nucleo.datos.protocolo import Conflicto, ErrorDeDatos, Fila, NoEncontrado, Prohibido, Sesion, ValorInvalido
 from ..identidad import contrato as identidad
 from ..observatorio import contrato as observatorio
 
@@ -313,3 +314,145 @@ def confirmar_registro_de_canal(
         "qr_emitido": bool(resultado.qr_codigo),
         "aviso_version": resultado.aviso_version,
     }
+# ------------------------------------------------------------------ QR opaco y revocable (#24)
+#
+# Tabla identificador_qr (núcleo, migración 0006; dueño registro). La base guarda solo la huella
+# HMAC del código (para resolverlo) y el código cifrado y atado a su fila (para que el comerciante
+# lo vuelva a ver); nunca en claro. Solo el comerciante ve, crea y revoca el suyo (regla 2). Un
+# entregador lo resuelve por la función con permisos propios `Sesion.resolver_qr`; nadie más.
+
+MOTIVO_REEMPLAZO = "reemplazado por uno nuevo"
+
+
+def _beneficiario_propio(sesion: Sesion, beneficiario_id: UUID | str) -> Fila:
+    if sesion.claims.rol != ROL_COMERCIANTE or sesion.claims.usuario_id is None:
+        raise Prohibido("El QR lo emite, lo ve y lo revoca solo el propio comerciante.")
+    fila = identidad.obtener_beneficiario(sesion, beneficiario_id)
+    if fila is None or fila.get("usuario_id") != str(sesion.claims.usuario_id) or fila.get("anulado_en") is not None:
+        raise NoEncontrado("El beneficiario no existe o no es el de esta sesión.")
+    return fila
+
+
+def _qr_vigentes(sesion: Sesion, beneficiario_id: str) -> list[Fila]:
+    return sesion.repo("registro").listar("identificador_qr", filtros={"beneficiario_id": beneficiario_id})
+
+
+def _emitir(sesion: Sesion, beneficiario: Fila) -> str:
+    """Anula el vigente, si hay, y crea uno nuevo en la misma transacción. Devuelve el código."""
+    from ...nucleo import qr
+
+    repo = sesion.repo("registro")
+    for vigente in _qr_vigentes(sesion, beneficiario["id"]):
+        repo.anular("identificador_qr", vigente["id"], MOTIVO_REEMPLAZO)
+    codigo = qr.nuevo_codigo()
+    fila_id = str(uuid4())
+    huella, version = qr.huella(codigo)
+    repo.insertar("identificador_qr", {
+        "id": fila_id, "organizacion_id": beneficiario["organizacion_id"], "beneficiario_id": beneficiario["id"],
+        "codigo_hmac": base64.b64encode(huella).decode("ascii"), "version_llave": version,
+        "codigo_cifrado": base64.b64encode(qr.cifrar_codigo(codigo, fila_id)).decode("ascii"),
+    })
+    return codigo
+
+
+def qr_vigente(sesion: Sesion, beneficiario_id: UUID) -> str | None:
+    """El código del QR vigente del comerciante de la sesión, o None si no tiene uno vigente (CL-4).
+
+    Lo descifra de su fila: el código no está en claro en la base. Solo para mostrárselo a él.
+    """
+    from ...nucleo import qr
+
+    beneficiario = _beneficiario_propio(sesion, beneficiario_id)
+    vigentes = _qr_vigentes(sesion, beneficiario["id"])
+    if not vigentes:
+        return None
+    fila = vigentes[0]
+    return qr.descifrar_codigo(base64.b64decode(fila["codigo_cifrado"]), fila["id"])
+
+
+def emitir_qr(sesion: Sesion, beneficiario_id: UUID) -> str:
+    """Emite el QR del comerciante de la sesión: 26 caracteres aleatorios sin significado (CA-2, CA-3).
+
+    El vigente, si hay, queda anulado ("reemplazado por uno nuevo") en la misma transacción:
+    nunca hay dos vigentes (CA-4, CL-1). Lo hace solo el propio comerciante; para cualquier otro
+    rol es `Prohibido`. Queda en la auditoría por el repositorio.
+    """
+    return _emitir(sesion, _beneficiario_propio(sesion, beneficiario_id))
+
+
+def revocar_qr(sesion: Sesion, beneficiario_id: UUID, motivo: str) -> str:
+    """Revoca el QR vigente con motivo y emite uno nuevo en la misma acción (CA-5, CA-6, CA-11).
+
+    El revocado no se borra: queda con fecha, autor y "revocado: <motivo>", y la auditoría
+    registra la revocación y la emisión. Si algo falla, la transacción se revierte y el QR
+    anterior sigue vigente (CL-7). Devuelve el código nuevo. Sin QR vigente es `Conflicto`.
+    """
+    texto = (motivo or "").strip()
+    if not texto:
+        raise ValorInvalido("Revocar el QR exige un motivo.")
+    if len(texto) > 300:
+        raise ValorInvalido("El motivo no puede superar 300 caracteres.")
+    beneficiario = _beneficiario_propio(sesion, beneficiario_id)
+    vigentes = _qr_vigentes(sesion, beneficiario["id"])
+    if not vigentes:
+        raise Conflicto("No hay un QR vigente que revocar.")
+    repo = sesion.repo("registro")
+    for vigente in vigentes:
+        repo.anular("identificador_qr", vigente["id"], f"revocado: {texto}")
+    repo.auditar("qr.revocar", "beneficiario", beneficiario["id"], {"emite_nuevo": True})
+    return _emitir(sesion, beneficiario)
+
+
+def resolver_qr(sesion: Sesion, codigo: str) -> UUID | None:
+    """Beneficiario de un QR vigente, solo para el entregador autorizado; None en cualquier otro caso.
+
+    Un código revocado, inexistente o mal formado, y cualquier sesión sin permiso, reciben la
+    misma respuesta (CA-5, CA-7, CL-2). Si ese entregador puede usarlo en una entrega concreta
+    lo valida el escaneo (#19).
+    """
+    from ...nucleo import qr
+
+    huellas = qr.huellas_candidatas(codigo or "")
+    if not huellas:
+        return None
+    resultado = sesion.resolver_qr(huellas)
+    return None if resultado is None else UUID(str(resultado))
+
+
+def emitir_qr_al_registrar(sesion: Sesion, beneficiario_id: UUID) -> str | None:
+    """El QR del registro recién confirmado (CA-1): lo emite el comerciante que se registra.
+
+    Si quien registra es otra persona (una entidad), no se emite aquí: la política solo deja al
+    comerciante crear su QR, y `qr_del_comerciante` lo emite la primera vez que él lo consulta.
+    """
+    if sesion.claims.rol != ROL_COMERCIANTE:
+        return None
+    return emitir_qr(sesion, beneficiario_id)
+
+
+def qr_del_comerciante(sesion: Sesion) -> dict[str, Any]:
+    """El QR del comerciante de la sesión para mostrarlo: `codigo` o None, y `estado`.
+
+    `estado` es "vigente", o "revocado" si el último fue anulado sin uno nuevo (por ejemplo, al
+    anular su registro; CL-4), en cuyo caso no se muestra ninguno anterior. Si nunca tuvo uno
+    (lo registró una entidad), se emite ahora.
+    """
+    if sesion.claims.rol != ROL_COMERCIANTE or sesion.claims.usuario_id is None:
+        raise Prohibido("El QR lo ve solo el propio comerciante.")
+    propios = [b for b in identidad.listar_beneficiarios(sesion) if b.get("usuario_id") == str(sesion.claims.usuario_id)]
+    if not propios:
+        # Registro anulado: su QR se anuló con él. Se informa sin mostrar ninguno anterior (CL-3, CL-4).
+        historicos = sesion.repo("registro").listar("identificador_qr", incluir_anuladas=True)
+        if historicos:
+            return {"beneficiario_id": historicos[0]["beneficiario_id"], "codigo": None, "estado": "revocado"}
+        raise NoEncontrado("La sesión no tiene un registro de comerciante.")
+    beneficiario = propios[0]
+    codigo = qr_vigente(sesion, UUID(beneficiario["id"]))
+    if codigo is not None:
+        return {"beneficiario_id": beneficiario["id"], "codigo": codigo, "estado": "vigente"}
+    historicos = sesion.repo("registro").listar(
+        "identificador_qr", filtros={"beneficiario_id": beneficiario["id"]}, incluir_anuladas=True
+    )
+    if historicos:
+        return {"beneficiario_id": beneficiario["id"], "codigo": None, "estado": "revocado"}
+    return {"beneficiario_id": beneficiario["id"], "codigo": emitir_qr(sesion, UUID(beneficiario["id"])), "estado": "vigente"}

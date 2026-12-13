@@ -1,0 +1,16 @@
+// Área pública del registro conversacional (issue #23, carril 4b). Se ve sin sesión: la usa
+// quien todavía no tiene cuenta. Solo describe el área (ver comerciante/area.js).
+export default {
+  id: "registro",
+  titulo: "Registro",
+  roles: [],
+  publica: true,
+  paginas: [
+    {
+      ruta: "chat",
+      titulo: "Registrarse por chat",
+      endpoint: "/api/conversacion/aviso",
+      cargar: () => import("./chat.jsx"),
+    },
+  ],
+};

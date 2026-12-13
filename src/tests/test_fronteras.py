@@ -237,14 +237,18 @@ def test_el_contrato_tiene_tipos_docstring_y_el_issue_que_lo_implementa(modulo):
 REALES = {
     "auditoria": None,  # todo el módulo
     "identidad": {"obtener_organizacion", "emitir_enlace_de_acceso"},
-    "registro": {  # reales desde el #39; los de canal, para el #23
+    "registro": {  # reales desde el #39; los de canal, para el #23; el QR, desde el #24
         "registrar_negocio", "listar_negocios", "conteos_por_zona",
         "campos_del_registro", "validar_registro", "confirmar_registro_de_canal",
+        "qr_vigente", "emitir_qr", "revocar_qr", "resolver_qr", "emitir_qr_al_registrar", "qr_del_comerciante",
     },
     "observatorio": {"listar_zonas", "obtener_zona"},
     "entregas": {  # reales desde el #18
         "crear_programa", "crear_jornada", "asignar_entregador", "asignar_entregador_a_varias",
         "quitar_de_jornada", "cancelar_jornada", "candidatos_de_jornada", "incluir_en_jornada", "mis_entregas",
+        "reasignar_entrega", "cancelar_entrega",  # reales desde el #19 (CA-22)
+        "listar_programas", "obtener_programa", "obtener_jornada", "listar_entregas", "lista_de_jornada",
+        "conteos_confirmadas_por_zona",
     },
 }
 MARCA = re.compile(r"^# SIMULADO: lo reemplaza el issue #(\d+)$")

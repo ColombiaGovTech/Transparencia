@@ -118,7 +118,8 @@ def test_la_confirmacion_por_la_api_da_el_codigo_que_le_toca_a_cada_error(api, p
     qr = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-07')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
     ajeno = api.get(f"/api/identidad/beneficiarios/{ids.b('z1-08')}/qr", headers=cab(personas["entidad_a"])).json()["codigo"]
     tres = cab(personas["entregador_a3"])
-    assert api.post(ruta, json={"codigo_qr": "no-existe"}, headers=tres).status_code == 422
+    desconocido = api.post(ruta, json={"codigo_qr": "no-existe"}, headers=tres)
+    assert desconocido.status_code == 409  # CA-5: igual que uno ajeno, para no revelar si el identificador existió
     assert api.post(ruta, json={"codigo_qr": ajeno}, headers=tres).status_code == 409
     assert api.post(ruta, json={"codigo_qr": qr}, headers=cab(personas["entregador_a2"])).status_code == 404  # no es suya
     assert api.post(ruta, json={"codigo_qr": qr}).status_code == 401
@@ -207,7 +208,7 @@ def test_la_importacion_por_la_api_recibe_el_archivo_y_resume_sin_datos_personal
                  files={"archivo": (nombre, contenido, "text/csv")})
     assert r.status_code == 201
     cuerpo = r.json()
-    assert (cuerpo["guardadas"], cuerpo["con_problemas"]) == (6, 8) and cuerpo["errores"][0]["problemas"]
+    assert (cuerpo["guardadas"], cuerpo["con_problemas"]) == (6, 8) and cuerpo["filas_con_problemas"][0]["motivos"]
     assert "1000000003" not in r.text and "3000000003" not in r.text
     otra_vez = api.post("/api/ingesta/importaciones", headers=fundacion, data={"certeza_fuente": "0.8"},
                         files={"archivo": (nombre, contenido, "text/csv")}).json()
