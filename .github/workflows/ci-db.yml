@@ -63,14 +63,7 @@ jobs:
 
       - name: Start PostGIS container
         shell: pwsh
-        run: |
-          docker info | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Docker no está disponible en el runner Windows." }
-          docker rm -f traza-postgis-ci 2>$null | Out-Null
-          docker run -d --name traza-postgis-ci -p 55432:5432 `
-            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres_ci -e POSTGRES_DB=postgres `
-            postgis/postgis:18-3.7
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        run: pwsh -NoProfile -File scripts/iniciar_postgis_ci.ps1
 
       - name: Validar JSON contra el esquema
         run: python scripts/verificar_esquema_json.py
