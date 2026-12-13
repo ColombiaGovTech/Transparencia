@@ -58,11 +58,20 @@ const LLAVE_REAL = "traza.sesion";
 const RUTA_SESION = "/api/identidad/sesion";
 const RUTA_ENLACE = "/api/identidad/enlace";
 const RUTA_CLAVE = "/api/identidad/clave";
-const SIN_CONEXION = "No hay conexión con el servidor. Tus datos no se enviaron; intenta de nuevo.";
+// Textos para el comerciante: se le trata de usted (docs/diseno/lineamientos.md, redacción).
+// VENCIDA es el aviso fijado en el CL-2 del #14.
+const VENCIDA = "Su sesión venció. Inicie sesión de nuevo.";
+const VENCIDA_ENLACE = "Su sesión venció. Pida un enlace nuevo.";
+const SIN_CONEXION = "No hay conexión con el servidor. Sus datos no se enviaron; intente de nuevo.";
 let enMemoria = null; // respaldo si el navegador no deja usar sessionStorage
 let realEnMemoria = null; // respaldo si el navegador no deja usar localStorage
 let csrf = null; // token CSRF de la sesión real: solo en memoria, nunca en almacenamiento
 let aviso = null;
+
+function irAEntrada() {
+  // Tras un cierre forzado, la interfaz vuelve a la entrada y muestra el aviso (como api.js).
+  if (typeof window !== "undefined" && window.location) window.location.hash = "#/entrada";
+}
 
 // ---------------------------------------------------------------- almacenamiento
 
@@ -220,12 +229,13 @@ export function debeCrearClave() {
 }
 
 export async function crearClave(clave) {
-  if (!sesionEsReal()) return { ok: false, mensaje: "No hay sesión. Abre de nuevo el enlace que te llegó." };
+  if (!sesionEsReal()) return { ok: false, mensaje: "No hay sesión. Abra de nuevo el enlace que le llegó." };
   const r = await enviar(RUTA_CLAVE, { clave: String(clave ?? "") }, csrf ? { "X-CSRF-Token": csrf } : {});
   if (r === null) return { ok: false, mensaje: SIN_CONEXION };
   if (r.respuesta.status === 401) {
-    cerrarSesion("La sesión venció. Pide un enlace nuevo.");
-    return { ok: false, mensaje: "La sesión venció. Pide un enlace nuevo." };
+    cerrarSesion(VENCIDA_ENLACE);
+    irAEntrada();
+    return { ok: false, mensaje: VENCIDA_ENLACE };
   }
   if (!r.respuesta.ok) return { ok: false, mensaje: mensajeDe(r.cuerpo, "El servidor no pudo crear la clave.") };
   const actual = leerReal();
@@ -241,7 +251,8 @@ export async function reanudarSesion() {
       credentials: "include",
     });
     if (respuesta.status === 401) {
-      cerrarSesion("La sesión venció o se cerró en otro lugar. Entra de nuevo.");
+      cerrarSesion(VENCIDA);
+      irAEntrada();
     } else if (respuesta.ok) {
       guardarReal(await respuesta.json());
     }
