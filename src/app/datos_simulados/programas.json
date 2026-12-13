@@ -50,6 +50,30 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "2c0ece3d-0203-5825-ab2c-3d9dfcf9cfb0",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "nombre": "Apoyo al comercio de Pereira (FICTICIO)",
+      "tipo_apoyo": "kit de recuperación",
+      "periodo_inicio": "2026-12-01",
+      "periodo_fin": "2027-03-31",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "7fe884b6-839f-554b-ac00-9e83a0b891be",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "nombre": "Apoyo al comercio de Manizales (FICTICIO)",
+      "tipo_apoyo": "kit de recuperación",
+      "periodo_inicio": "2026-12-01",
+      "periodo_fin": "2027-03-31",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

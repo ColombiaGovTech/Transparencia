@@ -4,6 +4,20 @@ Muestra dónde está la necesidad, dónde llegó la ayuda y dónde no. Todo lo p
 
 Función imprescindible que cubre: 10 (observatorio con mapa y métricas).
 
+## Portada
+
+El observatorio es la página de inicio y no pide sesión (pasos I1 a I3). Arriba dice qué es TRAZA en una línea y muestra la tira de las cinco preguntas que responde sobre cada apoyo: quién entrega, quién recibe, dónde, cuándo y qué. Debajo, sin sesión, van las dos entradas: "Soy un negocio afectado", que lleva al registro, con el enlace para seguir su apoyo, y "Represento una entidad", que lleva al ingreso. Con sesión iniciada las entradas no se ofrecen.
+
+## Ciudades
+
+Cali, Pereira (DIVIPOLA 66001) y Manizales (17001), cada una con siete zonas hexagonales de 500 m. Las zonas de Pereira y Manizales se centran en la cabecera municipal según la DIVIPOLA (datos.gov.co, conjunto `gdxc-w37w`, consultado el 2026-12-11). Debajo de las zonas, el mapa traza el límite municipal oficial como contexto, sin cifras ni interacción: DANE, Marco Geoestadístico Nacional 2025 (`Serv_DIVIPOLA_MGN_2025`, capa 317 Municipio), simplificado con Douglas-Peucker a 0,0003 grados, unos 30 m. Por esa simplificación no sirve para decidir si un predio cae dentro del municipio. Los archivos están en `frontend/src/zonas/limites/` y cada uno declara su fuente y su fecha de consulta; el pie de la página las repite.
+
+## Embudo por ciudad
+
+Pasos I4 y C2. Cinco pasos de personas distintas, cada uno parte del anterior: registrados (personas con un negocio registrado en la ciudad), verificados, con apoyo (alguna entrega programada, reportada o confirmada), entregados (reportada o confirmada) y confirmados por quien recibe (con su QR). "Verificados" se muestra como "sin dato": el registro todavía no guarda una verificación del negocio, y el paso no se calcula hasta que exista.
+
+Registrados y confirmados son las mismas celdas de la tira de la ciudad, así que lo que una vista protege la otra también. Los pasos del medio se publican solo por ciudad. Si entre dos pasos publicados la diferencia queda entre 1 y 4 personas, uno de los dos sale como "dato protegido": primero el paso del medio, para no quitarle a la tira una cifra publicable, y la prueba de reidentificación revisa también el embudo antes de publicar.
+
 ## Capas
 
 | Capa | Contenido | Quién la ve |

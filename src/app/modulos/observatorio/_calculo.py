@@ -11,6 +11,10 @@ Reglas que aplica:
   menos lo publicado da entre 1 y k-1), se suprime la siguiente zona más pequeña.
 - Complemento: personas registradas menos personas atendidas es 0 o al menos k; si no,
   se suprime lo atendido.
+- Embudo por ciudad (pasos I4 y C2): registradas, con apoyo, con entrega y atendidas, cada paso
+  subconjunto del anterior. Registradas y atendidas son las mismas celdas de la ciudad, así que
+  lo que una vista oculta la otra también lo oculta. Si entre dos pasos publicados la diferencia
+  queda entre 1 y k-1, se suprime uno de los dos: el del medio si lo hay, y si no, el de abajo.
 """
 
 from __future__ import annotations
@@ -27,6 +31,9 @@ GRUPOS_DE_ENTREGA = {
     "programada": "entregas_programadas", "asignada": "entregas_programadas", "en_camino": "entregas_programadas",
     "reportada": "entregas_reportadas", "confirmada": "entregas_confirmadas",
 }  # la observada no se publica: es una vista operativa de la entidad
+# Pasos del embudo en orden; los dos del medio solo existen por ciudad, nunca por zona.
+EMBUDO = ("personas_registradas", "personas_con_apoyo", "personas_con_entrega", "personas_atendidas")
+SOLO_CIUDAD = ("personas_con_apoyo", "personas_con_entrega")
 PRIMARIA, SECUNDARIA, COMPLEMENTO = "primaria", "secundaria", "complemento"
 
 _CLAVES_PROHIBIDAS = (
@@ -41,9 +48,13 @@ def calcular(
     atendidas: set[tuple[str, str]],
     entregas: list[tuple[str, str, str]],
     k: int = K_MINIMO,
+    con_apoyo: set[tuple[str, str]] | None = None,
+    con_entrega: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """`zonas`: código a ciudad. `negocios`: (zona, persona) por negocio. `atendidas`: (zona, persona) de quien
     tiene negocio en la zona y una entrega confirmada. `entregas`: (zona, grupo, persona) por entrega.
+    `con_apoyo` y `con_entrega`: (zona, persona) de quien tiene negocio en la zona y alguna entrega
+    programada, reportada o confirmada, o alguna reportada o confirmada; solo se publican por ciudad.
 
     Devuelve {"k", "zonas": [...], "ciudades": [...]} con cada cifra como celda
     {"valor": entero o None, "etiqueta": texto, "suprimida": None o el motivo}.
@@ -73,6 +84,10 @@ def calcular(
         if (zona, persona) in registradas:
             personas.setdefault((zona, "personas_atendidas"), set()).add(persona)
             personas.setdefault((f"ciudad:{zonas[zona]}", "personas_atendidas"), set()).add(persona)
+    for metrica, pares in (("personas_con_apoyo", con_apoyo or set()), ("personas_con_entrega", con_entrega or set())):
+        for zona, persona in pares:
+            if (zona, persona) in registradas:
+                personas.setdefault((f"ciudad:{zonas[zona]}", metrica), set()).add(persona)
     for zona, grupo, persona in entregas:
         if zona in zonas and grupo in METRICAS:
             for ambito in (zona, f"ciudad:{zonas[zona]}"):
@@ -81,9 +96,9 @@ def calcular(
     celdas: dict[tuple[str, str], dict[str, Any]] = {}
     ambitos = [*zonas, *(f"ciudad:{c}" for c in por_ciudad)]
     for ambito in ambitos:
-        for metrica in METRICAS:
+        for metrica in METRICAS + (SOLO_CIUDAD if ambito.startswith("ciudad:") else ()):
             quienes = personas.get((ambito, metrica), set())
-            n = len(quienes) if metrica in ("personas_registradas", "personas_atendidas") else cuentas.get((ambito, metrica), 0)
+            n = len(quienes) if metrica.startswith("personas_") else cuentas.get((ambito, metrica), 0)
             celdas[(ambito, metrica)] = {"n": n, "p": len(quienes), "suprimida": PRIMARIA if 0 < len(quienes) < k else None}
 
     def publicada(c: dict[str, Any]) -> bool:
@@ -95,6 +110,19 @@ def calcular(
             reg, att = celdas[(ambito, "personas_registradas")], celdas[(ambito, "personas_atendidas")]
             if publicada(reg) and publicada(att) and 1 <= reg["n"] - att["n"] < k:
                 att["suprimida"], cambio = COMPLEMENTO, True
+        for ciudad in por_ciudad:
+            # Se oculta primero un paso del medio, que solo vive en el embudo, para no quitarle a
+            # la tira de la ciudad una cifra que se puede publicar.
+            anterior = None
+            for metrica in EMBUDO:
+                paso = celdas[(f"ciudad:{ciudad}", metrica)]
+                if not publicada(paso):
+                    continue
+                if anterior is not None and 1 <= anterior[1]["n"] - paso["n"] < k:
+                    oculta = anterior[1] if anterior[0] in SOLO_CIUDAD and metrica not in SOLO_CIUDAD else paso
+                    oculta["suprimida"], cambio = COMPLEMENTO, True
+                    break  # se vuelve a recorrer en la siguiente vuelta
+                anterior = (metrica, paso)
         for ciudad, codigos in por_ciudad.items():
             for metrica in METRICAS:
                 total = celdas[(f"ciudad:{ciudad}", metrica)]
@@ -121,7 +149,8 @@ def calcular(
             for z in sorted(zonas)
         ],
         "ciudades": [
-            {"ciudad": c, "cifras": {m: celda(celdas[(f"ciudad:{c}", m)]) for m in METRICAS}} for c in sorted(por_ciudad)
+            {"ciudad": c, "cifras": {m: celda(celdas[(f"ciudad:{c}", m)]) for m in METRICAS + SOLO_CIUDAD}}
+            for c in sorted(por_ciudad)
         ],
     }
 
@@ -148,12 +177,19 @@ def verificar(corte: dict[str, Any]) -> list[str]:
                 continue
             if 1 <= valor(total) < k:
                 problemas.append(f"{ciudad['ciudad']} publica {m}={valor(total)}, entre 1 y {k - 1}")
+            if m in SOLO_CIUDAD:
+                continue
             residuo = valor(total) - sum(valor(z["cifras"][m]) or 0 for z in zs)
             if 1 <= residuo < k:
                 problemas.append(f"{ciudad['ciudad']}: el total de {m} menos las zonas publicadas deja {residuo}")
         reg, att = ciudad["cifras"]["personas_registradas"], ciudad["cifras"]["personas_atendidas"]
         if valor(reg) is not None and valor(att) is not None and 1 <= valor(reg) - valor(att) < k:
             problemas.append(f"{ciudad['ciudad']}: registradas menos atendidas deja {valor(reg) - valor(att)}")
+        publicados = [(m, valor(ciudad["cifras"][m])) for m in EMBUDO if m in ciudad["cifras"] and valor(ciudad["cifras"][m]) is not None]
+        for i, (m_alto, alto) in enumerate(publicados):
+            for m_bajo, bajo in publicados[i + 1:]:
+                if 1 <= alto - bajo < k:
+                    problemas.append(f"{ciudad['ciudad']}: {m_alto} menos {m_bajo} deja {alto - bajo}")
     for z in corte["zonas"]:
         reg, att = z["cifras"]["personas_registradas"], z["cifras"]["personas_atendidas"]
         if valor(reg) is not None and valor(att) is not None and 1 <= valor(reg) - valor(att) < k:

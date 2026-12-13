@@ -49,6 +49,8 @@ def _hechos(sesion: Sesion) -> dict[str, Any]:
     filas_de_zona: list[Fila] = []
     negocios: dict[str, tuple[str, str]] = {}  # por id: lo del registro ciudadano lo ven todas las entidades
     con_entrega_confirmada: set[str] = set()
+    con_alguna_entrega: set[str] = set()    # programada, reportada o confirmada: "con apoyo" del embudo
+    con_entrega_hecha: set[str] = set()     # reportada o confirmada: "entregados" del embudo
     entregas_hechas: list[tuple[str, str, str]] = []
     for _, s in simulacion.sesiones_por_organizacion(sesion):
         if not zonas:
@@ -65,11 +67,16 @@ def _hechos(sesion: Sesion) -> dict[str, Any]:
             if jornada is None or grupo is None or e["beneficiario_id"] not in persona:
                 continue
             entregas_hechas.append((jornada["zona_codigo"], grupo, persona[e["beneficiario_id"]]))
+            con_alguna_entrega.add(persona[e["beneficiario_id"]])
+            if grupo in ("entregas_reportadas", "entregas_confirmadas"):
+                con_entrega_hecha.add(persona[e["beneficiario_id"]])
             if e["estado"] == "confirmada":
                 con_entrega_confirmada.add(persona[e["beneficiario_id"]])
     pares = list(negocios.values())
     atendidas = {(z, p) for z, p in pares if p in con_entrega_confirmada}
-    return {"zonas": zonas, "negocios": pares, "atendidas": atendidas, "entregas": entregas_hechas, "filas_de_zona": filas_de_zona}
+    con_apoyo = {(z, p) for z, p in pares if p in con_alguna_entrega}
+    con_entrega = {(z, p) for z, p in pares if p in con_entrega_hecha}
+    return {"zonas": zonas, "negocios": pares, "atendidas": atendidas, "con_apoyo": con_apoyo, "con_entrega": con_entrega, "entregas": entregas_hechas, "filas_de_zona": filas_de_zona}
 
 
 def _publicar(sesion: Sesion) -> dict[str, Any]:

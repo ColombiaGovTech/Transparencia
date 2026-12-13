@@ -126,6 +126,21 @@ CON_HISTORIA = {
 }
 
 
+# Pereira y Manizales: siete zonas cada una alrededor de la cabecera municipal (coordenada de la
+# DIVIPOLA, datos.gov.co gdxc-w37w, consultada el 2026-12-11). Cada ciudad tiene su secretaría ficticia.
+# Por zona, el estado de la entrega de cada persona: c confirmada, r reportada, p programada y
+# - sin entrega. Pereira publica el embudo completo; en Manizales "con apoyo" queda a 4 personas de
+# "registrados" y sale como dato protegido, y sus zonas 4 y 6 tienen menos de cinco personas.
+OTRAS_CIUDADES = {
+    "Pereira": {"prefijo": "PEREIRA", "cabecera": (-75.719711, 4.804985), "org": "Secretaría Ficticia de Desarrollo Económico de Pereira (FICTICIO)",
+                "zonas": {1: "ccccc" "rr" "ppp", 2: "cccccc", 3: "rrr" "ppppp", 4: "ccc", 5: "cc"}},
+    "Manizales": {"prefijo": "MANIZALES", "cabecera": (-75.491025, 5.057657), "org": "Secretaría Ficticia de Desarrollo Económico de Manizales (FICTICIO)",
+                  "zonas": {1: "ccccc" "ppppp", 2: "ccccccc", 3: "pppppp", 4: "----", 6: "c"}},
+}
+ESTADO_POR_LETRA = {"c": "confirmada", "r": "reportada", "p": "programada"}
+MALLA = [(0, 0), (1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1)]
+
+
 def desplazamiento(i: int) -> tuple[float, float]:
     """Punto dentro del hexágono, determinista: nunca se sale (radio 0,0045 grados)."""
     return ((i * 37) % 7 - 3) * 0.0004, ((i * 53) % 7 - 3) * 0.0003
@@ -141,7 +156,10 @@ def main() -> None:
         {"id": org_b, "nombre": "Fundación Esperanza Ficticia (FICTICIO)", "tipo": "fundacion", "creado_en": CREADO, **ANULACION},
         # Dueña de lo que un comerciante registra por su cuenta: ninguna entidad lo trae en su padrón.
         {"id": org_c, "nombre": "Registro ciudadano (FICTICIO)", "tipo": "ciudadania", "creado_en": CREADO, **ANULACION},
+        *[{"id": uid(f"org/{c['prefijo'].lower()}"), "nombre": c["org"], "tipo": "alcaldia", "creado_en": CREADO, **ANULACION}
+          for c in OTRAS_CIUDADES.values()],
     ])
+    org_ciudad = {ciudad: uid(f"org/{c['prefijo'].lower()}") for ciudad, c in OTRAS_CIUDADES.items()}
 
     # El orden importa: las pruebas toman al primer entregador y al primer analista por rol.
     personas = {
@@ -155,6 +173,9 @@ def main() -> None:
         "entregador_b": ("entregador", org_b, "Entregador Fundación (FICTICIO)"),
         # Veedor: rol de solo lectura en la Alcaldía (decisión del 2026-12-12, CA-27).
         "consulta_a": ("consulta", org_a, "Veedor Alcaldía (FICTICIO)"),
+        # Al final para no cambiar quién es el primero de cada rol.
+        **{f"entregador_{c['prefijo'].lower()}": ("entregador", org_ciudad[ciudad], f"Entregador {ciudad} (FICTICIO)")
+           for ciudad, c in OTRAS_CIUDADES.items()},
     }
     usuario = {clave: uid(f"usuario/{clave}") for clave in personas}
     filas_usuarios = [
@@ -182,10 +203,13 @@ def main() -> None:
     entregador = {clave: uid(f"entregador/{clave}") for clave in ("a", "a2", "a3", "b")}
     entregador["a"] = uid("entregador/a")  # el id original
     orgs_entregador = {"a": org_a, "a2": org_a, "a3": org_a, "b": org_b}
+    for ciudad, c in OTRAS_CIUDADES.items():
+        k = c["prefijo"].lower()
+        entregador[k], orgs_entregador[k] = uid(f"entregador/{k}"), org_ciudad[ciudad]
     escribir("entregador", "entregadores.json", [
         {"id": entregador[k], "organizacion_id": orgs_entregador[k], "usuario_id": usuario[f"entregador_{k}"],
          "creado_en": CREADO, **ANULACION}
-        for k in ("a", "a2", "a3", "b")
+        for k in ("a", "a2", "a3", "b", *(c["prefijo"].lower() for c in OTRAS_CIUDADES.values()))
     ])
 
     # ---- zonas: siete hexágonos de 500 m de lado alrededor del centro de Cali
@@ -199,6 +223,16 @@ def main() -> None:
             "creado_en": CREADO, **ANULACION,
             "_centro": c,
         })
+    for ciudad, datos_ciudad in OTRAS_CIUDADES.items():
+        cx, cy = datos_ciudad["cabecera"]
+        for indice, (q, r) in enumerate(MALLA, start=1):
+            c = (round(cx + radio * math.sqrt(3) * (q + r / 2), 6), round(cy + radio * 1.5 * r, 6))
+            zonas.append({
+                "codigo": f"{datos_ciudad['prefijo']}-{indice:03d}", "ciudad": ciudad, "tamano_celda_m": 500,
+                "geom": {"type": "Polygon", "coordinates": [hexagono(c, radio)]},
+                "creado_en": CREADO, **ANULACION,
+                "_centro": c,
+            })
     centros = {z["codigo"]: z.pop("_centro") for z in zonas}
     escribir("zona", "zonas.json", zonas)
 
@@ -240,6 +274,17 @@ def main() -> None:
             "clave": f"ciudadano{k}", "org": org_c, "zona": zona, "doc": numero,
             "nombre": f"{nombre} (FICTICIO)", "tel": f"30009{k:05d}", "usuario": uid(f"usuario/ciudadano{k}"),
         })
+    # Pereira y Manizales: personas sin nombre ni teléfono, cada una con un negocio en su zona.
+    plan_otras: list[tuple[str, str, str]] = []  # (zona, persona, estado o "-")
+    documento_otras = 1000005001
+    for ciudad, datos_ciudad in OTRAS_CIUDADES.items():
+        for indice, estados in datos_ciudad["zonas"].items():
+            zona = f"{datos_ciudad['prefijo']}-{indice:03d}"
+            for n, letra in enumerate(estados, start=1):
+                clave = f"{zona.lower()}-{n:02d}"
+                personas_ben.append({"clave": clave, "org": org_ciudad[ciudad], "zona": zona, "doc": str(documento_otras)})
+                documento_otras += 1
+                plan_otras.append((zona, clave, letra))
     por_clave = {p["clave"]: p for p in personas_ben}
     ben = {p["clave"]: uid(f"beneficiario/{p['clave']}") for p in personas_ben}
 
@@ -317,6 +362,10 @@ def main() -> None:
          "periodo_inicio": "2026-12-01", "periodo_fin": "2027-03-31", "creado_en": CREADO, **ANULACION},
         {"id": prog_a3, "organizacion_id": org_a, "nombre": "Mercado solidario (FICTICIO)", "tipo_apoyo": "kit de alimentos",
          "periodo_inicio": "2026-11-01", "periodo_fin": "2027-02-28", "creado_en": CREADO, **ANULACION},
+        *[{"id": uid(f"programa/{c['prefijo'].lower()}"), "organizacion_id": org_ciudad[ciudad],
+           "nombre": f"Apoyo al comercio de {ciudad} (FICTICIO)", "tipo_apoyo": "kit de recuperación",
+           "periodo_inicio": "2026-12-01", "periodo_fin": "2027-03-31", "creado_en": CREADO, **ANULACION}
+          for ciudad, c in OTRAS_CIUDADES.items()],
     ])
 
     # ---- jornadas: (clave) -> (organización, programa, zona, nombre, fecha)
@@ -330,6 +379,11 @@ def main() -> None:
         "a7": (org_a, prog_a3, "CALI-003", "Jornada ficticia 7, candidatos por puntaje", "2026-12-28"),
         "b1": (org_b, prog_b, "CALI-003", "Jornada ficticia de la Fundación", "2026-11-22"),
     }
+    for ciudad, c in OTRAS_CIUDADES.items():
+        for indice in c["zonas"]:
+            zona = f"{c['prefijo']}-{indice:03d}"
+            jornadas[zona.lower()] = (org_ciudad[ciudad], uid(f"programa/{c['prefijo'].lower()}"), zona,
+                                      f"Jornada ficticia {ciudad} zona {indice}", "2026-12-07")
     jid = {k: uid(f"jornada/{k}") for k in jornadas}
     jid["a1"] = uid("jornada/a1")
     escribir("jornada", "jornadas.json", [
@@ -351,6 +405,9 @@ def main() -> None:
         ("a6", "z5-01", "confirmada", "a3"), ("a6", "z5-02", "confirmada", "a3"),
         *[("a7", f"z3-{k:02d}", "programada", None) for k in range(7, 12)],
         ("b1", "pedro", "confirmada", "b"), ("b1", "diego_b", "confirmada", "b"), ("b1", "lucia", "reportada", "b"),
+        *[(zona.lower(), persona, ESTADO_POR_LETRA[letra],
+           None if letra == "p" else zona.split("-")[0].lower())
+          for zona, persona, letra in plan_otras if letra != "-"],
     ]
     filas_entrega = []
     for j, persona, estado, quien in plan:

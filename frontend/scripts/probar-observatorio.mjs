@@ -110,3 +110,33 @@ test("el intervalo de renovación es el max-age de la API (ADR 0010)", async () 
   const segundos = Number(/INTERVALO_SEGUNDOS = (\d+)/.exec(rutas)?.[1]);
   assert.equal(d.INTERVALO_CORTE_MS, segundos * 1000);
 });
+
+test("embudo: cinco pasos, verificados sin dato y barra solo para números", () => {
+  const pasos = d.pasosDe({ personas_registradas: 28, personas_con_apoyo: "reservado", personas_con_entrega: 13, personas_atendidas: 13 });
+  assert.deepEqual(pasos.map((p) => p.titulo), ["Registrados", "Verificados", "Con apoyo", "Entregados", "Confirmados por quien recibe"]);
+  assert.equal(d.textoDeCifra(pasos[1].valor), "sin dato");
+  assert.equal(pasos[1].ancho, null);
+  assert.equal(d.textoDeCifra(pasos[2].valor), d.DATO_PROTEGIDO);
+  assert.equal(pasos[2].ancho, null, "una cifra protegida no se dibuja como barra");
+  assert.deepEqual([pasos[0].ancho, pasos[3].ancho, pasos[4].ancho], [100, 46, 46]);
+});
+
+test("embudo: sin registrados publicados no hay barras", () => {
+  const pasos = d.pasosDe({ personas_registradas: "menos de 5", personas_con_apoyo: 0, personas_con_entrega: 0, personas_atendidas: 0 });
+  assert.ok(pasos.every((p) => p.ancho === null));
+});
+
+test("cada ciudad tiene su límite municipal oficial con DIVIPOLA y fuente, y nada más", async () => {
+  const carpeta = path.join(src, "zonas", "limites");
+  const esperado = { cali: "76001", pereira: "66001", manizales: "17001" };
+  const archivos = (await readdir(carpeta)).filter((f) => f.endsWith(".geojson")).sort();
+  assert.deepEqual(archivos, ["cali.geojson", "manizales.geojson", "pereira.geojson"]);
+  for (const archivo of archivos) {
+    const g = JSON.parse(await readFile(path.join(carpeta, archivo), "utf8"));
+    assert.equal(g.features.length, 1);
+    const p = g.features[0].properties;
+    assert.deepEqual(Object.keys(p).sort(), ["consultado", "divipola", "fuente", "municipio", "simplificacion"]);
+    assert.equal(p.divipola, esperado[archivo.replace(".geojson", "")]);
+    assert.match(p.fuente, /^DANE, Marco Geoestadístico Nacional/);
+  }
+});

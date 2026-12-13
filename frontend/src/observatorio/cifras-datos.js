@@ -99,3 +99,25 @@ export function serieDeEntregas(total, cortos) {
 export function hayCifrasOcultas(filas) {
   return filas.some((f) => METRICAS.some((m) => ["protegido", "menos"].includes(tipoDeCifra(f?.[m.clave]))));
 }
+
+// Embudo por ciudad (pasos I4 y C2). Cada paso cuenta personas distintas y es parte del anterior.
+// "Verificados" no existe como dato: el registro no guarda una verificación del negocio, así que
+// se muestra "sin dato" y no se calcula. Las cifras llegan ya suprimidas desde la API.
+export const PASOS_DEL_EMBUDO = [
+  { clave: "personas_registradas", titulo: "Registrados", detalle: "Personas con un negocio registrado" },
+  { clave: null, titulo: "Verificados", detalle: "Sin dato: el registro todavía no guarda la verificación del negocio" },
+  { clave: "personas_con_apoyo", titulo: "Con apoyo", detalle: "Con al menos una entrega programada, reportada o confirmada" },
+  { clave: "personas_con_entrega", titulo: "Entregados", detalle: "La entidad reportó la entrega o quien recibe la confirmó" },
+  { clave: "personas_atendidas", titulo: "Confirmados por quien recibe", detalle: "Confirmaron con su QR que la recibieron" },
+];
+
+// Pasos con su valor y el ancho de su barra en porcentaje del primer paso. Solo hay barra cuando
+// el paso y "registrados" son números; una cifra protegida nunca se dibuja como barra ni como cero.
+export function pasosDe(total) {
+  const base = total?.personas_registradas;
+  return PASOS_DEL_EMBUDO.map((p) => {
+    const valor = p.clave ? total?.[p.clave] : undefined;
+    const ancho = esNumero(valor) && esNumero(base) && base > 0 ? Math.round((valor / base) * 100) : null;
+    return { ...p, valor, ancho };
+  });
+}

@@ -98,6 +98,126 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "57ec5c44-81ff-575b-aad5-84e8ebf2857f",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "programa_id": "2c0ece3d-0203-5825-ab2c-3d9dfcf9cfb0",
+      "zona_codigo": "PEREIRA-001",
+      "nombre": "Jornada ficticia Pereira zona 1",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "49c79ece-47b4-548b-8f4f-5196e0196505",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "programa_id": "2c0ece3d-0203-5825-ab2c-3d9dfcf9cfb0",
+      "zona_codigo": "PEREIRA-002",
+      "nombre": "Jornada ficticia Pereira zona 2",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "c4d4f69f-a659-5d6f-beb2-637ba00a1a41",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "programa_id": "2c0ece3d-0203-5825-ab2c-3d9dfcf9cfb0",
+      "zona_codigo": "PEREIRA-003",
+      "nombre": "Jornada ficticia Pereira zona 3",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "4d2f72da-caf6-5c1c-a6fc-2046e0f8575f",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "programa_id": "2c0ece3d-0203-5825-ab2c-3d9dfcf9cfb0",
+      "zona_codigo": "PEREIRA-004",
+      "nombre": "Jornada ficticia Pereira zona 4",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "8dc9589a-8a67-5f71-be2c-183bdbacef92",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "programa_id": "2c0ece3d-0203-5825-ab2c-3d9dfcf9cfb0",
+      "zona_codigo": "PEREIRA-005",
+      "nombre": "Jornada ficticia Pereira zona 5",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "58508b4e-75eb-5fec-8759-eacf4d24335f",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "programa_id": "7fe884b6-839f-554b-ac00-9e83a0b891be",
+      "zona_codigo": "MANIZALES-001",
+      "nombre": "Jornada ficticia Manizales zona 1",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "313039cb-7454-591d-98d5-863a84807aaf",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "programa_id": "7fe884b6-839f-554b-ac00-9e83a0b891be",
+      "zona_codigo": "MANIZALES-002",
+      "nombre": "Jornada ficticia Manizales zona 2",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "2806bdc1-6fe2-5a04-b6f7-247928348db9",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "programa_id": "7fe884b6-839f-554b-ac00-9e83a0b891be",
+      "zona_codigo": "MANIZALES-003",
+      "nombre": "Jornada ficticia Manizales zona 3",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "8b1172d4-7794-58aa-93af-dea51c03a806",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "programa_id": "7fe884b6-839f-554b-ac00-9e83a0b891be",
+      "zona_codigo": "MANIZALES-004",
+      "nombre": "Jornada ficticia Manizales zona 4",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "fcf01cea-395d-5c52-8de8-425abbfada87",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "programa_id": "7fe884b6-839f-554b-ac00-9e83a0b891be",
+      "zona_codigo": "MANIZALES-006",
+      "nombre": "Jornada ficticia Manizales zona 6",
+      "fecha": "2026-12-07",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

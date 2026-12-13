@@ -103,6 +103,28 @@
       "anulado_motivo": null
     },
     {
+      "id": "2a31574c-13fb-57ee-8957-5529b1d032ea",
+      "usuario_id": "f362d72a-7b3e-5afb-b526-bad2f086d50c",
+      "organizacion_id": "7f815b44-d5e1-53bf-8f90-6e8ab81260d4",
+      "rol": "entregador",
+      "nombre_visible": "Entregador Pereira (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "ab7728cf-59ca-5c29-9172-21e2c21b3c15",
+      "usuario_id": "a991d479-997c-5e0e-b355-5e429af5fa04",
+      "organizacion_id": "a765c095-6375-5a2b-93e7-394d4f80c3db",
+      "rol": "entregador",
+      "nombre_visible": "Entregador Manizales (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
       "id": "d6b4b7b5-e169-5732-9382-ab3383c467df",
       "usuario_id": "c81f9ee2-f082-5d92-935f-c21326848870",
       "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",

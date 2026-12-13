@@ -216,7 +216,7 @@ def test_la_ruta_publica_responde_sin_sesion_y_solo_con_agregados(api):
     r = api.get("/api/observatorio/cifras")
     assert r.status_code == 200
     cuerpo = r.json()
-    assert cuerpo["k"] == 5 and cuerpo["total"] == 7 and cuerpo["simulado"] is True
+    assert cuerpo["k"] == 5 and cuerpo["total"] == 21 and cuerpo["simulado"] is True
     assert {"zona_codigo", "ciudad", *_calculo.METRICAS} == set(cuerpo["datos"][0])
     for zona in cuerpo["datos"]:
         for m in _calculo.METRICAS:
@@ -243,3 +243,81 @@ def test_publicar_por_la_api_exige_una_entidad(api, personas):
     assert api.post("/api/observatorio/cortes", headers=cab(personas["comerciante_a"])).status_code == 403
     r = api.post("/api/observatorio/cortes", headers=cab(personas["entidad_a"]))
     assert r.status_code == 201 and r.json()["publicado"] is True and r.json()["problemas"] == []
+
+
+# ------------------------------------------------- embudo por ciudad (pasos I4 y C2)
+
+def embudo(c, ciudad: str = "Cali") -> dict:
+    total = next(x for x in c["ciudades"] if x["ciudad"] == ciudad)["cifras"]
+    return {m: total[m] for m in _calculo.EMBUDO}
+
+
+def corte_con_embudo(registradas: int, con_apoyo: int, con_entrega: int, atendidas: int):
+    """Una ciudad de dos zonas grandes; cada paso del embudo toma a los primeros del anterior."""
+    negocios = personas_en("Z1", registradas)
+    zonas = {"Z1": "Cali"}
+    return _calculo.calcular(
+        zonas, negocios, set(negocios[:atendidas]), [], 5,
+        con_apoyo=set(negocios[:con_apoyo]), con_entrega=set(negocios[:con_entrega]),
+    )
+
+
+def test_el_embudo_cuenta_personas_y_cada_paso_cabe_en_el_anterior():
+    c = corte_con_embudo(30, 24, 18, 12)
+    assert [v["valor"] for v in embudo(c).values()] == [30, 24, 18, 12]
+    assert _calculo.verificar(c) == []
+
+
+def test_el_embudo_usa_las_mismas_celdas_de_la_tira_de_la_ciudad():
+    c = corte_con_embudo(30, 24, 18, 12)
+    total = c["ciudades"][0]["cifras"]
+    assert embudo(c)["personas_registradas"] is total["personas_registradas"]
+    assert embudo(c)["personas_atendidas"] is total["personas_atendidas"]
+
+
+def test_un_paso_a_menos_de_cinco_personas_del_anterior_se_protege():
+    c = corte_con_embudo(28, 24, 13, 13)
+    pasos = embudo(c)
+    assert pasos["personas_con_apoyo"]["valor"] is None and pasos["personas_con_apoyo"]["suprimida"] == _calculo.COMPLEMENTO
+    assert [pasos[m]["valor"] for m in ("personas_registradas", "personas_con_entrega", "personas_atendidas")] == [28, 13, 13]
+    assert _calculo.verificar(c) == []
+
+
+def test_ante_una_diferencia_chica_se_protege_el_paso_del_medio_y_la_tira_conserva_lo_confirmado():
+    c = corte_con_embudo(30, 20, 15, 12)
+    assert embudo(c)["personas_con_entrega"]["suprimida"] == _calculo.COMPLEMENTO
+    assert c["ciudades"][0]["cifras"]["personas_atendidas"]["valor"] == 12
+    assert _calculo.verificar(c) == []
+
+
+def test_si_lo_confirmado_se_protege_en_la_tira_el_embudo_tampoco_lo_publica():
+    c = corte_con_embudo(8, 8, 8, 5)
+    assert c["ciudades"][0]["cifras"]["personas_atendidas"]["valor"] is None
+    assert embudo(c)["personas_atendidas"]["valor"] is None
+    assert _calculo.verificar(c) == []
+
+
+def test_los_pasos_del_medio_no_se_publican_por_zona():
+    c = corte_con_embudo(30, 24, 18, 12)
+    for z in c["zonas"]:
+        assert not set(_calculo.SOLO_CIUDAD) & set(z["cifras"])
+
+
+def test_la_prueba_de_reidentificacion_detecta_una_diferencia_chica_en_el_embudo():
+    c = corte_con_embudo(30, 24, 18, 12)
+    c["ciudades"][0]["cifras"]["personas_con_entrega"] = {"valor": 21, "etiqueta": "21", "suprimida": None}
+    assert any("personas_con_apoyo menos personas_con_entrega deja 3" in p for p in _calculo.verificar(c))
+
+
+def test_pereira_y_manizales_tienen_zonas_y_embudo_en_el_corte_de_la_semilla(personas):
+    with datos.sesion(personas["entidad_a"]) as s:
+        resultado = observatorio.publicar_corte(s)
+    assert resultado["publicado"] and resultado["problemas"] == []
+    c = resultado["corte"]
+    assert {x["ciudad"] for x in c["ciudades"]} == {"Cali", "Manizales", "Pereira"}
+    for ciudad in ("Pereira", "Manizales"):
+        assert sum(1 for z in c["zonas"] if z["ciudad"] == ciudad) == 7
+    assert [v["valor"] for v in embudo(c, "Pereira").values()] == [29, 29, 21, 16]
+    manizales = embudo(c, "Manizales")
+    assert manizales["personas_con_apoyo"]["etiqueta"] == "reservado"
+    assert [manizales[m]["valor"] for m in ("personas_registradas", "personas_con_entrega", "personas_atendidas")] == [28, 13, 13]

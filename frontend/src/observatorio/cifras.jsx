@@ -15,11 +15,33 @@ import {
   textoDeCifra, tipoDeCifra, titularDe, totalDe, zonasDe,
 } from "./cifras-datos.js";
 import versionGeometria from "../zonas/version.json";
+import { Embudo } from "./embudo.jsx";
+import { Portada } from "./portada.jsx";
 
 const Mapa = lazy(() => import("./mapa.jsx"));
 const Grafica = lazy(() => import("./grafica.jsx"));
 const GEOMETRIAS = import.meta.glob("../zonas/*.geojson", { query: "?url", import: "default", eager: true });
+// Límite municipal oficial de cada ciudad (DANE, MGN 2025), solo como contexto: no lleva cifras.
+const LIMITES = import.meta.glob("../zonas/limites/*.geojson", { query: "?url", import: "default", eager: true });
 const RUTA = "/api/observatorio/cifras";
+
+function usarLimite(ciudad) {
+  const [limite, setLimite] = useState(null);
+  useEffect(() => {
+    setLimite(null);
+    const url = ciudad && LIMITES[`../zonas/limites/${nombreDeCiudad(ciudad)}.geojson`];
+    if (!url) return undefined;
+    let vigente = true;
+    fetch(url)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((g) => vigente && setLimite(g))
+      .catch(() => vigente && setLimite(null)); // sin límite el mapa sigue con sus zonas
+    return () => {
+      vigente = false;
+    };
+  }, [ciudad]);
+  return limite;
+}
 
 function usarGeometria(ciudad, versionDelCorte) {
   const [estado, setEstado] = useState({ geojson: null, error: null });
@@ -138,11 +160,14 @@ export default function Cifras() {
   const zonas = useMemo(() => zonasDe(corte, ciudadActiva), [corte, ciudadActiva]);
   const total = totalDe(corte, ciudadActiva);
   const geometria = usarGeometria(ciudadActiva, corte?.geometria);
+  const limite = usarLimite(ciudadActiva);
+  const fuenteLimite = limite?.features?.[0]?.properties;
 
   return (
     <section aria-labelledby="titulo-pagina">
+      <Portada />
       <p className="m-0 mb-2 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">Observatorio público</p>
-      <h1 id="titulo-pagina">{corte ? titularDe(corte, ciudadActiva) : "Cifras por zona"}</h1>
+      <h2 className="mt-0">{corte ? titularDe(corte, ciudadActiva) : "Cifras por zona"}</h2>
       {estado === "cargando" && !corte && <Cargando mensaje="Cargando el corte de cifras…" />}
       {estado === "error" && !corte && <ErrorDeCarga error={error} alReintentar={recargar} />}
       {estado === "error" && corte && <Aviso titulo={SIN_ACTUALIZAR} tono="alarma" rol="alert" />}
@@ -171,12 +196,14 @@ export default function Cifras() {
 
           <Tira total={total} ciudad={ciudadActiva} />
 
+          <Embudo total={total} ciudad={ciudadActiva} k={corte.k} />
+
           <div className="mt-6">
             {geometria.error ? (
               <Aviso titulo={geometria.error} />
             ) : geometria.geojson ? (
               <Suspense fallback={<Cargando mensaje="Cargando el mapa…" />}>
-                <Mapa geojson={geometria.geojson} zonas={zonas} metrica={metrica} ciudad={ciudadActiva} seleccion={seleccion} alSeleccionar={setSeleccion} />
+                <Mapa geojson={geometria.geojson} limite={limite} zonas={zonas} metrica={metrica} ciudad={ciudadActiva} seleccion={seleccion} alSeleccionar={setSeleccion} />
               </Suspense>
             ) : (
               <Cargando mensaje="Cargando el mapa…" />
@@ -198,6 +225,7 @@ export default function Cifras() {
 
           <Procedencia>
             Fuente: TRAZA, GET {RUTA} · datos ficticios · corte {formatearFechaHora(corte.generado_en)} Bogotá · {ciudadActiva} · geometría {corte.geometria ?? "sin dato"} · consultado {formatearFechaHora(consultadoEn)}. Mapa: © colaboradores de OpenStreetMap.
+            {fuenteLimite && ` Límite municipal de ${fuenteLimite.municipio} (DIVIPOLA ${fuenteLimite.divipola}): ${fuenteLimite.fuente}, consultado el ${fuenteLimite.consultado}, simplificado (${fuenteLimite.simplificacion}).`}
           </Procedencia>
         </>
       )}
