@@ -91,10 +91,31 @@ def test_el_telefono_lleva_al_registro_ciudadano_solo_con_su_identificador(almac
     telefono = seudonimo.indice_ciego("telefono", "300 999 0090")
     otro = seudonimo.indice_ciego("telefono", "3001112299")
     with almacen.sesion(personas["entidad_a"]) as s:
-        solo_telefono = cruce.registros_ciudadanos_por_telefono(s, [telefono, otro])
-        con_local = cruce.registros_ciudadanos_por_telefono(s, [telefono], ["PANADERIA rosa"])
-        solo_local = cruce.registros_ciudadanos_por_telefono(s, [otro], ["Panadería Rosa"])
+        solo_telefono = cruce.registros_ciudadanos_por_telefono(s, {telefono: [], otro: []})
+        con_local = cruce.registros_ciudadanos_por_telefono(s, {telefono: ["PANADERIA rosa"]})
+        solo_local = cruce.registros_ciudadanos_por_telefono(s, {otro: ["Panadería Rosa"]})
     clave = (cruce._b64(telefono[0]), telefono[1])
-    assert solo_telefono == {clave: (rosa["beneficiario_id"], "telefono")}
-    assert con_local == {clave: (rosa["beneficiario_id"], "telefono y local")}
-    assert solo_local == {}
+    assert solo_telefono == [(clave, rosa["beneficiario_id"], "telefono")]
+    assert con_local == [(clave, rosa["beneficiario_id"], "telefono y local")]
+    assert solo_local == []
+
+
+def test_un_telefono_compartido_devuelve_todos_sus_registros(almacen, personas):
+    """Revisión del #145: con un registro por teléfono, tomar uno escondía al otro para siempre."""
+    from uuid import uuid4
+
+    from app.modulos.registro import contrato as registro
+    from app.nucleo.claims import Claims
+
+    ids = set()
+    for documento, local in (("2000000091", "Taller Uno"), ("2000000092", "Taller Dos")):
+        with almacen.sesion(Claims(uuid4(), None, "comerciante")) as s:
+            ids.add(registro.registrar_comerciante(
+                s, tipo_documento="CC", numero_documento=documento, contacto={"nombre": "Familia Ruiz", "telefono": "3009990091"},
+                negocio={"nombre": local, "ubicacion": {"type": "Point", "coordinates": [-76.5309, 3.4512]}},
+                acepta_tratamiento=True)["beneficiario_id"])
+    telefono = seudonimo.indice_ciego("telefono", "3009990091")
+    with almacen.sesion(personas["entidad_a"]) as s:
+        encontrados = cruce.registros_ciudadanos_por_telefono(s, {telefono: ["Taller Dos"]})
+    assert {r for _, r, _ in encontrados} == ids
+    assert sorted(senal for _, _, senal in encontrados) == ["telefono", "telefono y local"]

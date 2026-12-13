@@ -666,26 +666,30 @@ def senales_de_registro_ciudadano(sesion: Sesion) -> list[Fila]:
     for persona, registro_id in coincidentes.items():
         clase = CLASE_POSIBLE_DUPLICADO if persona in padron else CLASE_POSIBLE_COMPLEMENTO
         por_registro[registro_id] = {"registro_ciudadano_id": registro_id, "clase": clase, "senal": "documento"}
-    telefonos, locales = _telefonos_y_locales_propios(sesion, propia)
-    for clave, (registro_id, senal) in cruce.registros_ciudadanos_por_telefono(sesion, telefonos, locales).items():
-        if registro_id in por_registro:
-            continue
-        por_registro[registro_id] = {"registro_ciudadano_id": registro_id, "clase": telefonos[clave], "senal": senal}
+    clases, locales = _telefonos_propios(sesion, propia)
+    for clave, registro_id, senal in cruce.registros_ciudadanos_por_telefono(sesion, locales):
+        previa = por_registro.get(registro_id)
+        if previa is None:
+            por_registro[registro_id] = {"registro_ciudadano_id": registro_id, "clase": clases[clave], "senal": senal}
+        elif clases[clave] == CLASE_POSIBLE_DUPLICADO:
+            previa["clase"] = CLASE_POSIBLE_DUPLICADO  # gana la clase más fuerte; la señal sigue siendo el documento
     senales = [f for registro_id, f in por_registro.items() if registro_id not in tomados]
     return sorted(senales, key=lambda f: f["registro_ciudadano_id"])
 
 
-# Phone blind indexes (with the class they would produce) and shop names the entity already holds (#128, CA-3).
-def _telefonos_y_locales_propios(sesion: Sesion, propia: str | None) -> tuple[dict[tuple[str, int], str], set[str]]:
-    telefonos: dict[tuple[str, int], str] = {}
-    locales: set[str] = set()
+# Phone blind indexes the entity already holds: the class each would produce and the shop names next to it (#128, CA-3).
+def _telefonos_propios(
+    sesion: Sesion, propia: str | None
+) -> tuple[dict[tuple[str, int], str], dict[tuple[str, int], set[str]]]:
+    clases: dict[tuple[str, int], str] = {}
+    locales: dict[tuple[str, int], set[str]] = {}
     for b in identidad.listar_beneficiarios(sesion):
         if b["organizacion_id"] == propia and b.get("telefono_indice_ciego") is not None:
-            telefonos[(_b64_texto(b["telefono_indice_ciego"]), b["telefono_version_indice"])] = CLASE_POSIBLE_DUPLICADO
+            clave = (_b64_texto(b["telefono_indice_ciego"]), b["telefono_version_indice"])
+            clases[clave] = CLASE_POSIBLE_DUPLICADO
+            locales.setdefault(clave, set())
     for r in ingesta.listar_registros_de_ayuda(sesion):
         contacto = _leer_contacto(r, "registro_ayuda")
-        if contacto.get("negocio"):
-            locales.add(contacto["negocio"])
         if not contacto.get("telefono"):
             continue
         try:
@@ -693,8 +697,13 @@ def _telefonos_y_locales_propios(sesion: Sesion, propia: str | None) -> tuple[di
         except (seudonimo.ContactoInvalido, configuracion.ConfigInvalida):
             continue
         for indice, version in candidatos:
-            telefonos.setdefault((_b64_texto(indice), version), CLASE_POSIBLE_COMPLEMENTO)
-    return telefonos, locales
+            clave = (_b64_texto(indice), version)
+            clases.setdefault(clave, CLASE_POSIBLE_COMPLEMENTO)
+            if contacto.get("negocio"):
+                locales.setdefault(clave, set()).add(contacto["negocio"])
+            else:
+                locales.setdefault(clave, set())
+    return clases, locales
 
 
 def _b64_texto(valor: bytes | str) -> str:

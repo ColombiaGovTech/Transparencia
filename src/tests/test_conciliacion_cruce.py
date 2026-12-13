@@ -137,6 +137,20 @@ def test_la_senal_por_telefono_dice_si_tambien_coincide_el_local_y_no_trae_datos
     assert senal == {"registro_ciudadano_id": marta["beneficiario_id"], "clase": "posible complemento", "senal": "telefono y local"}
 
 
+def test_el_local_de_otra_fila_no_refuerza_la_senal_por_telefono(personas):
+    """Revisión del #145: el local tiene que venir en la misma fila que el teléfono."""
+    with datos.sesion(Claims(uuid4(), None, "comerciante")) as s:
+        lina = registro.registrar_comerciante(
+            s, tipo_documento="CC", numero_documento="2000000075", contacto={"nombre": "Lina Mora", "telefono": "3009990075"},
+            negocio={"nombre": "Droguería Lina", "ubicacion": {"type": "Point", "coordinates": [-76.5309, 3.4512]}},
+            acepta_tratamiento=True)
+    with datos.sesion(personas["entidad_a"]) as s:
+        _importar(s, [_fila("2026-11-25", nombre="L. Mora", telefono="3009990075", negocio="Otro negocio"),
+                      _fila("2026-11-25", nombre="Otra", telefono="3001112275", negocio="Droguería Lina")])
+        senal = {f["registro_ciudadano_id"]: f for f in conciliacion.senales_de_registro_ciudadano(s)}[lina["beneficiario_id"]]
+    assert senal["senal"] == "telefono"
+
+
 def test_el_nombre_del_local_solo_no_da_senal(personas):
     with datos.sesion(Claims(uuid4(), None, "comerciante")) as s:
         pedro = registro.registrar_comerciante(

@@ -149,31 +149,32 @@ def _local(texto: str | None) -> str:
 
 
 def registros_ciudadanos_por_telefono(
-    sesion: Sesion, telefonos: Iterable[tuple[bytes | str, int]], locales: Iterable[str] = ()
-) -> dict[tuple[str, int], tuple[str, str]]:
-    """Para cada índice ciego de teléfono dado, el registro ciudadano vigente que lo tiene (#128, CA-3).
+    sesion: Sesion, telefonos: Mapping[tuple[bytes | str, int], Iterable[str]]
+) -> list[tuple[tuple[str, int], str, str]]:
+    """Registros ciudadanos vigentes que tienen alguno de los teléfonos dados (#128, CA-3).
 
-    Devuelve `{(índice, versión): (registro_id, señal)}`, con señal "telefono" o, si además
-    el nombre de uno de sus negocios coincide con alguno de `locales`, "telefono y local".
-    El nombre del local solo refuerza: por sí solo no produce señal, porque nombres como
-    "Tienda" se repiten. Como `registros_ciudadanos_que_coinciden`, parte de lo que la
-    entidad ya tiene y devuelve solo identificadores.
+    `telefonos` va de (índice ciego, versión) a los nombres de local que la entidad tiene
+    junto a ESE teléfono (en la misma fila o el mismo beneficiario). Devuelve
+    `[((índice, versión), registro_id, señal)]`, uno por cada registro que comparte el
+    teléfono, con señal "telefono" o "telefono y local" si uno de sus negocios coincide con
+    un local de ese mismo teléfono. El nombre del local solo refuerza: por sí solo no da
+    señal. Como `registros_ciudadanos_que_coinciden`, parte de lo que la entidad ya tiene y
+    devuelve solo identificadores.
     """
-    buscados = {(_b64(i), v) for i, v in telefonos}
-    nombres = {_local(n) for n in locales if _local(n)}
+    buscados = {(_b64(i), v): {_local(n) for n in locales if _local(n)} for (i, v), locales in telefonos.items()}
     ciudadana = sesion.organizacion_ciudadana()
-    encontrados: dict[tuple[str, int], tuple[str, str]] = {}
+    encontrados: list[tuple[tuple[str, int], str, str]] = []
     if ciudadana is None or not buscados:
         return encontrados
     for org, otra in _ajenas(sesion):
         if org != ciudadana:
             continue
         for b in _leer(otra, "beneficiario"):
-            if b.get("anulado_en") is not None or b.get("telefono_indice_ciego") is None:
+            if b.get("telefono_indice_ciego") is None:
                 continue
             clave = (_b64(b["telefono_indice_ciego"]), b["telefono_version_indice"])
-            if clave not in buscados or clave in encontrados:
+            if clave not in buscados:
                 continue
-            suyos = {_local(n["nombre"]) for n in _leer(otra, "negocio", beneficiario_id=b["id"]) if n.get("anulado_en") is None}
-            encontrados[clave] = (b["id"], "telefono y local" if suyos & nombres else "telefono")
+            suyos = {_local(n["nombre"]) for n in _leer(otra, "negocio", beneficiario_id=b["id"])}
+            encontrados.append((clave, b["id"], "telefono y local" if suyos & buscados[clave] else "telefono"))
     return encontrados
