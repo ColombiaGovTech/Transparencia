@@ -41,7 +41,7 @@ export default function MapaPrioridad({ geojson, limite, ciudad }) {
     const hexes = L.geoJSON(geojson, {
       style: (f) => {
         const p = porValor.get(f.properties.prioridad);
-        return { color: "#285653", weight: 0.6, fillColor: p?.relleno ?? "#ffffff", fillOpacity: p?.opacidad ?? 0.2 };
+        return { color: "#0b6a9a", weight: 0.6, fillColor: p?.relleno ?? "#ffffff", fillOpacity: p?.opacidad ?? 0.2 };
       },
       onEachFeature: (f, layer) => {
         layer.bindTooltip(rotulo(textoDeZona(f.properties)), { sticky: true });
