@@ -24,9 +24,11 @@ issue la quita de la lista y desde entonces la prueba exige la versión real. Co
 from __future__ import annotations
 
 import csv
+import inspect
 import io
 import json
 import os
+import re
 import secrets
 import warnings
 import uuid
@@ -107,6 +109,66 @@ SENSIBLES = ("seudonimo_documento", "contacto_cifrado", "version_llave")
 # observatorio [14] #20.
 ETAPAS_SIMULADAS: dict[str, str] = {}
 
+# Funciones de contrato que respaldan cada etapa. Desde el #50 cada módulo trae su
+# propia simulación detrás del contrato, marcada `# SIMULADO: lo reemplaza el issue #N`
+# (docs/desarrollo/contratos.md). El guion la detecta por esa marca, en la función y
+# en la docstring de la ruta, así que una etapa que corre por la API puede seguir
+# siendo simulada. Se nombran como texto para leerlas en el momento de la prueba.
+_CONTRATOS: dict[str, Any] = {
+    "identidad": identidad, "registro": registro, "ingesta": ingesta, "conciliacion": conciliacion,
+    "puntaje": puntaje, "entregas": entregas, "observatorio": observatorio,
+}
+
+DEPENDENCIAS: dict[str, tuple[str, ...]] = {
+    "beneficiario": ("identidad.crear_beneficiario",),
+    "negocio": ("registro.registrar_negocio",),
+    "qr": ("identidad.emitir_qr", "identidad.resolver_qr"),
+    "importacion": ("ingesta.importar_archivo",),
+    "conciliacion": ("conciliacion.buscar_coincidencias", "conciliacion.resolver_coincidencia"),
+    "puntaje": ("puntaje.puntaje_de", "puntaje.ordenar_por_puntaje"),
+    "jornada": ("entregas.crear_jornada", "entregas.incluir_en_jornada", "entregas.asignar_entregador"),
+    "candidatos": ("entregas.candidatos_de_jornada", "puntaje.ordenar_por_puntaje"),
+    "estado": ("entregas.cambiar_estado",),
+    "confirmacion": ("entregas.confirmar_con_qr",),
+    "observatorio": ("observatorio.cifras_por_zona", "observatorio.publicar_corte",
+                     "entregas.conteos_confirmadas_por_zona"),
+    "toma": ("identidad.tomar_registro",),
+}
+
+_MARCA = re.compile(r"SIMULADO\b(.*)")
+
+
+def marca_simulada(fn: Callable[..., Any]) -> str | None:
+    """Issue que reemplaza una función marcada SIMULADO, o None si no lleva la marca.
+
+    Mira la docstring y los comentarios pegados encima de la definición (y de sus
+    decoradores), que es donde la convención del #50 pone la marca.
+    """
+    fn = inspect.unwrap(fn)
+    try:
+        archivo = inspect.getsourcefile(fn)
+        _, inicio = inspect.getsourcelines(fn)
+    except (OSError, TypeError):
+        return None
+    textos = [inspect.getdoc(fn) or ""]
+    if archivo:
+        with open(archivo, encoding="utf-8") as f:
+            lineas = f.read().split("\n")
+        i = inicio - 2
+        while i >= 0 and lineas[i].strip().startswith("#"):
+            textos.append(lineas[i])
+            i -= 1
+    return _issue_de_marca("\n".join(textos))
+
+
+def _issue_de_marca(texto: str) -> str | None:
+    marca = _MARCA.search(texto)
+    if marca is None:
+        return None
+    numeros = re.findall(r"\d+", marca.group(1))
+    return " y ".join(f"#{n}" for n in dict.fromkeys(numeros)) or "sin issue"
+
+
 # Con TRAZA_GUION_ESTRICTO=1 la prueba falla si alguna etapa corrió simulada. En modo
 # simulado las reglas se comprueban contra la simulación y no prueban nada del sistema.
 ESTRICTO = "TRAZA_GUION_ESTRICTO"
@@ -139,6 +201,8 @@ class Guion:
         self.api = api
         self.bitacora: list[tuple[str, str]] = []
         self.simuladas: set[str] = set()
+        # etapa -> issue de la simulación que corre detrás del contrato o de la ruta
+        self.simuladas_en_modulo: dict[str, str] = {}
         # Estado de las simulaciones: desaparece cuando el contrato real existe.
         self._qr: dict[str, str] = {}
         self._evidencias: dict[str, list[tuple[str, float]]] = {}
@@ -162,7 +226,7 @@ class Guion:
         contrato: Callable[[], Any] | None = None,
     ) -> Any:
         if ruta and por_api and self.montada(ruta):
-            self.bitacora.append((paso, f"API {' '.join(RUTAS[ruta])}"))
+            self.bitacora.append((paso, f"API {' '.join(RUTAS[ruta])}{self._en_modulo(etapa, ruta)}"))
             return por_api()
         if contrato is not None:
             try:
@@ -170,10 +234,31 @@ class Guion:
             except NotImplementedError:
                 pass
             else:
-                self.bitacora.append((paso, "contrato"))
+                self.bitacora.append((paso, f"contrato{self._en_modulo(etapa)}"))
                 return resultado
         self.simulada(etapa, paso)
         return simulacion()
+
+    def _en_modulo(self, etapa: str, ruta: str | None = None) -> str:
+        """Detecta la marca SIMULADO en la ruta usada y en los contratos de la etapa."""
+        issues: list[str] = []
+        if ruta is not None:
+            metodo, camino = RUTAS[ruta]
+            operacion = self.api.app.openapi()["paths"][camino][metodo.lower()]
+            marca = _issue_de_marca(f"{operacion.get('summary', '')}\n{operacion.get('description', '')}")
+            if marca:
+                issues.append(marca)
+        for nombre in DEPENDENCIAS.get(etapa, ()):
+            modulo, funcion = nombre.split(".")
+            marca = marca_simulada(getattr(_CONTRATOS[modulo], funcion))
+            if marca:
+                issues.append(marca)
+        if not issues:
+            return ""
+        numeros = dict.fromkeys(n for i in issues for n in re.findall(r"#\d+", i))
+        texto = " y ".join(numeros) or "sin issue"
+        self.simuladas_en_modulo[etapa] = texto
+        return f", SIMULADO en el módulo hasta {texto}"
 
     def simulada(self, etapa: str, paso: str) -> None:
         """Anota que una etapa corrió simulada; falla si su issue ya no figura como pendiente."""
@@ -184,9 +269,10 @@ class Guion:
 
     def cerrar(self) -> None:
         """Modo estricto y aviso de etapas que ya no necesitan figurar como simuladas."""
-        if os.environ.get(ESTRICTO) == "1" and self.simuladas:
-            detalle = ", ".join(f"{e} ({ETAPAS_SIMULADAS[e]})" for e in sorted(self.simuladas))
-            pytest.fail(f"{ESTRICTO}=1 y corrieron simuladas: {detalle}")
+        if os.environ.get(ESTRICTO) == "1" and (self.simuladas or self.simuladas_en_modulo):
+            detalle = [f"{e} ({ETAPAS_SIMULADAS[e]})" for e in sorted(self.simuladas)]
+            detalle += [f"{e} (en el módulo, {i})" for e, i in sorted(self.simuladas_en_modulo.items())]
+            pytest.fail(f"{ESTRICTO}=1 y corrieron simuladas: {', '.join(detalle)}")
         sobrantes = set(ETAPAS_SIMULADAS) - self.simuladas
         if sobrantes:
             warnings.warn(
@@ -418,7 +504,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     motivo_fundacion = "Juan figura en nuestro archivo de diciembre con un kit de alimentos (FICTICIO)"
     toma_fundacion = g.ejecutar(
         "3b. la Fundación toma el registro",
-        etapa="conciliacion",
+        etapa="toma",
         ruta="tomar",
         por_api=lambda: g.http("POST", RUTAS["tomar"][1], fundacion,
                                json={"beneficiario_id": juan_id, "motivo": motivo_fundacion}),
@@ -474,7 +560,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     motivo_alcaldia = "Juan es un comerciante afectado de la zona CALI-001 que la jornada debe considerar (FICTICIO)"
     g.ejecutar(
         "3d. la Alcaldía toma el registro",
-        etapa="conciliacion",
+        etapa="toma",
         ruta="tomar",
         por_api=lambda: g.http("POST", RUTAS["tomar"][1], alcaldia,
                                json={"beneficiario_id": juan_id, "motivo": motivo_alcaldia}),
@@ -682,6 +768,36 @@ def test_modo_estricto_falla_si_queda_una_etapa_simulada(api, monkeypatch):
 def test_etapa_que_salio_de_la_lista_no_puede_correr_simulada(api):
     with pytest.raises(pytest.fail.Exception, match="ya no figura"):
         Guion(api).simulada("etapa_cerrada", "paso de prueba")
+
+
+# SIMULADO: lo reemplaza el issue #99
+def _funcion_simulada_de_ejemplo() -> None:
+    """Función de ejemplo con la marca de la convención del #50."""
+
+
+def _funcion_real_de_ejemplo() -> None:
+    """Función de ejemplo sin marca."""
+
+
+def test_el_detector_reconoce_la_marca_simulado():
+    assert marca_simulada(_funcion_simulada_de_ejemplo) == "#99"
+    assert marca_simulada(_funcion_real_de_ejemplo) is None
+    assert _issue_de_marca("Cambia el estado. SIMULADO (issues 19 y 25).") == "#19 y #25"
+
+
+def test_cada_dependencia_declarada_existe_en_su_contrato():
+    for etapa, nombres in DEPENDENCIAS.items():
+        for nombre in nombres:
+            modulo, funcion = nombre.split(".")
+            assert callable(getattr(_CONTRATOS[modulo], funcion, None)), f"{etapa}: {nombre}"
+
+
+def test_modo_estricto_falla_con_simulacion_dentro_del_modulo(api, monkeypatch):
+    g = Guion(api)
+    g.simuladas_en_modulo["jornada"] = "#18"
+    monkeypatch.setenv(ESTRICTO, "1")
+    with pytest.raises(pytest.fail.Exception, match=r"jornada \(en el módulo, #18\)"):
+        g.cerrar()
 
 
 def simular_corte(g: Guion, entidades: tuple[Claims, ...]) -> list[dict[str, Any]]:

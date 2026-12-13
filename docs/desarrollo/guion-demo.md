@@ -50,11 +50,12 @@ Cada escritura se intenta en tres niveles: la ruta propuesta si ya está montada
 cd src && ~/.venvs/traza/bin/python -m pytest tests/test_guion_demo.py -s
 ```
 
-Con `-s` la prueba imprime el nivel que corrió cada paso. Hoy todos salen como `SIMULADO hasta ...`; el guion está listo cuando ninguno de los pasos 1 a 6, 8 y 9 lo dice.
+Con `-s` la prueba imprime el nivel que corrió cada paso. Desde el #50 todos corren por la API, pero detrás de cada ruta hay una simulación del módulo dueño, y la bitácora lo dice así: `API POST /api/entregas/jornadas, SIMULADO en el módulo hasta #18`. El guion está listo cuando ninguno de los pasos 1 a 6, 8 y 9 dice SIMULADO.
 
-En modo simulado las reglas del paso (un QR ajeno se rechaza, una entrega no se confirma dos veces) se comprueban contra la simulación y no prueban nada del sistema. Dos controles evitan que eso pase inadvertido:
+En modo simulado las reglas del paso (un QR ajeno se rechaza, una entrega no se confirma dos veces) se comprueban contra la simulación y no prueban nada del sistema. Hay simulación en dos lugares: la que hace la propia prueba cuando no hay ruta ni contrato, y la que trae cada módulo detrás de su contrato desde el #50. Tres controles evitan que pase inadvertida:
 
 - `ETAPAS_SIMULADAS`, al inicio de la prueba, lista cada etapa que hoy puede correr simulada con el issue que la hace real. Quien cierra el issue quita la etapa de la lista en el mismo PR; desde entonces la prueba falla si esa etapa vuelve a correr simulada. Si una etapa ya corre real y sigue en la lista, la prueba emite un aviso para quitarla.
+- `DEPENDENCIAS` nombra las funciones de contrato de cada etapa. El guion busca la marca `# SIMULADO: lo reemplaza el issue #N` en esas funciones y la palabra SIMULADO en la docstring de la ruta que usó, que FastAPI publica en el esquema OpenAPI. Cuando el carril dueño entrega la versión real y quita la marca, la etapa deja de contar como simulada sin tocar la prueba.
 - Con `TRAZA_GUION_ESTRICTO=1` la prueba falla si queda cualquier etapa simulada y nombra cada una con su issue. Es la comprobación del criterio de terminado del MVP: el guion corre sin pasos simulados en la parte imprescindible.
 
 ```bash
