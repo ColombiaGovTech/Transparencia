@@ -130,20 +130,20 @@ def texto_del_aviso_previo(voz: Proveedor, extraccion: Proveedor, *, voz_activa:
     Se escribe en estilo EASD100: primero el beneficio, luego qué pasa con los datos,
     después la salida fácil y al final una pregunta con dos respuestas claras.
     """
-    partes = []
+    partes = ["Le ayudo a registrarse."]
     if extraccion_activa:
-        partes.append(f"Para ayudarle con su registro, lo que escriba se envía a {extraccion.proveedor}.")
+        partes.append(f"Lo que escriba lo procesa {extraccion.proveedor}.")
     if voz_activa:
         partes.append(
-            f"Si envía una nota de voz, el audio se envía a {voz.proveedor} para convertirla en texto. "
-            "TRAZA no guarda el audio."
+            f"Si manda nota de voz, {voz.proveedor} la pasa a texto; TRAZA no guarda el audio."
         )
     else:
-        partes.append("Este chat no recibe audio por ahora: puede escribir.")
-    partes.append("Su documento, teléfono y clave no se envían.")
-    partes.append("También puede escribir campo por campo.")
+        partes.append("Este chat no recibe audio: escriba, por favor.")
+    partes.append("Documento, teléfono y clave no se envían.")
     if extraccion_activa or voz_activa:
-        partes.append("¿Quiere que le ayudemos así? Responda «sí» o «no».")
+        partes.append("¿Seguimos? Responda «sí» o «no». O escriba campo por campo.")
+    else:
+        partes.append("Puede escribir campo por campo.")
     return " ".join(partes)
 
 
