@@ -2,13 +2,15 @@
 // a su negocio, con el motivo de cada una y lo que debe confirmar con la entidad. No es una aprobación.
 import { useEffect, useState } from "react";
 import { obtener } from "../comun/api.js";
+import { Campo, Seleccion } from "../comun/ui/campo.jsx";
 import { Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { formatearNumero } from "../comun/formato.js";
 import { Detalle, Tarjeta, usarDetalle } from "./comun.jsx";
 
 export default function ParaMi() {
   const [estado, setEstado] = useState("cargando");
-  const [negocio, setNegocio] = useState(null);
+  const [negocios, setNegocios] = useState([]);
+  const [elegido, setElegido] = useState(null);
   const [posibles, setPosibles] = useState([]);
   const [error, setError] = useState(null);
   const [intento, setIntento] = useState(0);
@@ -19,11 +21,12 @@ export default function ParaMi() {
     (async () => {
       setEstado("cargando");
       try {
-        const negocios = await obtener("/api/registro/negocios");
-        const propio = negocios?.datos?.[0] ?? null;
+        const lista = (await obtener("/api/registro/negocios"))?.datos ?? [];
         if (!vigente) return;
-        setNegocio(propio);
+        setNegocios(lista);
+        const propio = lista.find((n) => n.id === elegido) ?? lista[0] ?? null;
         if (!propio) return setEstado("listo");
+        if (propio.id !== elegido) setElegido(propio.id);
         const r = await obtener(`/api/oferta/negocios/${propio.id}/posibles`);
         if (!vigente) return;
         setPosibles(r?.datos ?? []);
@@ -35,7 +38,9 @@ export default function ParaMi() {
       }
     })();
     return () => { vigente = false; };
-  }, [intento]);
+  }, [intento, elegido]);
+
+  const negocio = negocios.find((n) => n.id === elegido) ?? null;
 
   return (
     <div>
@@ -48,6 +53,15 @@ export default function ParaMi() {
       <section className="mt-10" aria-busy={estado === "cargando"} aria-labelledby="of-mias">
         {estado === "cargando" && <Cargando mensaje="Buscando ofertas para su negocio." />}
         {estado === "error" && <ErrorDeCarga error={error} alReintentar={() => setIntento((n) => n + 1)} />}
+        {negocios.length > 1 && (
+          <Campo etiqueta="Negocio" className="mb-8">
+            {(p) => (
+              <Seleccion {...p} value={elegido ?? ""} onChange={(e) => setElegido(e.target.value)}>
+                {negocios.map((n) => <option key={n.id} value={n.id}>{n.nombre}</option>)}
+              </Seleccion>
+            )}
+          </Campo>
+        )}
         {estado === "listo" && !negocio && (
           <Vacio>Todavía no tiene un negocio registrado. Cuando lo registre, aquí verá las ofertas que le pueden servir.</Vacio>
         )}

@@ -38,9 +38,11 @@ CREATE TABLE traza.oferta (
         (anulado_en IS NULL) = (anulado_por IS NULL) AND (anulado_en IS NULL) = (anulado_motivo IS NULL))
 );
 SELECT traza.proteger_tabla('traza.oferta');
+-- Defensa en profundidad: además de no tener política de escritura, la aplicación no tiene el permiso.
+REVOKE INSERT, UPDATE ON traza.oferta FROM traza_aplicacion;
 CREATE POLICY oferta_ver ON traza.oferta FOR SELECT TO traza_aplicacion
     USING (true);
--- Sin política de INSERT ni UPDATE: con RLS forzado, la aplicación no escribe el catálogo.
+-- Sin política de INSERT ni UPDATE ni permiso: la aplicación no escribe el catálogo.
 
 CREATE TABLE traza.aviso_oferta (
     id              uuid        PRIMARY KEY DEFAULT gen_random_uuid(),

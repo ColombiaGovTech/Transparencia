@@ -38,5 +38,7 @@ Hasta ahora todas las tablas de TRAZA eran de una organización y todos sus dato
 - El sector se infiere de la actividad escrita en texto libre; si no se reconoce, la oferta sectorial sale como "por confirmar" en lugar de excluirse.
 
 ### Riesgos o acciones de seguimiento
+- La regla 6 de AGENTS.md ("solo datos ficticios") no se modifica en este cambio: la decide el líder del repositorio. Si se acepta este ADR, la regla agrega "salvo catálogos públicos no personales con fuente por fila (ADR 0016)".
+- 38 de las 58 ofertas están "por verificar" en su fuente; la tarjeta y el detalle lo muestran.
 - Actualizar el catálogo exige una nueva carga con fuente y fecha por fila; no hay edición desde la API.
 - Las portadas por tipo de apoyo usan una malla tipográfica; si se agregan imágenes, deben cumplir los lineamientos de diseño.
