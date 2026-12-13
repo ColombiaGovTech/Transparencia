@@ -48,7 +48,7 @@ export default function Inicio() {
             ))}
           </dl>
           <Procedencia>
-            Fuente: API de TRAZA, GET {RUTA}. Datos ficticios. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).
+            Fuente: API de TRAZA, GET {RUTA}. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).
           </Procedencia>
         </>
       )}
@@ -126,7 +126,7 @@ function Atencion({ rol }) {
       )}
       {rol === "consulta" && <p className="mt-3 text-sm text-secundario">Este rol consulta estas cifras; las acciones las hacen el analista o el administrador.</p>}
       <Procedencia>
-        Fuente: API de TRAZA, GET {RUTAS_ATENCION.entregas}, {RUTAS_ATENCION.jornadas} y {RUTAS_ATENCION.senales}. Datos ficticios. Entregas consultadas el {formatearFechaHora(entregas.consultadoEn)}, jornadas el {formatearFechaHora(jornadas.consultadoEn)} y señales el {formatearFechaHora(senales.consultadoEn)} (hora de Bogotá). Cancelada es una entrega anulada con motivo.
+        Fuente: API de TRAZA, GET {RUTAS_ATENCION.entregas}, {RUTAS_ATENCION.jornadas} y {RUTAS_ATENCION.senales}. Entregas consultadas el {formatearFechaHora(entregas.consultadoEn)}, jornadas el {formatearFechaHora(jornadas.consultadoEn)} y señales el {formatearFechaHora(senales.consultadoEn)} (hora de Bogotá). Cancelada es una entrega anulada con motivo.
       </Procedencia>
     </section>
   );

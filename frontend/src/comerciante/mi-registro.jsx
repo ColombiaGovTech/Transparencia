@@ -294,7 +294,7 @@ export default function MiRegistro() {
               </ul>
             )}
           </section>
-          {consultadoEn && <Procedencia>Datos ficticios. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).</Procedencia>}
+          {consultadoEn && <Procedencia>Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).</Procedencia>}
         </>
       )}
     </div>

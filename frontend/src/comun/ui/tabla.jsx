@@ -10,7 +10,6 @@
 // Tipos de columna: los de formato.js. `ancho: true` la oculta en celular (el detalle la muestra).
 import { useMemo, useRef, useState } from "react";
 import { ES_NUMERICO, formatearFechaHora, formatearNumero, formatearValor, SIN_DATO, titularClave } from "../formato.js";
-import { ROTULO } from "../sesion.js";
 import { usarConsulta } from "../usar-consulta.js";
 import { Boton } from "./boton.jsx";
 import { cn } from "./cn.js";
@@ -26,7 +25,7 @@ function comparar(a, b, columna) {
 }
 
 export function textoDeProcedencia(endpoint, consultadoEn) {
-  return `Fuente: API de TRAZA, GET ${endpoint}. ${ROTULO}. Consultado el ${formatearFechaHora(consultadoEn)} (hora de Bogotá).`;
+  return `Fuente: API de TRAZA, GET ${endpoint}. Consultado el ${formatearFechaHora(consultadoEn)} (hora de Bogotá).`;
 }
 
 export function DetalleDeRegistro({ abierto, alCambiar, titulo, codigo, registro, columnas = [], procedencia, origen }) {

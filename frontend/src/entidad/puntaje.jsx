@@ -50,7 +50,7 @@ function Candidatos({ jornadaId, nombre }) {
       )}
       {datos && estado !== "error" && (
         <Procedencia>
-          Fuente: API de TRAZA, GET {ruta}. Datos ficticios. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).
+          Fuente: API de TRAZA, GET {ruta}. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).
         </Procedencia>
       )}
     </div>

@@ -17,7 +17,7 @@ const valorDe = (v) => (typeof v === "number" ? v : textoDeCifra(v));
 
 export function csvDeLaVista({ corte, ciudad, total, zonas, prioridad, fichaPrioridad }) {
   const lineas = [
-    fila(["TRAZA · observatorio público · datos ficticios"]),
+    fila(["TRAZA · observatorio público"]),
     fila(["Ciudad", ciudad]),
     fila(["Corte", corte?.generado_en ?? "sin dato"]),
     fila(["Mínimo de personas por cifra", corte?.k ?? "sin dato"]),
