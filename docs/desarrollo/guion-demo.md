@@ -1,0 +1,79 @@
+# Guion de demo del MVP
+
+Este documento baja a pantallas y rutas de la API la historia de Juan que define el MVP ([mvp-traza.md](../producto/mvp-traza.md)). Cada carril ve aquí qué paso le toca, qué ruta se espera de él y qué prueba lo verifica. El guion corre hoy de punta a punta contra el backend JSON en `src/tests/test_guion_demo.py`; los pasos que todavía no existen corren simulados y llevan el issue que los hace reales.
+
+Juan, su documento, su teléfono, su negocio y el archivo de la fundación son ficticios. La prueba registra a un Juan nuevo en cada corrida (documento `CC FICTICIO001`, negocio "Miscelánea Juan (FICTICIO)" en la zona `CALI-001`); el Juan de la semilla y sus vecinos quedan como fondo.
+
+## Personas y sesiones
+
+Mientras la autenticación real del issue [03] (#12) no exista, cada persona entra con la sesión simulada: las cabeceras `X-Traza-Usuario`, `X-Traza-Organizacion` y `X-Traza-Rol` ([nucleo/sesion.py](../../src/app/nucleo/sesion.py)). Las personas son las de la semilla ([datos_simulados](../../src/app/datos_simulados/)).
+
+| Persona | Rol | Organización | Pantalla de entrada |
+|---|---|---|---|
+| Juan Comerciante (FICTICIO) | comerciante | Alcaldía Ficticia de Cali | `#/comerciante/mi-registro` |
+| Analista Alcaldía (FICTICIO) | entidad | Alcaldía Ficticia de Cali | `#/entidad/registros-ayuda` |
+| Analista Fundación (FICTICIO) | entidad | Fundación Esperanza Ficticia | `#/entidad/registros-ayuda` |
+| Entregador Uno (FICTICIO) | entregador | Alcaldía Ficticia de Cali | `#/entregador/mis-entregas` |
+| Admin Alcaldía (FICTICIO) | admin | Alcaldía Ficticia de Cali | auditoría |
+
+Los issues llevan dos números: el de la spec entre corchetes, que usan los contratos (`[09]`), y el de GitHub (`#15`).
+
+## Los pasos
+
+Las rutas de escritura no están fijadas en ningún issue. Las de la tabla son la propuesta de integración: la prueba las usa en cuanto aparezcan montadas con ese método y esa ruta. Si un carril elige otra, la prueba cae al contrato y sigue pasando, pero el frontend y este documento deben actualizarse con la ruta elegida.
+
+| # | Qué pasa | Quién y en qué pantalla | Ruta de la API | Lectura que lo verifica | Lo hace real |
+|---|---|---|---|---|---|
+| 0 | Corte público antes de empezar | Ciudadano, observatorio público | `GET /api/observatorio/cifras` (sin sesión) | la misma | [14] #20 |
+| 1 | Juan se registra por chat y envía un audio con los daños de su local; confirma el resumen | Juan, chat web (pantalla nueva del área comerciante) | `POST /api/registro/registros` | `GET /api/identidad/beneficiarios/{id}` como Juan; `GET /api/registro/negocios` como entidad | [05] #13, [06] #23, [03] #12 |
+| 2 | Recibe su perfil y su QR | Juan, `#/comerciante/mi-registro` | `POST /api/identidad/beneficiarios/{id}/qr` | el QR resuelve a Juan y no contiene documento, teléfono, nombre ni id | [07] #24 |
+| 3a | La fundación sube su archivo sin adaptarlo | Analista Fundación, área entidad (pantalla de importación nueva) | `POST /api/ingesta/importaciones` (multipart) | `GET /api/ingesta/registros-ayuda` sin columnas sensibles | [09] #15 |
+| 3b | El motor propone que Juan aparece con un kit de alimentos | Analista Fundación, revisión de coincidencias | `GET /api/conciliacion/importaciones/{id}/coincidencias` | banda muy alta o media | [10] #16 |
+| 3c | Una persona confirma la coincidencia | Analista Fundación | `POST /api/conciliacion/coincidencias/{id}/resolucion` | auditoría | [10] #16 |
+| 3d | Sube su puntaje de alimentos y no el de kits de recuperación | Analista Alcaldía | `GET /api/puntaje/beneficiarios/{id}?tipo_apoyo=&programa_id=` | alimentos mayor que 0; recuperación igual a 0 | [11] #17 |
+| 4a | La alcaldía crea una jornada de kits de recuperación en `CALI-001` | Analista Alcaldía, área entidad | `POST /api/entregas/jornadas` | `GET /api/entregas/jornadas/{id}` | [12] #18 |
+| 4b | La lista sale ordenada por puntaje y Juan queda arriba | Analista Alcaldía | `GET /api/entregas/jornadas/{id}/candidatos` | nadie queda excluido; ninguno tiene menor puntaje que Juan | [12] #18, [11] #17 |
+| 4c | La alcaldía incluye a Juan | Analista Alcaldía | `POST /api/entregas/jornadas/{id}/entregas` | `GET /api/entregas/entregas/{id}` en estado programada | [12] #18 |
+| 5 | Asigna un entregador; el entregador lo ve en su lista | Analista Alcaldía; Entregador Uno, `#/entregador/mis-entregas` | `POST /api/entregas/entregas/{id}/entregador` | `GET /api/entregas/entregas` como entregador: la ve asignada y no ve ajenas | [12] #18 |
+| 6 | El entregador inicia la ruta | Entregador Uno | `POST /api/entregas/entregas/{id}/estado` | estado en camino; el mapa operativo es diferenciador | [13] #19; mapa [16] #21 |
+| 7 | Juan recibe el aviso de proximidad | Juan, chat web | ninguna | se omite; el guion salta al 8 | diferenciador sin issue |
+| 8 | Se escanea el QR y se confirma | Entregador Uno con la cámara; Juan acepta | `POST /api/entregas/entregas/{id}/confirmacion` con `Idempotency-Key` | QR ajeno rechazado; estado confirmada; un segundo intento no agrega eventos; sube el puntaje de recuperación; auditoría con cadena íntegra | [13] #19, [15] #25 |
+| 9 | El observatorio se actualiza en el siguiente corte | Ciudadano, observatorio público | `GET /api/observatorio/cifras` (sin sesión) | ningún dato personal ni coordenada; sube la cifra de confirmadas o queda como "menos de 5" | [14] #20 |
+
+## Cómo corre la prueba
+
+Cada escritura se intenta en tres niveles: la ruta propuesta si ya está montada, la función del `contrato.py` del módulo dueño si ya no lanza `NotImplementedError`, y una simulación. La simulación escribe solo en las tablas del módulo dueño, con el repositorio del núcleo, así que respeta las políticas y deja su rastro en la auditoría. Las verificaciones van siempre por la API real con la sesión simulada.
+
+```bash
+cd src && ~/.venvs/traza/bin/python -m pytest tests/test_guion_demo.py -s
+```
+
+Con `-s` la prueba imprime el nivel que corrió cada paso. Hoy todos salen como `SIMULADO hasta ...`; el guion está listo cuando ninguno de los pasos 1 a 6, 8 y 9 lo dice.
+
+Cuando un carril reemplaza su simulación y la prueba falla, la falla señala un desajuste entre su implementación y lo que el guion necesita: se corrige la implementación o se acuerda el cambio de contrato en el issue 03, no se ajusta la prueba para que pase.
+
+## Pasos de lectura contra staging
+
+`scripts/probar_staging.sh` corre contra staging las lecturas del guion. No escribe nada y usa las personas ficticias de la semilla. La URL la fija el issue [04] (#22).
+
+```bash
+TRAZA_STAGING_URL=https://host-de-staging scripts/probar_staging.sh
+```
+
+Comprueba la salud de la API, que sin sesión no se vea nada, el perfil de Juan sin columnas sensibles, los registros de ayuda, jornadas y negocios de la entidad, que el entregador solo vea sus entregas, que la auditoría la vea solo el administrador, los candidatos de una jornada y las cifras públicas sin datos personales. Una ruta que todavía no existe sale como pendiente con su issue y no cuenta como falla. Si staging corre sin la sesión simulada, los pasos privados quedan pendientes de la sesión real del issue [03] (#12).
+
+## Lo que el guion necesita de los contratos
+
+La prueba se armó con los contratos de `main` al 12 de diciembre de 2026. Estos puntos no alcanzan para el guion. Se reportaron a la coordinación para que el carril interesado los pida en el issue 03; la simulación los cubre mientras tanto.
+
+| Paso | Necesidad | Dónde |
+|---|---|---|
+| 1 | El comerciante que se registra solo no puede escribir `beneficiario` ni `negocio`: la política lo permite solo a la entidad, y `crear_beneficiario` usa la organización de la sesión. El contrato no dice a qué organización entra un registro por chat | `politicas.py`, `identidad.crear_beneficiario` |
+| 2 | Juan no puede leer su propio negocio: la política de `negocio` no incluye al comerciante dueño | `politicas.py` |
+| 3d | `puntaje_de` devuelve una fila sin columnas definidas; la prueba lee `probabilidad` | `puntaje.contrato` |
+| 3b, 3d | El puntaje de la alcaldía usa evidencia de la fundación; con permisos por organización hace falta una vía de la base para ese cruce que no exponga la fila ajena | [10] #16, [11] #17 |
+| 4b, 4c | No hay función para listar los candidatos de una jornada ni para incluir beneficiarios en ella; `asignar_entregador` exige una entrega que nadie crea | `entregas.contrato` |
+| 6, 8 | El entregador no puede escribir `entrega`: la política lo permite solo a la entidad | `politicas.py` |
+| 8 | `confirmar_con_qr` no recibe la clave de idempotencia ni la aceptación de Juan, y no fija qué error lanza ante un QR ajeno o un segundo intento | `entregas.contrato`, [15] #25 |
+| 9 | `entregas` no expone conteos de confirmadas por zona para el observatorio, y no hay ruta pública sin sesión | `entregas.contrato`, [14] #20 |
+| 9 | La semilla tiene menos de 5 personas por zona, así que en la demo en vivo la cifra pública de `CALI-001` sale como "menos de 5" y no se ve subir | `generar_datos_simulados.py` |
