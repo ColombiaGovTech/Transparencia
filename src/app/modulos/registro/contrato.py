@@ -213,7 +213,7 @@ _ETIQUETAS = {
     "ubicacion_puntual": "Ubicación del negocio (punto)",
 }
 _LISTAS = ("afectaciones", "necesidades")
-_CANALES = ("chat", "whatsapp")
+_CANALES = ("chat", "telegram", "whatsapp")
 
 
 def campos_del_registro() -> dict[str, Any]:
@@ -285,7 +285,7 @@ def validar_registro(campos: dict[str, Any], *, exigir_clave: bool = False) -> d
 
 
 def confirmar_registro_de_canal(
-    sesion: Sesion, campos: dict[str, Any], *, canal: Literal["chat", "whatsapp"], clave_idempotencia: str
+    sesion: Sesion, campos: dict[str, Any], *, canal: Literal["chat", "telegram", "whatsapp"], clave_idempotencia: str
 ) -> dict[str, Any]:
     """Crea el registro del canal conversacional con el motor único, en la transacción de `sesion`.
 
@@ -300,7 +300,7 @@ def confirmar_registro_de_canal(
     from . import motor
 
     if canal not in _CANALES:
-        raise ValorInvalido("El canal es 'chat' o 'whatsapp'.")
+        raise ValorInvalido("El canal es 'chat', 'telegram' o 'whatsapp'.")
     clave = (clave_idempotencia or "").strip()
     if not clave:
         raise ValorInvalido("La confirmación por canal exige una clave de idempotencia.")

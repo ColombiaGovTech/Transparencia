@@ -23,11 +23,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    env_file:
+      - path: .env.local
+        required: false
     environment:
-      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-postgres}
-      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin:${TRAZA_ADMIN_PASSWORD:-traza_admin_local}@db:5432/traza
-      TRAZA_DATABASE_URL: postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
-      TRAZA_CONEXION_CLAVE: ${TRAZA_CONEXION_CLAVE:-traza_conexion_local}
+      - TRAZA_DATOS_BACKEND
+      - TRAZA_ADMIN_DATABASE_URL=postgresql://traza_admin:${TRAZA_ADMIN_PASSWORD:-traza_admin_local}@db:5432/traza
+      - TRAZA_DATABASE_URL=postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
+      - TRAZA_CONEXION_CLAVE=${TRAZA_CONEXION_CLAVE:-traza_conexion_local}
     volumes:
       - ./src:/workspace/src:ro
       - ./deploy/postgres:/workspace/deploy/postgres:ro
@@ -44,10 +47,13 @@ services:
         condition: service_healthy
       db-init:
         condition: service_completed_successfully
+    env_file:
+      - path: .env.local
+        required: false
     environment:
-      TRAZA_DATOS_BACKEND: ${TRAZA_DATOS_BACKEND:-postgres}
-      TRAZA_DATABASE_URL: postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
-      TRAZA_CORS_ORIGINS: http://localhost:${TRAZA_FRONTEND_PORT:-5173},http://127.0.0.1:${TRAZA_FRONTEND_PORT:-5173}
+      - TRAZA_DATOS_BACKEND
+      - TRAZA_DATABASE_URL=postgresql://traza_conexion:${TRAZA_CONEXION_CLAVE:-traza_conexion_local}@db:5432/traza
+      - TRAZA_CORS_ORIGINS=http://localhost:${TRAZA_FRONTEND_PORT:-5173},http://127.0.0.1:${TRAZA_FRONTEND_PORT:-5173}
     ports:
       - "127.0.0.1:${TRAZA_API_PORT:-5001}:5001"
     volumes:

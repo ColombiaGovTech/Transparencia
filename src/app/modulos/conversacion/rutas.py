@@ -32,7 +32,7 @@ from ...nucleo import datos, limite
 from ...nucleo.claims import ROL_COMERCIANTE, Claims
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http
-from . import contrato, whatsapp
+from . import canal_mensajeria, contrato, telegram, whatsapp
 from .capacidades import MAXIMO_BYTES_AUDIO
 from .puerta import RegistroNoDisponible
 
@@ -189,19 +189,169 @@ def confirmacion(
         return contrato.confirmar(s, conversacion_id=id, acepta_tratamiento=entrada.acepta_tratamiento, clave_idempotencia=idempotency_key)
 
 
-_SESIONES_WHATSAPP: dict[str, tuple[UUID, UUID]] = {}
+_MENSAJERIA_LOCK = threading.Lock()
+_SESIONES_MENSAJERIA: dict[tuple[str, str], tuple[UUID, UUID]] = {}
+_EVENTOS_MENSAJERIA_VISTOS: deque[tuple[str, str]] = deque(maxlen=5000)
 
 
 def _clave_remitente(remitente: str, secreto: str) -> str:
     return hmac.new(secreto.encode("utf-8"), remitente.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def _mensajes_traza_del_turno(estado: dict[str, Any]) -> str:
+    """Devuelve las respuestas de TRAZA generadas después del último mensaje del comerciante."""
+    mensajes = estado.get("mensajes") or []
+    recientes: list[str] = []
+    for item in reversed(mensajes):
+        if item.get("de") != "traza":
+            break
+        texto = str(item.get("texto") or "").strip()
+        if texto:
+            recientes.append(texto)
+    return "\n\n".join(reversed(recientes))
+
+
+def procesar_evento_de_adaptador(
+    adaptador: canal_mensajeria.AdaptadorMensajeria,
+    payload: dict[str, Any],
+    *,
+    enviar: bool = True,
+) -> list[dict[str, Any]]:
+    """Procesa eventos normalizados de cualquier adaptador sobre el mismo motor (ADR 0004, 0014)."""
+    entrantes = adaptador.extraer_entrantes(payload)
+    resultados: list[dict[str, Any]] = []
+    secreto = adaptador.secreto_sesion()
+
+    for msg in entrantes:
+        clave_evento = (adaptador.canal, msg.id_evento)
+        with _MENSAJERIA_LOCK:
+            if clave_evento in _EVENTOS_MENSAJERIA_VISTOS:
+                resultados.append(
+                    {"procesado": False, "motivo": "duplicado", "id_evento": msg.id_evento, "canal": adaptador.canal}
+                )
+                continue
+            clave_sesion = (adaptador.canal, _clave_remitente(msg.remitente, secreto))
+            actual = _SESIONES_MENSAJERIA.get(clave_sesion)
+
+        if msg.es_inicio or actual is None:
+            usuario_id = actual[0] if actual else uuid4()
+            claims = Claims(usuario_id=usuario_id, organizacion_id=None, rol=ROL_COMERCIANTE)
+            with errores_http(), datos.sesion(claims) as s:
+                estado = contrato.iniciar_conversacion(s, canal=adaptador.canal)
+                cid = UUID(str(estado["conversacion_id"]))
+            with _MENSAJERIA_LOCK:
+                _SESIONES_MENSAJERIA[clave_sesion] = (usuario_id, cid)
+            texto_respuesta = _mensajes_traza_del_turno(estado)
+            fase = estado.get("fase")
+        else:
+            usuario_id, cid = actual
+            claims = Claims(usuario_id=usuario_id, organizacion_id=None, rol=ROL_COMERCIANTE)
+            fase = None
+            if msg.audio_id:
+                try:
+                    audio_bytes = adaptador.descargar_audio(msg.audio_id)
+                except (telegram.ErrorTelegram, NotImplementedError):
+                    texto_respuesta = "No pudimos leer su nota de voz. Escriba su respuesta o inténtelo de nuevo."
+                else:
+                    with errores_http(), datos.sesion(claims) as s:
+                        estado = contrato.procesar_mensaje(
+                            s,
+                            conversacion_id=cid,
+                            audio=audio_bytes,
+                            tipo_mime=msg.audio_mime,
+                            clave_idempotencia=msg.id_evento,
+                        )
+                    texto_respuesta = _mensajes_traza_del_turno(estado)
+                    fase = estado.get("fase")
+            elif msg.texto:
+                with errores_http(), datos.sesion(claims) as s:
+                    estado = contrato.procesar_mensaje(
+                        s,
+                        conversacion_id=cid,
+                        texto=msg.texto,
+                        clave_idempotencia=msg.id_evento,
+                    )
+                texto_respuesta = _mensajes_traza_del_turno(estado)
+                fase = estado.get("fase")
+            else:
+                texto_respuesta = "Por ahora recibimos texto o notas de voz. Escriba su respuesta."
+
+        with _MENSAJERIA_LOCK:
+            _EVENTOS_MENSAJERIA_VISTOS.append(clave_evento)
+
+        if enviar and texto_respuesta:
+            adaptador.enviar_respuesta(msg.remitente, texto_respuesta)
+        resultados.append(
+            {
+                "procesado": True,
+                "canal": adaptador.canal,
+                "id_evento": msg.id_evento,
+                "fase": fase,
+                "respuesta": texto_respuesta,
+            }
+        )
+    return resultados
+
+
+def procesar_actualizacion_telegram(
+    payload: dict[str, Any],
+    *,
+    cfg: telegram.ConfiguracionTelegram | None = None,
+    enviar: bool = True,
+) -> dict[str, Any]:
+    """Procesa un `Update` de Telegram (compartido por el webhook y el polling local)."""
+    adaptador = telegram.AdaptadorTelegram(config=cfg)
+    resultados = procesar_evento_de_adaptador(adaptador, payload, enviar=enviar)
+    if not resultados:
+        return {"procesado": False, "motivo": "sin_mensaje"}
+    primero = resultados[0]
+    salida: dict[str, Any] = {
+        "procesado": primero["procesado"],
+        "update_id": int(primero["id_evento"]),
+    }
+    if "motivo" in primero:
+        salida["motivo"] = primero["motivo"]
+    if "respuesta" in primero:
+        salida["respuesta"] = primero["respuesta"]
+    return salida
+
+
+@router.post("/telegram/webhook", include_in_schema=False)
+async def telegram_recibir(request: Request, response: Response) -> dict[str, Any]:
+    """Recibe actualizaciones de Telegram Bot API validando `X-Telegram-Bot-Api-Secret-Token` (ADR 0014)."""
+    response.headers.update(_SIN_CACHE)
+    adaptador = telegram.AdaptadorTelegram()
+    if not adaptador.activo_para_webhook():
+        raise HTTPException(status_code=503, detail="Canal Telegram no configurado o inactivo.", headers=_SIN_CACHE)
+
+    cuerpo = await request.body()
+    if not adaptador.verificar_webhook(cuerpo, request.headers):
+        raise HTTPException(status_code=403, detail="Token secreto de webhook inválido.", headers=_SIN_CACHE)
+
+    try:
+        payload = json.loads(cuerpo.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status_code=400, detail="Cuerpo JSON inválido.", headers=_SIN_CACHE) from None
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Cuerpo JSON inválido.", headers=_SIN_CACHE)
+
+    try:
+        return procesar_actualizacion_telegram(payload, cfg=adaptador._cfg(), enviar=True)
+    except RegistroNoDisponible:
+        raise HTTPException(status_code=503, detail=MENSAJE_REGISTRO_NO_DISPONIBLE, headers=_SIN_CACHE) from None
+    except telegram.ErrorTelegram:
+        raise HTTPException(
+            status_code=502, detail="No se pudo entregar la respuesta en Telegram.", headers=_SIN_CACHE
+        ) from None
+
+
 @router.get("/whatsapp/webhook", include_in_schema=False)
 def whatsapp_verificar(request: Request) -> PlainTextResponse:
-    """Verificación del reto de Meta WhatsApp Cloud API (ADR 0004)."""
-    token = whatsapp.configuracion_whatsapp().get("verify_token", "").strip()
-    if not token:
-        raise HTTPException(status_code=503, detail="Canal WhatsApp no configurado.", headers=_SIN_CACHE)
+    """Verificación del reto de Meta WhatsApp Cloud API (apagado si el canal activo es Telegram)."""
+    adaptador = whatsapp.AdaptadorWhatsApp()
+    if not adaptador.activo_para_verificacion():
+        raise HTTPException(status_code=503, detail="Canal WhatsApp no configurado o inactivo.", headers=_SIN_CACHE)
+    token = adaptador._cfg().get("verify_token", "")
     modo = request.query_params.get("hub.mode", "")
     recibido = request.query_params.get("hub.verify_token", "")
     reto = request.query_params.get("hub.challenge", "")
@@ -212,14 +362,16 @@ def whatsapp_verificar(request: Request) -> PlainTextResponse:
 
 @router.post("/whatsapp/webhook", include_in_schema=False)
 async def whatsapp_recibir(request: Request, response: Response) -> dict[str, Any]:
-    """Recibe eventos de WhatsApp Cloud API verificando firma HMAC-SHA256 e idempotencia."""
+    """Recibe eventos de WhatsApp Cloud API verificando HMAC-SHA256 e idempotencia (ADR 0004, 0014)."""
     response.headers.update(_SIN_CACHE)
-    secreto = whatsapp.configuracion_whatsapp().get("app_secret", "").strip()
-    if not secreto:
-        raise HTTPException(status_code=503, detail="Canal WhatsApp no configurado.", headers=_SIN_CACHE)
+    adaptador = whatsapp.AdaptadorWhatsApp()
+    if not adaptador.activo_para_webhook():
+        raise HTTPException(status_code=503, detail="Canal WhatsApp no configurado o inactivo.", headers=_SIN_CACHE)
+
     cuerpo = await request.body()
-    if not whatsapp.verificar_firma(cuerpo, request.headers.get("x-hub-signature-256"), secreto):
+    if not adaptador.verificar_webhook(cuerpo, request.headers):
         raise HTTPException(status_code=403, detail="Firma del webhook inválida.", headers=_SIN_CACHE)
+
     try:
         payload = json.loads(cuerpo.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
@@ -227,26 +379,14 @@ async def whatsapp_recibir(request: Request, response: Response) -> dict[str, An
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Cuerpo JSON inválido.", headers=_SIN_CACHE)
 
-    mensajes = whatsapp.extraer_mensajes(payload)
-    respuestas: list[dict[str, Any]] = []
-    for msg in mensajes:
-        clave = _clave_remitente(msg.remitente, secreto)
-        actual = _SESIONES_WHATSAPP.get(clave)
-        usuario_id = actual[0] if actual else uuid4()
-        claims = Claims(usuario_id=usuario_id, organizacion_id=None, rol=ROL_COMERCIANTE)
-        try:
-            with errores_http(), datos.sesion(claims) as s:
-                if actual is None:
-                    inicio = contrato.iniciar_conversacion(s, canal="whatsapp")
-                    cid = UUID(str(inicio["conversacion_id"]))
-                    _SESIONES_WHATSAPP[clave] = (usuario_id, cid)
-                else:
-                    cid = actual[1]
-                estado = contrato.procesar_mensaje(
-                    s, conversacion_id=cid, texto=msg.texto, clave_idempotencia=msg.message_id,
-                )
-        except RegistroNoDisponible:
-            raise HTTPException(status_code=503, detail=MENSAJE_REGISTRO_NO_DISPONIBLE, headers=_SIN_CACHE) from None
-        ultimo = next((m["texto"] for m in reversed(estado.get("mensajes", [])) if m.get("de") == "traza"), "")
-        respuestas.append({"message_id": msg.message_id, "fase": estado.get("fase"), "respuesta": ultimo})
-    return {"procesados": len(respuestas), "respuestas": respuestas}
+    try:
+        resultados = procesar_evento_de_adaptador(adaptador, payload, enviar=True)
+    except RegistroNoDisponible:
+        raise HTTPException(status_code=503, detail=MENSAJE_REGISTRO_NO_DISPONIBLE, headers=_SIN_CACHE) from None
+
+    procesados = [
+        {"message_id": r["id_evento"], "fase": r.get("fase"), "respuesta": r.get("respuesta", "")}
+        for r in resultados
+        if r.get("procesado")
+    ]
+    return {"procesados": len(procesados), "respuestas": procesados}
