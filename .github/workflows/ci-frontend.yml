@@ -25,11 +25,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Verify Frontend Directory
+        shell: pwsh
         run: |
-          if [ ! -d "frontend" ]; then
-            echo "Directorio frontend/ no encontrado."
+          if (-not (Test-Path "frontend")) {
+            Write-Error "Directorio frontend/ no encontrado."
             exit 1
-          fi
+          }
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

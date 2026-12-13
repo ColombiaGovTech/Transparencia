@@ -56,7 +56,8 @@ jobs:
           python-version: "3.14"
           cache: "pip"
           cache-dependency-path: src/requirements-dev.txt
-      - run: |
+      - shell: bash
+        run: |
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements-dev.txt
           ruff check src/app src/tests scripts
@@ -101,17 +102,21 @@ jobs:
         with:
           fetch-depth: 0
       - name: Instalar gitleaks
+        shell: pwsh
         run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL -o gitleaks.tar.gz \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          curl -fsSL -o gitleaks-checksums.txt \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt
-          grep 'gitleaks_8.30.1_linux_x64.tar.gz' gitleaks-checksums.txt \
-            | awk '{print $1 "  gitleaks.tar.gz"}' | sha256sum -c -
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          tar -xzf gitleaks.tar.gz -C "$GITHUB_WORKSPACE/bin" gitleaks
-          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+          $ErrorActionPreference = "Stop"
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $dir = Join-Path $env:RUNNER_TEMP "gitleaks"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir "gitleaks.zip"
+          $checks = Join-Path $dir "checksums.txt"
+          Invoke-WebRequest -Uri "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip" -OutFile $zip
+          Invoke-WebRequest -Uri "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt" -OutFile $checks
+          $esperado = (Select-String -Path $checks -Pattern 'gitleaks_8.30.1_windows_x64.zip' | Select-Object -First 1).Line.Split()[0].ToLower()
+          $real = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
+          if ($real -ne $esperado) { throw "El checksum de gitleaks no coincide." }
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
       - name: Escanear historial
         run: gitleaks detect --source . --redact --no-banner
 
@@ -126,14 +131,10 @@ jobs:
         with:
           python-version: "3.14"
       - name: Package source
+        shell: pwsh
         run: |
-          tar -czf api-source.tar.gz \
-            --exclude='__pycache__' \
-            --exclude='*.pyc' \
-            --exclude='.pytest_cache' \
-            --exclude='.venv' \
-            --exclude='appsettings.json' \
-            -C src .
+          tar -czf api-source.tar.gz --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' --exclude='.venv' --exclude='appsettings.json' -C src .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload API source artifact
         uses: actions/upload-artifact@v4
         with:
@@ -150,18 +151,21 @@ jobs:
       group: Default
     steps:
       - name: Comprobar resultados
+        shell: pwsh
         run: |
-          fallos=0
-          for resultado in \
-            "${{ needs.tests.result }}" \
-            "${{ needs.lint.result }}" \
-            "${{ needs.types.result }}" \
-            "${{ needs.audit.result }}" \
-            "${{ needs.gitleaks.result }}" \
-            "${{ needs.package.result }}"; do
-            if [ "$resultado" != "success" ]; then
-              echo "Job no exitoso: $resultado"
-              fallos=1
-            fi
-          done
-          exit "$fallos"
+          $resultados = @(
+            "${{ needs.tests.result }}",
+            "${{ needs.lint.result }}",
+            "${{ needs.types.result }}",
+            "${{ needs.audit.result }}",
+            "${{ needs.gitleaks.result }}",
+            "${{ needs.package.result }}"
+          )
+          $fallos = 0
+          foreach ($resultado in $resultados) {
+            if ($resultado -ne "success") {
+              Write-Host "Job no exitoso: $resultado"
+              $fallos = 1
+            }
+          }
+          exit $fallos

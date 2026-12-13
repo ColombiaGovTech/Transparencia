@@ -10,6 +10,7 @@ on:
       - "src/app/datos_simulados/**"
       - "src/tests/**"
       - "scripts/verificar_esquema_json.py"
+      - "scripts/preparar_postgres_ci.py"
       - "deploy/postgres/**"
       - ".github/workflows/ci-db.yml"
   pull_request:
@@ -21,6 +22,7 @@ on:
       - "src/app/datos_simulados/**"
       - "src/tests/**"
       - "scripts/verificar_esquema_json.py"
+      - "scripts/preparar_postgres_ci.py"
       - "deploy/postgres/**"
       - ".github/workflows/ci-db.yml"
   merge_group:
@@ -37,26 +39,12 @@ jobs:
     env:
       GIT_DEFAULT_HASH: sha256
       PGPASSWORD: postgres_ci
-      CI_SUPERUSER_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
-      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
-      TRAZA_TEST_ADMIN_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
-      TRAZA_TEST_OWNER_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
+      CI_SUPERUSER_URL: postgresql://postgres:postgres_ci@127.0.0.1:55432/postgres
+      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:55432/traza
+      TRAZA_TEST_ADMIN_URL: postgresql://postgres:postgres_ci@127.0.0.1:55432/postgres
+      TRAZA_TEST_OWNER_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:55432/traza
       TRAZA_CONEXION_CLAVE: traza_conexion_ci
       TRAZA_TEST_CONEXION_CLAVE: traza_conexion_ci
-    services:
-      db:
-        image: postgis/postgis:18-3.7
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres_ci
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
 
     steps:
       - name: Check out repository
@@ -74,34 +62,15 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements-dev.txt
 
-      - name: Install PostgreSQL client
-        run: |
-          if ! command -v psql >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client
-          fi
+      - name: Start PostGIS container
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/iniciar_postgis_ci.ps1
 
       - name: Validar JSON contra el esquema
         run: python scripts/verificar_esquema_json.py
 
-      - name: Esperar PostgreSQL
-        run: |
-          python - <<'PY'
-          import time
-          import psycopg
-          for intento in range(1, 31):
-              try:
-                  psycopg.connect("postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres", connect_timeout=3).close()
-                  print("PostgreSQL listo")
-                  break
-              except psycopg.OperationalError as exc:
-                  if intento == 30:
-                      raise
-                  time.sleep(2)
-          PY
-
       - name: Preparar roles y dueño no superusuario
-        run: bash deploy/postgres/preparar-ci.sh
+        run: python scripts/preparar_postgres_ci.py
 
       - name: Aplicar migraciones (primera vez)
         working-directory: ./src
@@ -116,3 +85,8 @@ jobs:
       - name: Pruebas de PostgreSQL (contrato, RLS y migrador)
         working-directory: ./src
         run: python -m pytest -q -n 2 --dist loadscope --durations=20 -m postgres
+
+      - name: Stop PostGIS container
+        if: always()
+        shell: pwsh
+        run: docker rm -f traza-postgis-ci 2>$null | Out-Null
