@@ -8,7 +8,7 @@ Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `c8
 
 | Capa | Stack | Dónde corre |
 |---|---|---|
-| Interfaz (UI): observatorio público y áreas de comerciante, entregador y entidad | Vite, JavaScript vanilla, CSS, HTML estático | Cloudflare Pages |
+| Interfaz (UI): observatorio público y áreas de comerciante, entregador y entidad | Vite, React y Tailwind con componentes al estilo shadcn/ui ([ADR 0013](../adr/0013-react-tailwind-y-shadcn-en-la-interfaz.md)) | Cloudflare Pages |
 | Formulario de registro sin JavaScript | HTML generado por la API | VPS, servido por la API (pendiente) |
 | API | Python + FastAPI + Uvicorn, monolito modular de ocho módulos | VPS, systemd, `127.0.0.1` |
 | Datos | JSON ficticios (hoy) o PostgreSQL + PostGIS con RLS (instalado en la VPS; carga de datos pendiente) | Repositorio / VPS |
@@ -21,7 +21,7 @@ Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `c8
 ### Interfaz en Cloudflare Pages
 
 - Carpeta: `frontend/`. Una sola aplicación con el observatorio público y las áreas con sesión ([ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md)).
-- Stack: **Vite `^7.2.2`**, JavaScript vanilla, CSS y HTML. Sin framework de UI.
+- Stack: **Vite `^7.2.2`**, React 19.3.1, Tailwind CSS 4.3.5 y componentes al estilo shadcn/ui sobre Radix, con el tema armado desde `docs/diseno/tokens.css` ([ADR 0013](../adr/0013-react-tailwind-y-shadcn-en-la-interfaz.md)). Cada página se carga aparte.
 - Build: `npm ci && npm run build` (Node 24 en CI) → `frontend/dist/`.
 - Entrega: `ci-frontend.yml` publica el artefacto `frontend-build`; `cd-frontend.yml` despliega con Wrangler en **Cloudflare Pages**.
 - Ramas de Pages: `main` para production, `staging` para staging.
