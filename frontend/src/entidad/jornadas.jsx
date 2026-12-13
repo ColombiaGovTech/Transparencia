@@ -287,7 +287,26 @@ export default function Jornadas() {
           <h2 id="titulo-lista" className="mt-0 text-lg">
             Jornadas por fecha <span className="cifras font-normal text-secundario">({ordenadas.length})</span>
           </h2>
-          <div className="relative overflow-x-auto" role="region" aria-label="Tabla de jornadas" tabIndex={0}>
+          <ul className="m-0 list-none border-t border-tinta p-0 md:hidden">
+            {ordenadas.map((j) => {
+              const activa = seleccionada?.id === j.id;
+              return (
+                <li key={j.id} className={cn("flex items-center justify-between gap-3 border-b border-regla py-3", activa && "bg-cielo-fondo px-2")}>
+                  <div className="min-w-0">
+                    <span className="cifras inline-block rounded-pildora border border-cielo bg-cielo-fondo px-2.5 py-0.5 text-xs">{formatearFecha(j.fecha)}</span>
+                    <p className="m-0 mt-1 font-semibold">{j.nombre}</p>
+                    <p className="m-0 text-sm text-secundario">
+                      {j.zona_codigo} · confirmadas <span className="cifras">{avance(j.id)}</span>
+                    </p>
+                  </div>
+                  <Boton variante="secundario" aria-label={`Ver ${j.nombre}`} aria-pressed={activa} onClick={() => cargarDetalle(j)}>
+                    Ver
+                  </Boton>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="relative overflow-x-auto max-md:hidden" role="region" aria-label="Tabla de jornadas" tabIndex={0}>
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-tinta text-left text-xs uppercase tracking-[0.1em]">

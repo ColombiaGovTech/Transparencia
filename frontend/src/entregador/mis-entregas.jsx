@@ -7,7 +7,7 @@ import { Encabezado } from "../comun/ui/encabezado.jsx";
 import { cn } from "../comun/ui/cn.js";
 import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
 import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
-import { formatearFecha } from "../comun/formato.js";
+import { formatearFecha, formatearFechaHora } from "../comun/formato.js";
 import { nombreDeEstado } from "../comun/estados-entrega.js";
 
 function claveIdem() {
@@ -21,7 +21,10 @@ export default function MisEntregas() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
   const [aviso, setAviso] = useState(null);
-  const [enviando, setEnviando] = useState(false);
+  const [enviando, setEnviando] = useState(false); // true para el panel; el id para una entrega
+  const [errorEntrega, setErrorEntrega] = useState(null);
+  const [compartiendo, setCompartiendo] = useState(false);
+  const [ultimoEnvio, setUltimoEnvio] = useState(null);
 
   // Flujo de escaneo y confirmación (#19)
   const [activa, setActiva] = useState(null);
@@ -62,8 +65,9 @@ export default function MisEntregas() {
   }, [cargar, detenerCamara]);
 
   async function cambiarEstado(id, estado) {
-    setEnviando(true);
+    setEnviando(id); // solo esa entrega queda "Guardando"; las demás siguen disponibles
     setError(null);
+    setErrorEntrega(null);
     setAviso(null);
     try {
       await enviar(`/api/entregas/entregas/${id}/estado`, {
@@ -73,7 +77,7 @@ export default function MisEntregas() {
       setAviso(`Entrega actualizada: ${nombreDeEstado(estado)}.`);
       await cargar();
     } catch (e) {
-      setError(e.message);
+      setErrorEntrega({ id, texto: e.message || "No se pudo actualizar. Intente de nuevo." });
     } finally {
       setEnviando(false);
     }
@@ -187,6 +191,7 @@ export default function MisEntregas() {
   async function reportarPosicion() {
     if (!navigator.geolocation) {
       setError("Este navegador no permite compartir ubicación.");
+      setCompartiendo(false);
       return;
     }
     navigator.geolocation.getCurrentPosition(
@@ -195,12 +200,15 @@ export default function MisEntregas() {
           await enviar("/api/entregas/posicion", {
             cuerpo: { lat: pos.coords.latitude, lon: pos.coords.longitude },
           });
-          setAviso("Ubicación de jornada actualizada.");
+          setUltimoEnvio(new Date().toISOString());
         } catch (err) {
           setError(err.message);
         }
       },
-      () => setError("No se obtuvo permiso de ubicación."),
+      () => {
+        setError("No se obtuvo permiso de ubicación.");
+        setCompartiendo(false);
+      },
     );
   }
 
@@ -208,6 +216,22 @@ export default function MisEntregas() {
   useEffect(() => {
     if (activa) panelConfirmar.current?.focus();
   }, [activa?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const enRuta = entregas.some((e) => e.estado === "asignada" || e.estado === "en_camino");
+  const siguiente = entregas.find((e) => e.situacion === "sigue");
+
+  // Compartir ubicación: un envío al encender y luego cada minuto, hasta Detener o hasta que no
+  // quede ninguna entrega en ruta (lineamientos, "Mapas y gráficos").
+  useEffect(() => {
+    if (!compartiendo) return undefined;
+    if (!enRuta) {
+      setCompartiendo(false);
+      return undefined;
+    }
+    reportarPosicion();
+    const reloj = setInterval(reportarPosicion, 60000);
+    return () => clearInterval(reloj);
+  }, [compartiendo, enRuta]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const PASO = {
     asignada: "Inicie la ruta cuando salga hacia el negocio.",
@@ -228,9 +252,14 @@ export default function MisEntregas() {
       </p>
       <EtiquetaEstado className="mt-2" estado={item.estado} />
       {PASO[item.estado] && <p className="m-0 mt-2 text-sm">{PASO[item.estado]}</p>}
+      {errorEntrega?.id === item.id && (
+        <p role="alert" className="m-0 mt-2 border-t border-alarma pt-2 text-sm text-alarma">
+          {errorEntrega.texto}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {item.estado === "asignada" && (
-          <Boton onClick={() => cambiarEstado(item.id, "en_camino")} enviando={enviando}>
+          <Boton onClick={() => cambiarEstado(item.id, "en_camino")} enviando={enviando === item.id}>
             Iniciar ruta
           </Boton>
         )}
@@ -247,7 +276,7 @@ export default function MisEntregas() {
           </Boton>
         )}
         {item.estado === "en_camino" && (
-          <Boton variante="secundario" onClick={() => cambiarEstado(item.id, "reportada")} enviando={enviando}>
+          <Boton variante="secundario" onClick={() => cambiarEstado(item.id, "reportada")} enviando={enviando === item.id}>
             Reportar entregada sin escanear
           </Boton>
         )}
@@ -261,8 +290,8 @@ export default function MisEntregas() {
         titulo="Mis entregas"
         acciones={
           <>
-            <Boton variante="secundario" onClick={reportarPosicion}>
-              Reportar ubicación
+            <Boton variante="secundario" aria-pressed={compartiendo} disabled={!enRuta && !compartiendo} onClick={() => setCompartiendo((c) => !c)}>
+              {compartiendo ? "Detener ubicación" : "Compartir ubicación"}
             </Boton>
             <Boton variante="secundario" onClick={cargar} disabled={cargando}>
               Actualizar
@@ -271,6 +300,13 @@ export default function MisEntregas() {
         }
       >
         Solo ve las entregas asignadas a su cuenta.
+        <span className="block">
+          {compartiendo
+            ? `Compartiendo ubicación cada minuto${ultimoEnvio ? `; último envío ${formatearFechaHora(ultimoEnvio).slice(11)}` : ""}.`
+            : enRuta
+              ? "La ubicación solo se comparte mientras usted la tenga encendida."
+              : "Podrá compartir su ubicación cuando tenga una entrega asignada o en camino."}
+        </span>
       </Encabezado>
 
       {aviso && <Aviso titulo={aviso} />}
@@ -313,7 +349,7 @@ export default function MisEntregas() {
                 <Campo etiqueta="Código del QR" ayuda="Los 26 caracteres bajo el QR, si la cámara no lo lee." className="w-full max-w-[24rem]">
                   {(c) => <Entrada {...c} required value={codigoQr} onChange={(e) => setCodigoQr(e.target.value)} autoComplete="off" spellCheck={false} autoCapitalize="characters" />}
                 </Campo>
-                <Boton type="submit" variante="secundario" enviando={enviando}>
+                <Boton type="submit" variante="secundario" enviando={enviando === true}>
                   Validar código
                 </Boton>
               </form>
@@ -333,10 +369,10 @@ export default function MisEntregas() {
               </dl>
               <p className="m-0 text-sm text-secundario">También puede aceptar desde Mis apoyos en su propio celular durante los próximos 10 minutos.</p>
               <div className="flex flex-wrap gap-2">
-                <Boton onClick={() => confirmarEntrega(true)} enviando={enviando}>
+                <Boton onClick={() => confirmarEntrega(true)} enviando={enviando === true}>
                   La persona acepta
                 </Boton>
-                <Boton variante="alarma" onClick={() => confirmarEntrega(false)} enviando={enviando}>
+                <Boton variante="alarma" onClick={() => confirmarEntrega(false)} enviando={enviando === true}>
                   No acepta: dejar en revisión
                 </Boton>
               </div>
@@ -359,7 +395,7 @@ export default function MisEntregas() {
                 {(c) => <Entrada {...c} required maxLength={280} value={notaAlt} onChange={(e) => setNotaAlt(e.target.value)} />}
               </Campo>
               <div>
-                <Boton type="submit" variante="alarma" enviando={enviando}>
+                <Boton type="submit" variante="alarma" enviando={enviando === true}>
                   Registrar como observada
                 </Boton>
               </div>
@@ -383,6 +419,27 @@ export default function MisEntregas() {
               <ul className={cn("m-0 list-none p-0", g.clave !== "sigue" && "border-t border-regla mt-2")}>{g.items.map((item) => tarjeta(item, g.clave === "sigue"))}</ul>
             </section>
           ))
+      )}
+
+      {siguiente && !activa && (siguiente.estado === "asignada" || siguiente.estado === "en_camino" || siguiente.estado === "reportada") && (
+        <>
+          <div aria-hidden="true" className="h-20 md:hidden" />
+          <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-3 border-t border-tinta bg-panel px-4 py-3 md:hidden">
+            <p className="m-0 min-w-0 flex-1 truncate text-sm">
+              <span className="block text-xs text-secundario">Siguiente</span>
+              {siguiente.negocio}
+            </p>
+            {siguiente.estado === "asignada" ? (
+              <Boton onClick={() => cambiarEstado(siguiente.id, "en_camino")} enviando={enviando === siguiente.id}>
+                Iniciar ruta
+              </Boton>
+            ) : (
+              <Boton onClick={() => { setActiva(siguiente); setVistaQr(null); setModoAlternativo(false); setCodigoQr(""); }}>
+                Escanear QR
+              </Boton>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

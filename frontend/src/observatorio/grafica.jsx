@@ -4,7 +4,7 @@
 // ninguna cifra es un número, no se dibuja un marco vacío: se dice. Barras desde cero.
 import { BarChart } from "chartist";
 import { useEffect, useRef } from "react";
-import { METRICAS_DE_ENTREGA, serieDeEntregas, textoDeCifra } from "./cifras-datos.js";
+import { METRICAS_DE_ENTREGA, serieDeEntregas, textoDeCifra, tipoDeCifra } from "./cifras-datos.js";
 
 const CORTOS = { entregas_programadas: "Programadas", entregas_reportadas: "Reportadas", entregas_confirmadas: "Confirmadas" };
 
@@ -29,7 +29,15 @@ export default function Grafica({ total, ciudad }) {
     <figure className="m-0">
       <figcaption className="mb-2 text-sm font-semibold">Entregas por estado en {ciudad}, contadas por separado</figcaption>
       {serie.hayNumeros ? (
-        <div ref={nodo} className="grafica-traza" aria-hidden="true" />
+        <>
+          <div ref={nodo} className="grafica-traza" aria-hidden="true" />
+          {METRICAS_DE_ENTREGA.filter((m) => tipoDeCifra(total[m.clave]) !== "numero").map((m) => (
+            <p key={m.clave} className="m-0 mt-1 flex items-center gap-2 text-xs text-secundario">
+              <span aria-hidden="true" className="inline-block h-3 w-5 border border-dashed border-cielo-tinta bg-cielo-fondo" />
+              {CORTOS[m.clave]}: {textoDeCifra(total[m.clave])}. Sin barra porque es una cifra protegida, no un cero.
+            </p>
+          ))}
+        </>
       ) : (
         <p className="m-0 text-sm text-secundario">En este corte ninguna cifra de entregas de {ciudad} se puede publicar como número; la tabla dice por qué.</p>
       )}

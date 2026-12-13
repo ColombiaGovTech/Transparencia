@@ -142,7 +142,23 @@ export default function MapaOperativoPagina() {
               </Boton>
             )}
           </div>
-          <div className="overflow-x-auto" role="region" aria-label="Lista de entregas" tabIndex={0}>
+          <ul className="m-0 list-none border-t border-tinta p-0 md:hidden">
+            {visibles.map((x) => (
+              <li key={x.id} className={cn("border-b border-regla py-3", seleccion === x.id && "bg-cielo-fondo px-2")}>
+                <EtiquetaEstado estado={x.etiqueta === "Cancelada" ? "cancelada" : x.estado} texto={x.etiqueta} />
+                <p className="m-0 mt-1 font-semibold">{x.negocio ?? "sin dato"}</p>
+                <p className="m-0 text-sm text-secundario">{x.jornada}</p>
+                {x.punto ? (
+                  <Boton variante="texto" className="-ml-2" aria-label={`Ver en el mapa: ${x.negocio ?? "entrega"}`} aria-pressed={seleccion === x.id} onClick={() => setSeleccion(x.id)}>
+                    Ver en el mapa
+                  </Boton>
+                ) : (
+                  <p className="m-0 text-sm text-secundario">{SIN_UBICACION}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="overflow-x-auto max-md:hidden" role="region" aria-label="Lista de entregas" tabIndex={0}>
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Entregas del filtro, con su estado</caption>
               <thead>

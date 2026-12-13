@@ -83,7 +83,7 @@
 .grafica-traza .ct-bar { stroke: var(--tr-cielo-medio); stroke-width: 2.5rem; }
 .grafica-traza .ct-label { color: var(--tr-tinta); fill: var(--tr-tinta); font-size: var(--tr-tipo-xs); }
 .grafica-traza .ct-grid { stroke: var(--tr-regla); stroke-width: 1px; }
-.grafica-traza .ct-label.ct-horizontal { justify-content: center; display: flex; }
+.grafica-traza .ct-label.ct-horizontal { justify-content: center; display: flex; text-align: center; white-space: normal; line-height: 1.2; }
 /* Chartist ubica el rótulo de cada valor en una caja que termina en su línea: el texto va abajo. */
 .grafica-traza .ct-label.ct-vertical { justify-content: flex-end; align-items: flex-end; display: flex; padding-right: 0.25rem; line-height: 1; }
 
