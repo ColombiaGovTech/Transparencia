@@ -6,8 +6,10 @@ JSON o PostgreSQL. No existe ningún método de borrado: lo que ya no vale se an
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
@@ -78,6 +80,56 @@ class Repositorio(Protocol):
     def verificar_auditoria(self) -> int | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class CuentaAcceso:
+    """Lo mínimo de una cuenta para verificar su clave. Nunca sale por la API."""
+
+    id: str
+    usuario_id: str
+    hash_clave: str
+    bloqueada_hasta: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class SesionAcceso:
+    """Una sesión vigente con los claims que le corresponden hoy (no los de cuando se abrió)."""
+
+    id: str
+    cuenta_id: str
+    usuario_id: str
+    organizacion_id: str
+    rol: str
+    nombre_visible: str
+    vence_en: datetime
+
+
+@runtime_checkable
+class Acceso(Protocol):
+    """Cuentas y sesiones de inicio de sesión, dentro de la transacción que las pide.
+
+    Las tablas son internas: la aplicación no las lee ni las escribe directamente. En
+    PostgreSQL cada operación es una función del dueño con un propósito único; en
+    JSON, su emulación. Solo las usa `nucleo.sesion`.
+    """
+
+    def buscar_cuenta(self, tipo: str, indices: Sequence[bytes]) -> CuentaAcceso | None:
+        """Cuenta vigente con alguno de los índices ciegos dados (uno por versión de llave)."""
+
+    def registrar_fallo(self, cuenta_id: str, maximo: int, bloqueo: timedelta) -> datetime | None:
+        """Suma un intento fallido. Al llegar a `maximo` bloquea la cuenta y devuelve hasta cuándo."""
+
+    def abrir_sesion(
+        self, cuenta_id: str, token_hmac: bytes, version: int, duracion: timedelta
+    ) -> SesionAcceso | None:
+        """Abre la sesión si la cuenta sigue vigente, sin bloqueo y con una sola membresía activa."""
+
+    def resolver_sesion(self, token_hmac: bytes) -> SesionAcceso | None:
+        """La sesión, si no está cerrada ni vencida y su cuenta, membresía y organización siguen vigentes."""
+
+    def cerrar_sesion(self, token_hmac: bytes, motivo: str) -> str | None:
+        """Cierra la sesión (no la borra). Devuelve su id, o None si ya no estaba abierta."""
+
+
 @runtime_checkable
 class Sesion(Protocol):
     """Una transacción con los claims de quien actúa. Todo o nada."""
@@ -85,6 +137,9 @@ class Sesion(Protocol):
     claims: Claims
 
     def repo(self, modulo: str) -> Repositorio: ...
+
+    def acceso(self) -> Acceso:
+        """Cuentas y sesiones de inicio de sesión. Solo para `nucleo.sesion`."""
 
 
 @runtime_checkable

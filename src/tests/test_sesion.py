@@ -1,0 +1,330 @@
+"""Inicio y cierre de sesión reales (issue #12), contra los dos backends.
+
+Cada prueba corre con JSON y con PostgreSQL (esta última se salta si no hay base).
+Las cuentas son las ficticias de `datos_simulados/cuentas_ficticias.json`, con
+claves públicas a propósito; sus hashes se calculan con las llaves de la prueba.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import crear_app
+from app.nucleo import datos
+from app.nucleo.datos.cuentas_ficticias import cuentas_ficticias, leer_cuentas_ficticias
+from app.nucleo.sesion import COOKIE_CSRF, COOKIE_SESION, MENSAJE_RECHAZO
+
+CUENTAS = {c["usuario_id"]: c for c in leer_cuentas_ficticias()}
+ADMIN = "68e45615-0412-5f7c-b9fa-0e88e6c0e4e0"
+ANALISTA_A = "e0381089-5cca-5a3b-9a1f-aece60b587f6"
+ANALISTA_B = "b50b8d70-8574-5439-8ac8-191b34215405"
+ENTREGADOR = "f48cb050-c165-58d8-b2a1-b86f69fffc3b"
+COMERCIANTE = "9779a7af-efa4-54cd-bfcc-594ab8a1234c"
+
+
+def ingreso(usuario: str, clave: str | None = None) -> dict[str, str]:
+    c = CUENTAS[usuario]
+    return {"tipo": c["tipo"], "identificador": c["identificador"], "clave": clave or c["clave"]}
+
+
+class Reloj:
+    def __init__(self) -> None:
+        self.ahora = datetime(2026, 12, 12, 15, 0, tzinfo=timezone.utc)
+
+    def __call__(self) -> datetime:
+        return self.ahora
+
+
+class Entorno:
+    """La API sobre un backend, con forma de envejecer el tiempo y de leer la auditoría cruda."""
+
+    def __init__(self, backend: str, api: TestClient, reloj: Reloj | None = None, base=None) -> None:
+        self.backend, self.api, self._reloj, self._base = backend, api, reloj, base
+
+    def envejecer(self, delta: timedelta) -> None:
+        if self._reloj is not None:
+            self._reloj.ahora += delta
+            return
+        with self._base.admin() as conn:
+            conn.execute("UPDATE traza.cuenta_acceso SET bloqueada_hasta = bloqueada_hasta - %s"
+                         " WHERE bloqueada_hasta IS NOT NULL AND anulado_en IS NULL", (delta,))
+            conn.execute("UPDATE traza.sesion_acceso SET creado_en = creado_en - %s, vence_en = vence_en - %s"
+                         " WHERE cerrada_en IS NULL", (delta, delta))
+
+    def auditoria(self) -> list[dict]:
+        if self._reloj is not None:
+            return [{"accion": f["accion"], "detalle": f["detalle"], "entidad_id": f["entidad_id"]}
+                    for f in datos.almacen()._auditoria]
+        with self._base.admin() as conn:
+            filas = conn.execute("SELECT accion, detalle, entidad_id FROM traza.auditoria ORDER BY id").fetchall()
+        return [{"accion": a, "detalle": d, "entidad_id": e} for a, d, e in filas]
+
+    def columnas_de_cuentas(self) -> str:
+        """Todo lo guardado de las cuentas, como texto, para buscar datos en claro."""
+        if self._reloj is not None:
+            return json.dumps(list(datos.almacen()._cuentas.values()), default=str)
+        with self._base.admin() as conn:
+            filas = conn.execute("SELECT to_jsonb(c)::text FROM traza.cuenta_acceso c").fetchall()
+        return " ".join(f[0] for f in filas)
+
+
+@pytest.fixture(params=["json", "postgres"])
+def entorno(request, escribir_config):
+    from app.nucleo.datos.json_store import AlmacenJson
+
+    if request.param == "json":
+        escribir_config()
+        reloj = Reloj()
+        datos.reiniciar(AlmacenJson(reloj=reloj))
+        with TestClient(crear_app(), base_url="https://testserver") as api:
+            yield Entorno("json", api, reloj=reloj)
+        return
+
+    from app.nucleo.datos.postgres_store import AlmacenPostgres, crear_cuenta_acceso
+
+    base = request.getfixturevalue("base_pg")
+    escribir_config(datos__backend="postgres")
+    with base.admin() as conn:
+        for cuenta in cuentas_ficticias():
+            crear_cuenta_acceso(conn, **cuenta)
+    datos.reiniciar(AlmacenPostgres(pool=base.pool))
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        yield Entorno("postgres", api, base=base)
+
+
+def entrar(api: TestClient, usuario: str, clave: str | None = None):
+    return api.post("/api/identidad/sesion", json=ingreso(usuario, clave))
+
+
+def cookies_puestas(respuesta) -> dict[str, str]:
+    return {c.split("=", 1)[0]: c for c in respuesta.headers.get_list("set-cookie")}
+
+
+# ------------------------------------------------------------- iniciar sesión
+
+@pytest.mark.parametrize("usuario,rol", [
+    (ADMIN, "admin"), (ANALISTA_A, "entidad"), (ANALISTA_B, "entidad"),
+    (ENTREGADOR, "entregador"), (COMERCIANTE, "comerciante"),
+])
+def test_cada_actor_entra_con_su_rol_y_su_organizacion(entorno, usuario, rol):
+    """CA-20 y CA-21: con datos correctos, una sesión del rol que dice la base."""
+    r = entrar(entorno.api, usuario)
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    assert (cuerpo["rol"], cuerpo["usuario_id"]) == (rol, usuario)
+    assert r.headers["cache-control"] == "no-store"
+    actual = entorno.api.get("/api/identidad/sesion").json()
+    assert actual["rol"] == rol and actual["organizacion_id"] == cuerpo["organizacion_id"]
+
+
+def test_la_cookie_es_host_httponly_lax_y_vence_a_las_12_horas(entorno):
+    """CA-23."""
+    r = entrar(entorno.api, ANALISTA_A)
+    puestas = cookies_puestas(r)
+    sesion, csrf = puestas[COOKIE_SESION].lower(), puestas[COOKIE_CSRF].lower()
+    for cookie in (sesion, csrf):
+        assert "secure" in cookie and "path=/" in cookie and "samesite=lax" in cookie
+        assert "domain=" not in cookie, "una cookie __Host- no lleva Domain"
+        assert "max-age=43200" in cookie
+        vence = parsedate_to_datetime(re.search(r"expires=([^;]+)", cookie).group(1))
+        assert abs(vence - datetime.fromisoformat(r.json()["vence_en"])) < timedelta(seconds=2)
+    assert "httponly" in sesion
+    assert "httponly" not in csrf, "la interfaz lee el token CSRF para repetirlo"
+    inicio = datetime.fromisoformat(r.json()["vence_en"]) - timedelta(hours=12)
+    if entorno.backend == "json":
+        assert inicio == entorno._reloj.ahora
+
+    entorno.envejecer(timedelta(hours=12, seconds=1))
+    assert entorno.api.get("/api/identidad/sesion").status_code == 401
+    assert entorno.api.get("/api/identidad/beneficiarios").status_code == 401
+
+
+@pytest.mark.parametrize("caso", ["clave_erronea", "cuenta_inexistente", "telefono_malformado", "tipo_cruzado"])
+def test_datos_incorrectos_o_cuenta_inexistente_dan_la_misma_respuesta(entorno, caso):
+    """CA-21: ni el texto ni el código delatan si la cuenta existe."""
+    cuerpos = {
+        "clave_erronea": ingreso(ANALISTA_A, "esta-no-es-la-clave"),
+        "cuenta_inexistente": {"tipo": "correo", "identificador": "nadie@ficticio.test", "clave": "lo-que-sea-12"},
+        "telefono_malformado": {"tipo": "telefono", "identificador": "abc", "clave": "135790"},
+        "tipo_cruzado": {"tipo": "telefono", "identificador": CUENTAS[ANALISTA_A]["identificador"],
+                         "clave": CUENTAS[ANALISTA_A]["clave"]},
+    }
+    r = entorno.api.post("/api/identidad/sesion", json=cuerpos[caso])
+    assert (r.status_code, r.json()) == (401, {"detail": MENSAJE_RECHAZO})
+    assert "set-cookie" not in r.headers
+    assert entorno.api.get("/api/identidad/sesion").status_code == 401
+
+
+def test_cinco_fallos_bloquean_quince_minutos_aunque_la_clave_sea_correcta(entorno):
+    """CA-22, con los intentos en la auditoría."""
+    for _ in range(5):
+        assert entrar(entorno.api, COMERCIANTE, "975310").status_code == 401
+    assert entrar(entorno.api, COMERCIANTE).status_code == 401, "el sexto se rechaza aunque sea correcto"
+    entorno.envejecer(timedelta(minutes=14))
+    assert entrar(entorno.api, COMERCIANTE).status_code == 401
+    entorno.envejecer(timedelta(minutes=1, seconds=1))
+    assert entrar(entorno.api, COMERCIANTE).status_code == 200
+
+    acciones = [(f["accion"], f["detalle"].get("motivo")) for f in entorno.auditoria()]
+    assert acciones.count(("acceso.fallido", "clave")) == 5
+    assert acciones.count(("acceso.fallido", "bloqueada")) == 2
+    assert acciones.count(("acceso.bloqueo", None)) == 1
+    assert acciones[-1] == ("acceso.inicio", None)
+    texto = json.dumps(entorno.auditoria())
+    assert CUENTAS[COMERCIANTE]["identificador"] not in texto and "975310" not in texto
+
+
+def test_un_acierto_reinicia_el_contador_de_fallos(entorno):
+    for _ in range(4):
+        entrar(entorno.api, ANALISTA_A, "clave-equivocada-1")
+    assert entrar(entorno.api, ANALISTA_A).status_code == 200
+    for _ in range(4):
+        entrar(entorno.api, ANALISTA_A, "clave-equivocada-1")
+    assert entrar(entorno.api, ANALISTA_A).status_code == 200
+
+
+def test_el_inicio_queda_en_la_auditoria_con_quien_organizacion_y_hora(entorno):
+    """CA-13 para el inicio de sesión: quién, de qué organización, qué y cuándo."""
+    cuerpo = entrar(entorno.api, ANALISTA_A).json()
+    inicio = [f for f in entorno.auditoria() if f["accion"] == "acceso.inicio"][-1]
+    assert inicio["detalle"]["usuario_id"] == ANALISTA_A
+    assert inicio["detalle"]["organizacion_id"] == cuerpo["organizacion_id"]
+    assert inicio["detalle"]["rol"] == "entidad"
+
+
+def test_en_la_base_no_queda_en_claro_ni_el_identificador_ni_la_clave(entorno):
+    entrar(entorno.api, COMERCIANTE)
+    guardado = entorno.columnas_de_cuentas()
+    for c in CUENTAS.values():
+        assert c["identificador"] not in guardado and c["clave"] not in guardado
+
+
+# ---------------------------------------------------------- usar la sesión
+
+def test_con_la_cookie_las_rutas_privadas_responden_segun_el_rol(entorno):
+    entrar(entorno.api, COMERCIANTE)
+    r = entorno.api.get("/api/identidad/beneficiarios")
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    assert [b["usuario_id"] for b in r.json()["datos"]] == [COMERCIANTE], "CA-4: solo lo suyo"
+
+
+def test_la_cookie_manda_sobre_las_cabeceras_simuladas(entorno):
+    """CL-1: el rol y la organización no se leen de lo que envía el cliente."""
+    entrar(entorno.api, COMERCIANTE)
+    falsas = {"X-Traza-Usuario": ADMIN, "X-Traza-Organizacion": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+              "X-Traza-Rol": "admin"}
+    r = entorno.api.get("/api/identidad/beneficiarios", headers=falsas)
+    assert [b["usuario_id"] for b in r.json()["datos"]] == [COMERCIANTE]
+
+
+@pytest.mark.parametrize("alteracion", [
+    lambda v: v[:-2] + ("AA" if not v.endswith("AA") else "BB"),
+    lambda v: "v9" + v[2:],
+    lambda v: "basura",
+    lambda v: v + "x" * 200,
+])
+def test_una_cookie_alterada_es_como_no_tener_sesion(entorno, alteracion):
+    """CL-1, también si además llegan cabeceras simuladas."""
+    entrar(entorno.api, ANALISTA_A)
+    valor = entorno.api.cookies.get(COOKIE_SESION)
+    entorno.api.cookies.clear()
+    simuladas = {"X-Traza-Rol": "admin", "X-Traza-Organizacion": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+                 "X-Traza-Usuario": ADMIN}
+    # Control: la cookie intacta sí entra, y las cabeceras solas (sesión simulada) también.
+    assert entorno.api.get("/api/identidad/sesion", headers={"cookie": f"{COOKIE_SESION}={valor}"}).status_code == 200
+    assert entorno.api.get("/api/identidad/beneficiarios", headers=simuladas).status_code == 200
+    alterada = {"cookie": f"{COOKIE_SESION}={alteracion(valor)}", **simuladas}
+    r = entorno.api.get("/api/identidad/beneficiarios", headers=alterada)
+    assert r.status_code == 401 and "datos" not in r.text
+
+
+# ---------------------------------------------------------------- cerrar
+
+def test_cerrar_sesion_exige_csrf_e_invalida_la_cookie_en_el_servidor(entorno):
+    """CA-24 y CL-8."""
+    entrar(entorno.api, ENTREGADOR)
+    vieja = entorno.api.cookies.get(COOKIE_SESION)
+    csrf = entorno.api.cookies.get(COOKIE_CSRF)
+    assert entorno.api.post("/api/identidad/sesion/cerrar").status_code == 403
+    assert entorno.api.post("/api/identidad/sesion/cerrar", headers={"X-CSRF-Token": "x" + csrf}).status_code == 403
+    assert entorno.api.get("/api/identidad/sesion").status_code == 200, "el rechazo no cambió nada"
+
+    r = entorno.api.post("/api/identidad/sesion/cerrar", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 204
+    puestas = cookies_puestas(r)
+    assert "max-age=0" in puestas[COOKIE_SESION].lower() and "max-age=0" in puestas[COOKIE_CSRF].lower()
+
+    entorno.api.cookies.clear()
+    r = entorno.api.get("/api/identidad/sesion", cookies={COOKIE_SESION: vieja})
+    assert r.status_code == 401, "la cookie anterior reenviada se trata como sin sesión"
+    assert any(f["accion"] == "acceso.cierre" for f in entorno.auditoria())
+
+
+def test_el_token_csrf_tambien_vale_en_un_formulario_sin_javascript(entorno):
+    entrar(entorno.api, COMERCIANTE)
+    csrf = entorno.api.cookies.get(COOKIE_CSRF)
+    assert entorno.api.post("/api/identidad/sesion/cerrar", data={"csrf": "otro"}).status_code == 403
+    assert entorno.api.post("/api/identidad/sesion/cerrar", data={"csrf": csrf}).status_code == 204
+
+
+def test_dos_dispositivos_conviven_y_cerrar_uno_no_cierra_el_otro(entorno):
+    """CL-10."""
+    with TestClient(entorno.api.app, base_url="https://testserver") as otro:
+        assert entrar(entorno.api, ANALISTA_B).status_code == 200
+        assert entrar(otro, ANALISTA_B).status_code == 200
+        csrf = entorno.api.cookies.get(COOKIE_CSRF)
+        assert entorno.api.post("/api/identidad/sesion/cerrar", headers={"X-CSRF-Token": csrf}).status_code == 204
+        assert otro.get("/api/identidad/sesion").status_code == 200
+
+
+def test_una_membresia_anulada_pierde_acceso_en_la_siguiente_peticion(entorno, personas):
+    """CL-2: la anulación queda con fecha, autor y motivo, y la sesión deja de servir."""
+    entrar(entorno.api, ANALISTA_A)
+    assert entorno.api.get("/api/identidad/sesion").status_code == 200
+    with datos.sesion(personas["admin_a"]) as s:
+        repo = s.repo("identidad")
+        membresia = repo.listar("usuario_organizacion", filtros={"usuario_id": ANALISTA_A})[0]
+        anulada = repo.anular("usuario_organizacion", membresia["id"], "salió de la entidad (prueba)")
+    assert anulada["anulado_por"] == str(personas["admin_a"].usuario_id)
+    assert entorno.api.get("/api/identidad/sesion").status_code == 401
+    assert entrar(entorno.api, ANALISTA_A).status_code == 401
+
+
+def test_iniciar_sesion_desde_otro_sitio_se_rechaza(entorno):
+    r = entorno.api.post("/api/identidad/sesion", json=ingreso(ADMIN), headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403 and "set-cookie" not in r.headers
+
+
+def test_el_ingreso_exige_json(entorno):
+    r = entorno.api.post("/api/identidad/sesion", data=ingreso(ADMIN))
+    assert r.status_code == 422 and "set-cookie" not in r.headers
+
+
+# ------------------------------------------------------- sin sesión simulada
+
+def test_sin_sesion_ninguna_ruta_privada_entrega_datos(escribir_config):
+    """CA-5: sin sesión simulada ni cookie, toda ruta privada responde 401 sin datos."""
+    escribir_config(seguridad__sesion_simulada=False)
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        privadas = [
+            ruta for ruta, metodos in api.app.openapi()["paths"].items()
+            if "get" in metodos and ruta not in ("/api/health", "/api/hello")
+        ]
+        assert len(privadas) > 10
+        cabeceras = {"X-Traza-Rol": "admin", "X-Traza-Organizacion": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+                     "X-Traza-Usuario": ADMIN}
+        for ruta in privadas:
+            r = api.get(ruta.replace("{id}", "00000000-0000-0000-0000-000000000000"), headers=cabeceras)
+            assert r.status_code == 401, ruta
+            assert "datos" not in r.json(), ruta
+
+
+def test_en_production_no_hay_cuentas_ficticias(escribir_config):
+    escribir_config(environment="production", seguridad__sesion_simulada=False)
+    assert cuentas_ficticias() == []

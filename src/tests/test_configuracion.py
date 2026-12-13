@@ -97,15 +97,64 @@ def test_llaves_de_ejemplo_se_rechazan_con_datos_reales():
     assert any("llave de ejemplo" in x for x in err.value.invalidas)
 
 
-def test_sesion_simulada_se_rechaza_con_datos_reales():
-    cfg = config_de_prueba(environment="production", datos__backend="postgres")
+@pytest.mark.parametrize("backend", ["postgres", "json"])
+def test_sesion_simulada_se_rechaza_en_production_con_cualquier_backend(backend):
+    cfg = config_de_prueba(environment="production", datos__backend=backend)
     with pytest.raises(ConfigInvalida) as err:
         validar(cfg)
     assert any("sesion_simulada" in x for x in err.value.invalidas)
 
 
+@pytest.mark.parametrize("entorno", ["produccion", "prod", "demo", "Production"])
+def test_sesion_simulada_se_rechaza_en_un_entorno_desconocido(entorno):
+    cfg = config_de_prueba(environment=entorno)
+    with pytest.raises(ConfigInvalida):
+        validar(cfg)
+
+
+@pytest.mark.parametrize("entorno", ["local", "test", "staging"])
+def test_sesion_simulada_se_admite_en_entornos_ficticios(entorno):
+    validar(config_de_prueba(environment=entorno))
+
+
+def test_aunque_se_salte_la_validacion_la_sesion_simulada_no_vale_en_production(escribir_config):
+    escribir_config(environment="production")  # sin validar: el accesor tiene su propio cerrojo
+    assert configuracion.sesion_simulada() is False
+
+
+@pytest.mark.parametrize("bloque", ["indice_ciego", "sesion"])
+def test_las_llaves_de_indice_ciego_y_sesion_son_obligatorias(bloque):
+    cfg = config_de_prueba()
+    del cfg["seguridad"][bloque]
+    with pytest.raises(ConfigInvalida) as err:
+        validar(cfg)
+    assert f"seguridad.{bloque}.llaves" in err.value.faltantes
+
+
+@pytest.mark.parametrize("clave,valor", [
+    ("intentos_maximos", 0), ("bloqueo_minutos", "15"), ("scrypt_n", 2**30), ("otra", 1),
+    ("duracion_sesion_horas", True),
+])
+def test_los_parametros_de_acceso_se_validan(clave, valor):
+    cfg = config_de_prueba()
+    cfg["seguridad"]["acceso"][clave] = valor
+    with pytest.raises(ConfigInvalida) as err:
+        validar(cfg)
+    assert f"seguridad.acceso.{clave}" in err.value.invalidas
+
+
+def test_los_parametros_de_acceso_tienen_valores_por_defecto(escribir_config):
+    cfg = config_de_prueba()
+    del cfg["seguridad"]["acceso"]
+    escribir_config(cfg)
+    assert configuracion.acceso() == {
+        "duracion_sesion_horas": 12, "intentos_maximos": 5, "bloqueo_minutos": 15,
+        "vigencia_enlace_horas": 24, "scrypt_n": 2**17,
+    }
+
+
 def test_con_datos_ficticios_las_llaves_de_ejemplo_solo_advierten(caplog):
-    cfg = config_de_prueba(environment="production", datos__backend="json")
+    cfg = config_de_prueba(environment="production", datos__backend="json", seguridad__sesion_simulada=False)
     cfg["seguridad"]["cifrado"] = LLAVES_DE_EJEMPLO["cifrado"]
     with caplog.at_level("WARNING", logger="traza.configuracion"):
         validar(cfg)

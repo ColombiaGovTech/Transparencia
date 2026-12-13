@@ -18,9 +18,11 @@ import hashlib
 import json
 import os
 import threading
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +31,7 @@ from . import esquema, politicas
 from .base import SesionBase, reloj_utc
 from .esquema import Tabla
 from .politicas import Contexto
-from .protocolo import Conflicto, Fila, Prohibido
+from .protocolo import Conflicto, CuentaAcceso, Fila, Prohibido, SesionAcceso
 from .semilla import DIR_SEMILLA, ErrorDeSemilla, leer_semilla
 
 VERSION_ESTADO = 1
@@ -45,6 +47,20 @@ def _hash_auditoria(anterior: bytes | None, fila: Fila) -> bytes:
         sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     )
     return hashlib.sha256((anterior or b"") + cuerpo.encode("utf-8")).digest()
+
+
+_INSTANTES_DE_ACCESO = ("bloqueada_hasta", "creado_en", "anulado_en", "vence_en", "cerrada_en")
+
+
+def _a_json(fila: dict[str, Any]) -> dict[str, Any]:
+    return {k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in fila.items()}
+
+
+def _de_json(fila: dict[str, Any]) -> dict[str, Any]:
+    return {
+        k: (datetime.fromisoformat(v) if k in _INSTANTES_DE_ACCESO and v is not None else v)
+        for k, v in fila.items()
+    }
 
 
 def _clave_orden(t: Tabla) -> Callable[[Fila], tuple[datetime, str]]:
@@ -67,10 +83,42 @@ class AlmacenJson:
         self._tablas: dict[str, dict[str, Fila]] = {}
         self._auditoria: list[Fila] = []
         self._tocadas: dict[str, set[str]] = {nombre: set() for nombre in esquema.TABLAS}
+        # Tablas internas de acceso (cuenta_acceso y sesion_acceso en PostgreSQL).
+        # Binarios en base64, instantes como datetime en UTC.
+        self._cuentas: dict[str, dict[str, Any]] = {}
+        self._sesiones: dict[str, dict[str, Any]] = {}  # por token_hmac en base64
         for nombre, filas in leer_semilla(dir_semilla or DIR_SEMILLA).items():
             self._tablas[nombre] = {f[esquema.TABLAS[nombre].pk]: f for f in filas}
         if persistir_en is not None and persistir_en.exists():
             self._aplicar_estado(persistir_en)
+        if not self._cuentas:
+            # Las cuentas ficticias de la semilla solo existen en local, pruebas y staging.
+            from .cuentas_ficticias import cuentas_ficticias
+
+            for cuenta in cuentas_ficticias():
+                self.crear_cuenta(**cuenta)
+
+    def crear_cuenta(
+        self, *, usuario_id: str, tipo: str, indice: bytes, version_indice: int, hash_clave: str,
+    ) -> str | None:
+        """Equivale a crear la cuenta con el administrador en PostgreSQL. Idempotente por usuario."""
+        with self._lock:
+            ind = base64.b64encode(indice).decode("ascii")
+            for c in self._cuentas.values():
+                if c["anulado_en"] is None and (c["usuario_id"] == usuario_id or (c["tipo"], c["indice_ciego"]) == (tipo, ind)):
+                    return None
+            cuenta_id = str(uuid.uuid4())
+            self._cuentas[cuenta_id] = {
+                "id": cuenta_id, "usuario_id": usuario_id, "tipo": tipo, "indice_ciego": ind,
+                "version_indice": version_indice, "hash_clave": hash_clave, "intentos_fallidos": 0,
+                "bloqueada_hasta": None, "creado_en": self._reloj(), "anulado_en": None,
+            }
+            return cuenta_id
+
+    def anular_cuenta(self, cuenta_id: str) -> None:
+        """Para pruebas: equivale a la anulación de la cuenta por el administrador."""
+        with self._lock:
+            self._cuentas[cuenta_id]["anulado_en"] = self._reloj()
 
     # -------------------------------------------------------------- sesiones
     @contextmanager
@@ -99,6 +147,10 @@ class AlmacenJson:
                 for nombre, pks in self._tocadas.items() if pks
             },
             "auditoria": self._auditoria,
+            "acceso": {
+                "cuentas": [_a_json(c) for c in self._cuentas.values()],
+                "sesiones": [_a_json(x) for x in self._sesiones.values()],
+            },
         }
         ruta.parent.mkdir(parents=True, exist_ok=True)
         temporal = ruta.with_name(ruta.name + ".tmp")
@@ -123,6 +175,9 @@ class AlmacenJson:
                 self._tablas[nombre][pk] = esquema.normalizar_fila(t, cruda, completa=True)
                 self._tocadas[nombre].add(pk)
         self._auditoria = list(estado.get("auditoria", []))
+        acceso = estado.get("acceso") or {}
+        self._cuentas = {c["id"]: _de_json(c) for c in acceso.get("cuentas", [])}
+        self._sesiones = {x["token_hmac"]: _de_json(x) for x in acceso.get("sesiones", [])}
 
 
 class SesionJson(SesionBase):
@@ -131,8 +186,17 @@ class SesionJson(SesionBase):
         self._a = almacen
         self._respaldo: dict[str, tuple[dict[str, Fila], set[str]]] = {}
         self._respaldo_auditoria: list[Fila] | None = None
+        self._respaldo_acceso: tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]] | None = None
         self.hubo_cambios = False
         self._ctx = Contexto(entregadores_del_usuario=self._entregadores_de)
+
+    def acceso(self) -> AccesoJson:
+        return AccesoJson(self)
+
+    def _antes_de_mutar_acceso(self) -> None:
+        if self._respaldo_acceso is None:
+            self._respaldo_acceso = (copy.deepcopy(self._a._cuentas), copy.deepcopy(self._a._sesiones))
+        self.hubo_cambios = True
 
     # ------------------------------------------------------------- transacción
     def _antes_de_mutar(self, tabla: str) -> None:
@@ -146,6 +210,8 @@ class SesionJson(SesionBase):
             self._a._tocadas[tabla] = tocadas
         if self._respaldo_auditoria is not None:
             self._a._auditoria = self._respaldo_auditoria
+        if self._respaldo_acceso is not None:
+            self._a._cuentas, self._a._sesiones = self._respaldo_acceso
 
     def _entregadores_de(self, usuario_id: str) -> set[str]:
         return {pk for pk, f in self._a._tablas["entregador"].items() if f["usuario_id"] == usuario_id}
@@ -244,3 +310,100 @@ class SesionJson(SesionBase):
                 return fila["id"]
             previo_id, previo_hash = fila["id"], fila["hash"]
         return None
+
+
+class AccesoJson:
+    """Emulación de las funciones de acceso de PostgreSQL (migración 0002 de identidad)."""
+
+    def __init__(self, sesion: SesionJson) -> None:
+        self._s = sesion
+        self._a = sesion._a
+
+    def _ahora(self) -> datetime:
+        return self._s.reloj()
+
+    def _membresia(self, usuario_id: str) -> Fila | None:
+        """Exactamente una membresía activa, en una organización vigente (acceso_membresia)."""
+        activas = [
+            m for m in self._a._tablas["usuario_organizacion"].values()
+            if m["usuario_id"] == usuario_id and m["anulado_en"] is None
+        ]
+        if len(activas) != 1:
+            return None
+        org = self._a._tablas["organizacion"].get(activas[0]["organizacion_id"])
+        return activas[0] if org is not None and org["anulado_en"] is None else None
+
+    def buscar_cuenta(self, tipo: str, indices: Sequence[bytes]) -> CuentaAcceso | None:
+        buscados = {base64.b64encode(i).decode("ascii") for i in indices}
+        candidatas = sorted(
+            (c for c in self._a._cuentas.values()
+             if c["tipo"] == tipo and c["indice_ciego"] in buscados and c["anulado_en"] is None),
+            key=lambda c: c["creado_en"],
+        )
+        if not candidatas:
+            return None
+        c = candidatas[0]
+        return CuentaAcceso(id=c["id"], usuario_id=c["usuario_id"], hash_clave=c["hash_clave"],
+                            bloqueada_hasta=c["bloqueada_hasta"])
+
+    def registrar_fallo(self, cuenta_id: str, maximo: int, bloqueo: timedelta) -> datetime | None:
+        if maximo < 1 or bloqueo <= timedelta(0) or bloqueo > timedelta(days=1):
+            raise ValueError("Parámetros de bloqueo fuera de rango.")
+        c = self._a._cuentas.get(cuenta_id)
+        if c is None or c["anulado_en"] is not None:
+            return None
+        self._s._antes_de_mutar_acceso()
+        c = self._a._cuentas[cuenta_id]
+        if c["intentos_fallidos"] + 1 >= maximo:
+            c["intentos_fallidos"] = 0
+            c["bloqueada_hasta"] = self._ahora() + bloqueo
+            return c["bloqueada_hasta"]
+        c["intentos_fallidos"] += 1
+        return None
+
+    def _resolver(self, clave: str) -> SesionAcceso | None:
+        x = self._a._sesiones.get(clave)
+        if x is None or x["cerrada_en"] is not None or x["vence_en"] <= self._ahora():
+            return None
+        c = self._a._cuentas.get(x["cuenta_id"])
+        if c is None or c["anulado_en"] is not None:
+            return None
+        m = self._membresia(c["usuario_id"])
+        if m is None:
+            return None
+        return SesionAcceso(id=x["id"], cuenta_id=c["id"], usuario_id=c["usuario_id"],
+                            organizacion_id=m["organizacion_id"], rol=m["rol"],
+                            nombre_visible=m["nombre_visible"], vence_en=x["vence_en"])
+
+    def abrir_sesion(self, cuenta_id: str, token_hmac: bytes, version: int, duracion: timedelta) -> SesionAcceso | None:
+        if duracion <= timedelta(0) or duracion > timedelta(days=30):
+            raise ValueError("Duración de sesión fuera de rango.")
+        c = self._a._cuentas.get(cuenta_id)
+        ahora = self._ahora()
+        if c is None or c["anulado_en"] is not None or (c["bloqueada_hasta"] is not None and c["bloqueada_hasta"] > ahora):
+            return None
+        if self._membresia(c["usuario_id"]) is None:
+            return None
+        clave = base64.b64encode(token_hmac).decode("ascii")
+        if clave in self._a._sesiones:
+            raise Conflicto("token de sesión repetido")
+        self._s._antes_de_mutar_acceso()
+        self._a._cuentas[cuenta_id]["intentos_fallidos"] = 0
+        self._a._sesiones[clave] = {
+            "id": str(uuid.uuid4()), "cuenta_id": cuenta_id, "token_hmac": clave, "version_llave": version,
+            "creado_en": ahora, "vence_en": ahora + duracion, "cerrada_en": None, "cerrada_motivo": None,
+        }
+        return self._resolver(clave)
+
+    def resolver_sesion(self, token_hmac: bytes) -> SesionAcceso | None:
+        return self._resolver(base64.b64encode(token_hmac).decode("ascii"))
+
+    def cerrar_sesion(self, token_hmac: bytes, motivo: str) -> str | None:
+        clave = base64.b64encode(token_hmac).decode("ascii")
+        x = self._a._sesiones.get(clave)
+        if x is None or x["cerrada_en"] is not None:
+            return None
+        self._s._antes_de_mutar_acceso()
+        x = self._a._sesiones[clave]
+        x["cerrada_en"], x["cerrada_motivo"] = self._ahora(), motivo
+        return x["id"]

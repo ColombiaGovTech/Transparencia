@@ -1,0 +1,11 @@
+{
+  "ficticio": true,
+  "aviso": "CUENTAS FICTICIAS para desarrollo, pruebas y staging de TRAZA. Las claves son públicas a propósito: estas cuentas no existen en production (la API no las carga fuera de local, test y staging). Ningún teléfono ni correo de este archivo es real: los correos usan el dominio reservado .test y los teléfonos el prefijo 399, que no está asignado.",
+  "cuentas": [
+    {"usuario_id": "68e45615-0412-5f7c-b9fa-0e88e6c0e4e0", "tipo": "correo", "identificador": "admin@alcaldia-cali.ficticio.test", "clave": "ficticia-admin-alcaldia"},
+    {"usuario_id": "e0381089-5cca-5a3b-9a1f-aece60b587f6", "tipo": "correo", "identificador": "analista@alcaldia-cali.ficticio.test", "clave": "ficticia-analista-alcaldia"},
+    {"usuario_id": "b50b8d70-8574-5439-8ac8-191b34215405", "tipo": "correo", "identificador": "analista@fundacion-esperanza.ficticio.test", "clave": "ficticia-analista-fundacion"},
+    {"usuario_id": "f48cb050-c165-58d8-b2a1-b86f69fffc3b", "tipo": "correo", "identificador": "entregador1@alcaldia-cali.ficticio.test", "clave": "ficticia-entregador-uno"},
+    {"usuario_id": "9779a7af-efa4-54cd-bfcc-594ab8a1234c", "tipo": "telefono", "identificador": "3990000001", "clave": "246813"}
+  ]
+}

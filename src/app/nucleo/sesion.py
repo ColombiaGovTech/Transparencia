@@ -1,39 +1,305 @@
 """Sesión de la petición: de dónde salen los claims.
 
-La autenticación real (cookies de sesión, roles, organizaciones) la entrega el
-módulo identidad en el issue 03. Mientras tanto existe una sesión SIMULADA, solo
-para datos ficticios: los claims llegan en tres cabeceras.
+Este es el único componente que decide quién hace una petición. Las rutas piden
+`claims_actuales` y nunca leen cookies ni cabeceras de identidad por su cuenta.
 
-    X-Traza-Usuario       uuid del usuario
-    X-Traza-Organizacion  uuid de la organización
-    X-Traza-Rol           entidad | entregador | comerciante | admin
+Sesión real (issue #12)
+    El inicio de sesión deja dos cookies del mismo origen que la API:
 
-Se activa con `seguridad.sesion_simulada` y el arranque la rechaza cuando el
-backend es PostgreSQL en producción. Sin ella, o sin las cabeceras, la respuesta
-es 401: sin claims no se ve nada.
+    __Host-traza-sesion  token opaco y aleatorio. HttpOnly, Secure, SameSite=Lax,
+                         Path=/ y vencimiento a las 12 horas (configurable).
+                         La base guarda solo su HMAC con la llave de sesión, así
+                         que una copia de la base no sirve para fabricar cookies.
+    __Host-traza-csrf    HMAC del token de sesión, legible por la interfaz. Toda
+                         petición que cambia algo (POST, PUT, PATCH, DELETE) debe
+                         repetirlo en la cabecera X-CSRF-Token o, en un formulario
+                         sin JavaScript, en el campo `csrf`. Si no coincide: 403.
+
+    En cada petición los claims se recalculan en la base a partir de la cuenta y
+    su membresía vigentes: una cuenta anulada pierde acceso en la siguiente
+    petición (CL-2). El rol y la organización nunca se leen de lo que envía el
+    cliente (CL-1). Una cookie alterada, vencida o cerrada es lo mismo que no
+    tener sesión.
+
+Sesión simulada (solo datos ficticios)
+    Los claims llegan en tres cabeceras X-Traza-Usuario, X-Traza-Organizacion y
+    X-Traza-Rol. Solo se acepta con `seguridad.sesion_simulada` en un entorno
+    ficticio (local, test o staging): en production la API no arranca con ella y,
+    aunque arrancara, aquí no se acepta. Si llega una cookie de sesión, manda la
+    cookie y las cabeceras se ignoran.
+
+Sin sesión válida la respuesta es 401: sin claims no se ve nada.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
+import hmac
+import logging
+import secrets
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs
 from uuid import UUID
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 
-from . import configuracion
-from .claims import Claims
+from . import configuracion, credenciales, datos, seudonimo
+from .claims import SIN_CLAIMS, Claims
+from .datos.protocolo import SesionAcceso
+
+log = logging.getLogger("traza.sesion")
 
 CABECERA_USUARIO = "x-traza-usuario"
 CABECERA_ORGANIZACION = "x-traza-organizacion"
 CABECERA_ROL = "x-traza-rol"
 
+COOKIE_SESION = "__Host-traza-sesion"
+COOKIE_CSRF = "__Host-traza-csrf"
+CABECERA_CSRF = "x-csrf-token"
+CAMPO_CSRF = "csrf"
+METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
 
-def claims_actuales(request: Request) -> Claims:
-    """Dependencia de FastAPI: los claims de quien hace la petición."""
-    if not configuracion.sesion_simulada():
-        raise HTTPException(
-            status_code=401,
-            detail="No hay sesión: la autenticación real la entrega el módulo identidad.",
-        )
+TIPOS_DE_CUENTA = seudonimo.TIPOS_CIEGOS  # telefono (comerciante) y correo (organización y entregador)
+MENSAJE_RECHAZO = (
+    "Los datos de acceso no son correctos. Si fallaste cinco veces seguidas, "
+    "espera 15 minutos antes de volver a intentarlo."
+)
+
+_ETIQUETA_TOKEN = b"traza/sesion"
+_ETIQUETA_CSRF = b"traza/csrf"
+_LARGO_TOKEN = 32
+
+
+# ------------------------------------------------------------------ tokens
+
+def _hmac(etiqueta: bytes, token: bytes, version: int) -> bytes:
+    _, llaves = configuracion.llaves("sesion")
+    if version not in llaves:
+        raise ValueError("versión de llave de sesión desconocida")
+    return hmac.new(llaves[version], etiqueta + b"\x1f" + token, hashlib.sha256).digest()
+
+
+def _b64url(crudo: bytes) -> str:
+    return base64.urlsafe_b64encode(crudo).rstrip(b"=").decode("ascii")
+
+
+def _de_b64url(texto: str) -> bytes:
+    return base64.urlsafe_b64decode(texto + "=" * (-len(texto) % 4))
+
+
+@dataclass(frozen=True, slots=True)
+class _Token:
+    version: int
+    token: bytes
+
+    @property
+    def cookie(self) -> str:
+        return f"v{self.version}.{_b64url(self.token)}"
+
+    @property
+    def huella(self) -> bytes:
+        """Lo único que guarda la base."""
+        return _hmac(_ETIQUETA_TOKEN, self.token, self.version)
+
+    @property
+    def csrf(self) -> str:
+        return _b64url(_hmac(_ETIQUETA_CSRF, self.token, self.version))
+
+
+def _nuevo_token() -> _Token:
+    version, _ = configuracion.llaves("sesion")
+    return _Token(version, secrets.token_bytes(_LARGO_TOKEN))
+
+
+def _leer_token(valor: str | None) -> _Token | None:
+    """Interpreta la cookie. Cualquier forma inesperada es lo mismo que no tenerla."""
+    if not valor or len(valor) > 100 or not valor.startswith("v") or "." not in valor:
+        return None
+    version_txt, cuerpo = valor[1:].split(".", 1)
+    try:
+        version, token = int(version_txt), _de_b64url(cuerpo)
+    except (ValueError, binascii.Error):
+        return None
+    _, llaves = configuracion.llaves("sesion")
+    if version not in llaves or len(token) != _LARGO_TOKEN:
+        return None
+    return _Token(version, token)
+
+
+# ------------------------------------------------------------------ resultado
+
+@dataclass(frozen=True, slots=True)
+class SesionIniciada:
+    """Lo que la API devuelve de una sesión real. No lleva el token."""
+
+    claims: Claims
+    sesion_id: str
+    nombre_visible: str
+    vence_en: datetime
+    csrf: str
+
+    @classmethod
+    def de(cls, s: SesionAcceso, token: _Token) -> SesionIniciada:
+        claims = Claims(UUID(s.usuario_id), UUID(s.organizacion_id), s.rol)
+        return cls(claims, s.id, s.nombre_visible, s.vence_en, token.csrf)
+
+    def publica(self) -> dict[str, object]:
+        return {
+            "rol": self.claims.rol,
+            "usuario_id": str(self.claims.usuario_id),
+            "organizacion_id": str(self.claims.organizacion_id),
+            "nombre": self.nombre_visible,
+            "vence_en": self.vence_en.isoformat(),
+            "csrf": self.csrf,
+        }
+
+
+class AccesoRechazado(Exception):
+    """Inicio de sesión rechazado. El mensaje es siempre el mismo (CA-21)."""
+
+    def __init__(self) -> None:
+        super().__init__(MENSAJE_RECHAZO)
+
+
+# ------------------------------------------------------------- iniciar y cerrar
+
+def iniciar(tipo: str, identificador: str, clave: str) -> tuple[SesionIniciada, str]:
+    """Verifica la clave y abre una sesión. Devuelve la sesión y el valor de la cookie.
+
+    La misma respuesta para cuenta inexistente, clave errónea, cuenta bloqueada y
+    cuenta sin membresía vigente. Cada fallo y cada inicio quedan en la auditoría,
+    en la misma transacción que el cambio de la cuenta: si la auditoría no se puede
+    escribir, el intento no cuenta y la sesión no se abre (CL-3). Quién fue queda
+    en el detalle por identificador interno, nunca el teléfono ni el correo.
+    """
+    parametros = configuracion.acceso()
+    if tipo not in TIPOS_DE_CUENTA:
+        raise AccesoRechazado()
+    try:
+        indices = [i for i, _ in seudonimo.indices_ciegos_candidatos(tipo, identificador)]
+    except seudonimo.ContactoInvalido:
+        credenciales.gastar_tiempo_como_si_verificara(clave)
+        raise AccesoRechazado() from None
+
+    resultado: tuple[SesionIniciada, str] | None = None
+    with datos.sesion(SIN_CLAIMS) as s:
+        acceso = s.acceso()
+        repo = s.repo("identidad")
+        cuenta = acceso.buscar_cuenta(tipo, indices)
+        if cuenta is None:
+            credenciales.gastar_tiempo_como_si_verificara(clave)
+            repo.auditar("acceso.fallido", "sesion_acceso", None, {"tipo": tipo, "motivo": "sin_cuenta"})
+        else:
+            bloqueada = cuenta.bloqueada_hasta is not None and cuenta.bloqueada_hasta > s.reloj()
+            correcta = credenciales.verificar_clave(clave, cuenta.hash_clave)
+            base = {"tipo": tipo, "cuenta_id": cuenta.id, "usuario_id": cuenta.usuario_id}
+            if bloqueada:
+                repo.auditar("acceso.fallido", "sesion_acceso", None, {**base, "motivo": "bloqueada"})
+            elif not correcta:
+                hasta = acceso.registrar_fallo(
+                    cuenta.id, parametros["intentos_maximos"], timedelta(minutes=parametros["bloqueo_minutos"])
+                )
+                repo.auditar("acceso.fallido", "sesion_acceso", None, {**base, "motivo": "clave"})
+                if hasta is not None:
+                    repo.auditar("acceso.bloqueo", "cuenta_acceso", cuenta.id, {**base, "hasta": hasta.isoformat()})
+            else:
+                token = _nuevo_token()
+                abierta = acceso.abrir_sesion(
+                    cuenta.id, token.huella, token.version, timedelta(hours=parametros["duracion_sesion_horas"])
+                )
+                if abierta is None:
+                    repo.auditar("acceso.fallido", "sesion_acceso", None, {**base, "motivo": "sin_membresia"})
+                else:
+                    repo.auditar("acceso.inicio", "sesion_acceso", abierta.id, {
+                        **base, "organizacion_id": abierta.organizacion_id, "rol": abierta.rol,
+                        "vence_en": abierta.vence_en.isoformat(),
+                    })
+                    resultado = (SesionIniciada.de(abierta, token), token.cookie)
+    if resultado is None:
+        raise AccesoRechazado()
+    return resultado
+
+
+def resolver(request: Request) -> SesionIniciada | None:
+    """La sesión real de la petición, o None. Se calcula una vez por petición."""
+    if hasattr(request.state, "traza_sesion"):
+        return request.state.traza_sesion
+    token = _leer_token(request.cookies.get(COOKIE_SESION))
+    resultado = None
+    if token is not None:
+        with datos.sesion(SIN_CLAIMS) as s:
+            vigente = s.acceso().resolver_sesion(token.huella)
+        resultado = None if vigente is None else SesionIniciada.de(vigente, token)
+    request.state.traza_sesion = resultado
+    return resultado
+
+
+def cerrar(request: Request) -> bool:
+    """Cierra en el servidor la sesión de la cookie: la cookie vieja deja de servir (CA-24).
+
+    Solo cierra esa sesión; las de otros dispositivos siguen (CL-10).
+    """
+    token = _leer_token(request.cookies.get(COOKIE_SESION))
+    actual = resolver(request)
+    if token is None or actual is None:
+        return False
+    with datos.sesion(SIN_CLAIMS) as s:
+        cerrada = s.acceso().cerrar_sesion(token.huella, "cierre por el usuario")
+        if cerrada is not None:
+            s.repo("identidad").auditar("acceso.cierre", "sesion_acceso", cerrada, {
+                "usuario_id": str(actual.claims.usuario_id),
+                "organizacion_id": str(actual.claims.organizacion_id),
+                "rol": actual.claims.rol,
+            })
+    request.state.traza_sesion = None
+    return cerrada is not None
+
+
+# ------------------------------------------------------------------- cookies
+
+def poner_cookies(response: Response, sesion: SesionIniciada, valor_cookie: str) -> None:
+    """Recién abierta la sesión: Max-Age es la duración configurada y Expires, su vencimiento."""
+    duracion = configuracion.acceso()["duracion_sesion_horas"] * 3600
+    comunes = {"max_age": duracion, "expires": sesion.vence_en, "path": "/", "secure": True, "samesite": "lax"}
+    response.set_cookie(COOKIE_SESION, valor_cookie, httponly=True, **comunes)
+    response.set_cookie(COOKIE_CSRF, sesion.csrf, httponly=False, **comunes)
+
+
+def quitar_cookies(response: Response) -> None:
+    for nombre, solo_http in ((COOKIE_SESION, True), (COOKIE_CSRF, False)):
+        response.delete_cookie(nombre, path="/", secure=True, httponly=solo_http, samesite="lax")
+
+
+# ------------------------------------------------------------------- CSRF
+
+async def _csrf_recibido(request: Request) -> str | None:
+    cabecera = request.headers.get(CABECERA_CSRF)
+    if cabecera:
+        return cabecera
+    tipo = request.headers.get("content-type", "")
+    if tipo.startswith("application/x-www-form-urlencoded"):
+        # Starlette guarda el cuerpo leído: la ruta lo vuelve a leer sin problema.
+        campos = parse_qs((await request.body()).decode("utf-8", "replace"), max_num_fields=200)
+        valores = campos.get(CAMPO_CSRF)
+        return valores[0] if valores and len(valores) == 1 else None
+    return None
+
+
+async def verificar_csrf(request: Request, sesion: SesionIniciada) -> None:
+    """403 si una petición que cambia algo no trae el token CSRF de su sesión (CL-8)."""
+    if request.method in METODOS_SEGUROS:
+        return
+    recibido = await _csrf_recibido(request)
+    if not recibido or not hmac.compare_digest(recibido.encode(), sesion.csrf.encode()):
+        raise HTTPException(status_code=403, detail="Falta el token CSRF de la sesión o no coincide.")
+
+
+# ------------------------------------------------------------------- dependencia
+
+def _claims_simulados(request: Request) -> Claims:
     cabeceras = request.headers
     try:
         usuario = cabeceras.get(CABECERA_USUARIO)
@@ -46,5 +312,28 @@ def claims_actuales(request: Request) -> Claims:
     except ValueError:
         raise HTTPException(status_code=401, detail="Cabeceras de sesión simulada inválidas.") from None
     if not claims.autenticado:
-        raise HTTPException(status_code=401, detail="Falta la sesión simulada (cabecera X-Traza-Rol).")
+        raise HTTPException(status_code=401, detail="No hay sesión.")
     return claims
+
+
+async def sesion_actual(request: Request, response: Response) -> SesionIniciada:
+    """Dependencia: la sesión real (no la simulada). Para las rutas de la propia sesión."""
+    response.headers["cache-control"] = "no-store"
+    sesion = resolver(request)
+    if sesion is None:
+        raise HTTPException(status_code=401, detail="No hay sesión.")
+    await verificar_csrf(request, sesion)
+    return sesion
+
+
+async def claims_actuales(request: Request, response: Response) -> Claims:
+    """Dependencia de FastAPI: los claims de quien hace la petición.
+
+    Toda vista con sesión sale con `Cache-Control: no-store`.
+    """
+    response.headers["cache-control"] = "no-store"
+    if COOKIE_SESION in request.cookies:
+        return (await sesion_actual(request, response)).claims
+    if configuracion.sesion_simulada():
+        return _claims_simulados(request)
+    raise HTTPException(status_code=401, detail="No hay sesión.")
