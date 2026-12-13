@@ -1,6 +1,11 @@
 name: CD Pipeline - API Deployment
 
 on:
+  # Staging se despliega automáticamente cuando el CI de main termina bien.
+  workflow_run:
+    workflows: ["CI Pipeline - API"]
+    types: [completed]
+    branches: ["main"]
   workflow_dispatch:
     inputs:
       environment:
@@ -21,16 +26,54 @@ permissions:
   actions: read
 
 jobs:
+  resolve:
+    name: Resolve deployment
+    runs-on: ubuntu-latest
+    outputs:
+      environment: ${{ steps.ctx.outputs.environment }}
+      run_id: ${{ steps.ctx.outputs.run_id }}
+      should_deploy: ${{ steps.ctx.outputs.should_deploy }}
+    steps:
+      - name: Resolve environment and artifact
+        id: ctx
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          WORKFLOW_EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_run" ]; then
+            ENVIRONMENT="staging"
+            RUN_ID="$WORKFLOW_RUN_ID"
+            if [ "$WORKFLOW_CONCLUSION" = "success" ] && [ "$WORKFLOW_EVENT" = "push" ]; then
+              SHOULD_DEPLOY="true"
+            else
+              SHOULD_DEPLOY="false"
+            fi
+          else
+            ENVIRONMENT="${INPUT_ENVIRONMENT:-staging}"
+            RUN_ID="${INPUT_RUN_ID:-}"
+            SHOULD_DEPLOY="true"
+          fi
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "should_deploy=$SHOULD_DEPLOY" >> "$GITHUB_OUTPUT"
+          echo "Despliegue: $ENVIRONMENT, run_id=${RUN_ID:-último de main}, ejecutar=$SHOULD_DEPLOY"
+
   deploy-api:
-    name: Deploy API (${{ inputs.environment }})
+    name: Deploy API (${{ needs.resolve.outputs.environment }})
+    needs: resolve
+    if: needs.resolve.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
     environment:
-      name: ${{ inputs.environment }}
+      name: ${{ needs.resolve.outputs.environment }}
     concurrency:
-      group: cd-api-${{ inputs.environment }}
+      group: cd-api-${{ needs.resolve.outputs.environment }}
       cancel-in-progress: false
     env:
-      TARGET_ENV: ${{ inputs.environment }}
+      TARGET_ENV: ${{ needs.resolve.outputs.environment }}
       # Prioridad: variable del environment -> secret -> valor por defecto.
       VPS_HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST }}
       VPS_USER: ${{ vars.VPS_USER || secrets.VPS_USER }}
@@ -46,7 +89,7 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           workflow: ci-api.yml
-          run_id: ${{ inputs.run_id }}
+          run_id: ${{ needs.resolve.outputs.run_id }}
           branch: main
           name: api-source
           path: ./artifact
@@ -188,6 +231,10 @@ jobs:
           VENV="${ROOT}/venv"
 
           cd "${ROOT}/src"
+          if ! python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)'; then
+            echo "Se requiere Python 3.11 o superior; encontrado $(python3 --version 2>&1)" >&2
+            exit 1
+          fi
           python3 -m venv "${VENV}"
           "${VENV}/bin/pip" install --upgrade pip
           "${VENV}/bin/pip" install -r requirements.txt
