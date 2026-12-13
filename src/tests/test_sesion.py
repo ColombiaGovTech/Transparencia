@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 from app.main import crear_app
 from app.nucleo import datos
 from app.nucleo.datos.cuentas_ficticias import cuentas_ficticias, leer_cuentas_ficticias
-from app.nucleo.sesion import COOKIE_CSRF, COOKIE_SESION, MENSAJE_RECHAZO
+from app.nucleo.sesion import COOKIE_SESION, MENSAJE_RECHAZO
 
 CUENTAS = {c["usuario_id"]: c for c in leer_cuentas_ficticias()}
 ADMIN = "68e45615-0412-5f7c-b9fa-0e88e6c0e4e0"
@@ -127,15 +127,14 @@ def test_la_cookie_es_host_httponly_lax_y_vence_a_las_12_horas(entorno):
     """CA-23."""
     r = entrar(entorno.api, ANALISTA_A)
     puestas = cookies_puestas(r)
-    sesion, csrf = puestas[COOKIE_SESION].lower(), puestas[COOKIE_CSRF].lower()
-    for cookie in (sesion, csrf):
-        assert "secure" in cookie and "path=/" in cookie and "samesite=lax" in cookie
-        assert "domain=" not in cookie, "una cookie __Host- no lleva Domain"
-        assert "max-age=43200" in cookie
-        vence = parsedate_to_datetime(re.search(r"expires=([^;]+)", cookie).group(1))
-        assert abs(vence - datetime.fromisoformat(r.json()["vence_en"])) < timedelta(seconds=2)
-    assert "httponly" in sesion
-    assert "httponly" not in csrf, "la interfaz lee el token CSRF para repetirlo"
+    assert set(puestas) == {COOKIE_SESION}, "una sola cookie: el token CSRF va en el cuerpo"
+    cookie = puestas[COOKIE_SESION].lower()
+    assert "secure" in cookie and "path=/" in cookie and "samesite=lax" in cookie and "httponly" in cookie
+    assert "domain=" not in cookie, "una cookie __Host- no lleva Domain"
+    assert "max-age=43200" in cookie
+    vence = parsedate_to_datetime(re.search(r"expires=([^;]+)", cookie).group(1))
+    assert abs(vence - datetime.fromisoformat(r.json()["vence_en"])) < timedelta(seconds=2)
+    assert r.json()["csrf"] and r.json()["csrf"] == entorno.api.get("/api/identidad/sesion").json()["csrf"]
     inicio = datetime.fromisoformat(r.json()["vence_en"]) - timedelta(hours=12)
     if entorno.backend == "json":
         assert inicio == entorno._reloj.ahora
@@ -248,9 +247,8 @@ def test_una_cookie_alterada_es_como_no_tener_sesion(entorno, alteracion):
 
 def test_cerrar_sesion_exige_csrf_e_invalida_la_cookie_en_el_servidor(entorno):
     """CA-24 y CL-8."""
-    entrar(entorno.api, ENTREGADOR)
+    csrf = entrar(entorno.api, ENTREGADOR).json()["csrf"]
     vieja = entorno.api.cookies.get(COOKIE_SESION)
-    csrf = entorno.api.cookies.get(COOKIE_CSRF)
     assert entorno.api.post("/api/identidad/sesion/cerrar").status_code == 403
     assert entorno.api.post("/api/identidad/sesion/cerrar", headers={"X-CSRF-Token": "x" + csrf}).status_code == 403
     assert entorno.api.get("/api/identidad/sesion").status_code == 200, "el rechazo no cambió nada"
@@ -258,7 +256,7 @@ def test_cerrar_sesion_exige_csrf_e_invalida_la_cookie_en_el_servidor(entorno):
     r = entorno.api.post("/api/identidad/sesion/cerrar", headers={"X-CSRF-Token": csrf})
     assert r.status_code == 204
     puestas = cookies_puestas(r)
-    assert "max-age=0" in puestas[COOKIE_SESION].lower() and "max-age=0" in puestas[COOKIE_CSRF].lower()
+    assert "max-age=0" in puestas[COOKIE_SESION].lower()
 
     entorno.api.cookies.clear()
     r = entorno.api.get("/api/identidad/sesion", cookies={COOKIE_SESION: vieja})
@@ -267,8 +265,7 @@ def test_cerrar_sesion_exige_csrf_e_invalida_la_cookie_en_el_servidor(entorno):
 
 
 def test_el_token_csrf_tambien_vale_en_un_formulario_sin_javascript(entorno):
-    entrar(entorno.api, COMERCIANTE)
-    csrf = entorno.api.cookies.get(COOKIE_CSRF)
+    csrf = entrar(entorno.api, COMERCIANTE).json()["csrf"]
     assert entorno.api.post("/api/identidad/sesion/cerrar", data={"csrf": "otro"}).status_code == 403
     assert entorno.api.post("/api/identidad/sesion/cerrar", data={"csrf": csrf}).status_code == 204
 
@@ -276,9 +273,8 @@ def test_el_token_csrf_tambien_vale_en_un_formulario_sin_javascript(entorno):
 def test_dos_dispositivos_conviven_y_cerrar_uno_no_cierra_el_otro(entorno):
     """CL-10."""
     with TestClient(entorno.api.app, base_url="https://testserver") as otro:
-        assert entrar(entorno.api, ANALISTA_B).status_code == 200
+        csrf = entrar(entorno.api, ANALISTA_B).json()["csrf"]
         assert entrar(otro, ANALISTA_B).status_code == 200
-        csrf = entorno.api.cookies.get(COOKIE_CSRF)
         assert entorno.api.post("/api/identidad/sesion/cerrar", headers={"X-CSRF-Token": csrf}).status_code == 204
         assert otro.get("/api/identidad/sesion").status_code == 200
 
@@ -328,3 +324,36 @@ def test_sin_sesion_ninguna_ruta_privada_entrega_datos(escribir_config):
 def test_en_production_no_hay_cuentas_ficticias(escribir_config):
     escribir_config(environment="production", seguridad__sesion_simulada=False)
     assert cuentas_ficticias() == []
+
+
+# ------------------------------------------------------- otro origen (ADR 0012)
+
+INTERFAZ = "https://hackathon.arkoiot.com"
+
+
+def test_desde_el_origen_de_la_interfaz_el_ciclo_completo_funciona_con_credenciales(escribir_config):
+    """La interfaz vive en otro origen: CORS con credenciales y CSRF por el cuerpo."""
+    escribir_config(cors__allowedOrigins=[INTERFAZ])
+    with TestClient(crear_app(), base_url="https://api.arkoiot.com") as api:
+        previa = api.options("/api/identidad/sesion/cerrar", headers={
+            "Origin": INTERFAZ, "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-csrf-token"})
+        assert previa.status_code == 204
+        assert previa.headers["access-control-allow-origin"] == INTERFAZ
+        assert previa.headers["access-control-allow-credentials"] == "true"
+        assert "x-csrf-token" in previa.headers["access-control-allow-headers"].lower()
+
+        r = api.post("/api/identidad/sesion", json=ingreso(ANALISTA_A),
+                     headers={"Origin": INTERFAZ, "Sec-Fetch-Site": "same-site"})
+        assert r.status_code == 200 and r.headers["access-control-allow-credentials"] == "true"
+        csrf = r.json()["csrf"]
+        assert api.get("/api/identidad/sesion", headers={"Origin": INTERFAZ}).json()["csrf"] == csrf
+        cerrar = api.post("/api/identidad/sesion/cerrar", headers={"Origin": INTERFAZ, "X-CSRF-Token": csrf})
+        assert cerrar.status_code == 204
+
+
+def test_un_origen_no_autorizado_no_recibe_permiso_cors(escribir_config):
+    escribir_config(cors__allowedOrigins=[INTERFAZ])
+    with TestClient(crear_app(), base_url="https://api.arkoiot.com") as api:
+        r = api.post("/api/identidad/sesion", json=ingreso(ANALISTA_A), headers={"Origin": "https://otro.example"})
+        assert "access-control-allow-origin" not in r.headers

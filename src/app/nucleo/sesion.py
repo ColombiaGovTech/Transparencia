@@ -4,16 +4,26 @@ Este es el único componente que decide quién hace una petición. Las rutas pid
 `claims_actuales` y nunca leen cookies ni cabeceras de identidad por su cuenta.
 
 Sesión real (issue #12)
-    El inicio de sesión deja dos cookies del mismo origen que la API:
+    El inicio de sesión deja una cookie en el host de la API:
 
     __Host-traza-sesion  token opaco y aleatorio. HttpOnly, Secure, SameSite=Lax,
                          Path=/ y vencimiento a las 12 horas (configurable).
                          La base guarda solo su HMAC con la llave de sesión, así
                          que una copia de la base no sirve para fabricar cookies.
-    __Host-traza-csrf    HMAC del token de sesión, legible por la interfaz. Toda
-                         petición que cambia algo (POST, PUT, PATCH, DELETE) debe
-                         repetirlo en la cabecera X-CSRF-Token o, en un formulario
-                         sin JavaScript, en el campo `csrf`. Si no coincide: 403.
+
+    Token CSRF: el HMAC del token de sesión. Llega en el cuerpo de la respuesta de
+    inicio de sesión y de GET /api/identidad/sesion (campo `csrf`), porque la
+    interfaz vive en otro origen (ADR 0012) y no puede leer cookies del host de la
+    API. La interfaz lo guarda en memoria y lo repite en la cabecera X-CSRF-Token
+    de toda petición que cambia algo (POST, PUT, PATCH, DELETE); un formulario sin
+    JavaScript servido por la API lo lleva en el campo `csrf`. Si no coincide: 403.
+
+    Topología (ADR 0012): la interfaz en hackathon.arkoiot.com llama con
+    `credentials: "include"` a api.arkoiot.com. Son el mismo sitio (arkoiot.com),
+    así que la cookie con SameSite=Lax viaja. Desde staging en *.pages.dev, que es
+    otro sitio, el navegador no la envía: allí se usa la sesión simulada hasta que
+    staging tenga un dominio bajo arkoiot.com. El CORS debe nombrar el origen de la
+    interfaz (no "*"), porque con "*" el navegador no envía credenciales.
 
     En cada petición los claims se recalculan en la base a partir de la cuenta y
     su membresía vigentes: una cuenta anulada pierde acceso en la siguiente
@@ -57,7 +67,6 @@ CABECERA_ORGANIZACION = "x-traza-organizacion"
 CABECERA_ROL = "x-traza-rol"
 
 COOKIE_SESION = "__Host-traza-sesion"
-COOKIE_CSRF = "__Host-traza-csrf"
 CABECERA_CSRF = "x-csrf-token"
 CAMPO_CSRF = "csrf"
 METODOS_SEGUROS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -263,14 +272,14 @@ def cerrar(request: Request) -> bool:
 def poner_cookies(response: Response, sesion: SesionIniciada, valor_cookie: str) -> None:
     """Recién abierta la sesión: Max-Age es la duración configurada y Expires, su vencimiento."""
     duracion = configuracion.acceso()["duracion_sesion_horas"] * 3600
-    comunes = {"max_age": duracion, "expires": sesion.vence_en, "path": "/", "secure": True, "samesite": "lax"}
-    response.set_cookie(COOKIE_SESION, valor_cookie, httponly=True, **comunes)
-    response.set_cookie(COOKIE_CSRF, sesion.csrf, httponly=False, **comunes)
+    response.set_cookie(
+        COOKIE_SESION, valor_cookie, max_age=duracion, expires=sesion.vence_en,
+        path="/", secure=True, httponly=True, samesite="lax",
+    )
 
 
 def quitar_cookies(response: Response) -> None:
-    for nombre, solo_http in ((COOKIE_SESION, True), (COOKIE_CSRF, False)):
-        response.delete_cookie(nombre, path="/", secure=True, httponly=solo_http, samesite="lax")
+    response.delete_cookie(COOKIE_SESION, path="/", secure=True, httponly=True, samesite="lax")
 
 
 # ------------------------------------------------------------------- CSRF
