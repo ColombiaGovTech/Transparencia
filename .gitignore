@@ -3,6 +3,7 @@ node_modules/
 
 # Build output
 frontend/dist/
+frontend-privado/dist/
 .next/
 api-build.tar.gz
 next-env.d.ts
