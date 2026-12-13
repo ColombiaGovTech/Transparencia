@@ -48,6 +48,10 @@ export default function Seguir() {
         Consulte el estado de su solicitud con el número que recibió al registrarse y su teléfono.
         No necesita crear una cuenta.
       </p>
+      <p className="mt-2 max-w-[48rem] text-sm text-secundario">
+        El número aparece al terminar el registro por chat, con la forma SOL-XXXXX-XXXXX. Si todavía no
+        se ha registrado, <a href="#/registro/chat">regístrese aquí</a>.
+      </p>
 
       <form className="mt-6 grid max-w-xl gap-4" onSubmit={consultar}>
         <Campo etiqueta="Número de solicitud" ayuda="Por ejemplo, SOL-7K3M9-Q2P4X.">
