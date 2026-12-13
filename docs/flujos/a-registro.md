@@ -45,6 +45,22 @@ Todos los canales llevan al mismo motor de registro, de modo que el resultado no
 - **Opcionales:** necesidades (catálogo cerrado: reparación del local, inventario o materia prima, equipos o herramientas, capital de trabajo), detalle libre breve (máx. 500) y documento de identidad (tipo y número, normalizado antes del seudónimo). Si se dejan vacíos, quedan vacíos en la base y no se inventan.
 - **Ubicación sin JavaScript:** en la web ligera el comerciante elige un barrio del catálogo por ciudad y escribe su dirección. Cada barrio tiene un punto de referencia ficticio de prueba que se usa únicamente para asignar la zona (malla hexagonal del observatorio) sin mostrar ese punto a ningún actor; la dirección escrita queda como dato del negocio. En chat web y WhatsApp, si llega un punto puntual (latitud/longitud), prevalece sobre el punto de referencia del barrio.
 
+### Identidad, seguridad y borrador del formulario web (issue [05] #13, deuda del #43)
+
+- La identidad sale de `nucleo.sesion.claims_actuales` (la sesión real o, fuera de production, la simulada); el formulario no lee cabeceras de identidad. Quien se registra por su cuenta no tiene sesión: el servidor le fija una identidad nueva de comerciante (identificador aleatorio) en la organización "Registro ciudadano", y el contrato de identidad deja allí su beneficiario, su membresía y su negocio. Ninguna entidad lo ve hasta que una lo toma.
+- El formulario abre con el aviso de tratamiento completo, con su versión, y dice que no envía nada a proveedores de voz ni de lenguaje. La aceptación se pide al final, en el resumen, y sin ella no se guarda nada.
+- El CSRF va atado al navegador. El formulario deja la cookie `__Host-traza-formulario` (HttpOnly, Secure, SameSite=Strict) y el token del HTML es el HMAC de su llave, de modo que un token copiado de otro navegador no sirve. Se rechaza además lo que llegue con `Sec-Fetch-Site` distinto de mismo origen o ninguno, o con un `Origin` que no sea el de la propia página. Sin cookies el formulario no se puede enviar.
+- El límite es de 20 envíos por minuto por la IP que entrega `nucleo.limite.ip_cliente`. Detrás de Nginx hay que configurar `red.cabecera_ip_cliente` y `red.proxies_confiables` en `appsettings`; sin ellos todos los visitantes comparten la IP del proxy y el cupo.
+- Entre el resumen y la confirmación el servidor guarda lo declarado y el hash de la clave. Al HTML solo viajan el token y un identificador aleatorio de 128 bits, que solo sirve con la cookie del mismo navegador. El borrador vive 30 minutos en la memoria del proceso (con tope), se descarta al corregir y al confirmar, y nunca guarda la clave en claro. Si venció, la persona vuelve a escribir sus datos.
+- El hash de la clave es el de `nucleo.credenciales` y el índice ciego del teléfono, el de `nucleo.seudonimo`, para que la cuenta que se cree después los encuentre sin recalcular. El scrypt corre en el pool de hilos con el cupo de `nucleo.limite`; si no hay cupo, el resumen responde 503 sin perder lo escrito.
+- El resultado de una confirmación se recuerda 30 minutos, sin nombre, teléfono ni documento. Un envío repetido recibe el mismo QR y la misma zona y no crea otro registro; dos envíos simultáneos con la misma clave se ordenan.
+
+Tres cosas dependen del núcleo o de identidad y siguen abiertas (pedidos al carril 1):
+
+- El formulario no abre sesión ni crea una cuenta de acceso. La cookie propia que decía "sesión iniciada" se retiró porque nada la validaba. El hash de la clave queda en el contacto cifrado, a la espera de una operación del núcleo que cree la cuenta con teléfono y clave y abra la sesión al confirmar.
+- El formulario exige el documento. El beneficiario real no existe sin seudónimo de documento; sin él, el formulario responde con un error junto al campo y no guarda nada. El documento opcional de esta página vuelve a ser posible cuando el núcleo admita beneficiarios sin documento.
+- No se detecta un documento ya registrado por otra persona en el registro ciudadano, porque quien se registra solo ve lo suyo. Hace falta una función con permisos propios o un índice único en esa organización.
+
 El canal conversacional recibe el registro del comerciante (texto, audio y la ubicación puntual de su negocio) y, fuera de él, solo notifica. La ubicación del entregador no pasa por él: va por la web móvil del entregador (flujo C). Mientras WhatsApp no esté aprobado, un aviso enviado por el chat web solo llega si el comerciante tiene la página abierta.
 
 ## Voz
