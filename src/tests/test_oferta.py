@@ -461,6 +461,7 @@ def test_anular_una_oferta_no_la_borra(almacen, personas):
     ("telefono", "3001234567"),          # un celular no es una línea institucional
     ("telefono", "12345"),
     ("correo", "sin-arroba"),
+    ("correo", "funcionaria.perez@gmail.com"),  # un correo personal no es institucional
     ("whatsapp", "6025551234"),
     ("web", "no es una url"),
     ("presencial", "aquí"),
@@ -578,3 +579,45 @@ def test_un_telefono_sin_evidencia_no_entra_al_esquema():
     assert esquema._oferta_coherente(fila) is not None
     fila |= {"contacto_evidencia": "https://www.bancoldex.com/es/contactenos", "contacto_fecha": "2026-12-13"}
     assert esquema._oferta_coherente(fila) is None
+
+
+@pytest.mark.postgres
+def test_la_migracion_completa_el_contacto_de_las_ofertas_ya_cargadas(base_pg):
+    """En staging las 58 ofertas existen antes de la 0003 y la semilla no sobrescribe: la migración
+    completa su contacto. Se ejecuta su mismo UPDATE sobre una copia con el contacto vacío."""
+    import json
+    import re
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parents[1]
+    sql_migracion = (raiz / "app/modulos/oferta/migraciones/0003_oferta_de_la_entidad.sql").read_text(encoding="utf-8")
+    bloque = re.search(r"UPDATE traza\.oferta o SET.*?;", sql_migracion, re.S).group(0)
+    semilla = {f["codigo"]: f for f in json.loads((raiz / "app/datos_simulados/ofertas.json").read_text(encoding="utf-8"))["filas"]}
+    campos = ("contacto_telefono", "contacto_correo", "contacto_alcance", "contacto_url_info", "contacto_evidencia", "contacto_fecha")
+    with base_pg.admin() as conn:
+        conn.execute("CREATE TEMP TABLE oferta_previa AS SELECT * FROM traza.oferta")
+        conn.execute("UPDATE oferta_previa SET " + ", ".join(f"{c} = NULL" for c in campos))
+        conn.execute(bloque.replace("UPDATE traza.oferta o", "UPDATE oferta_previa o"))
+        filas = conn.execute("SELECT codigo, " + ", ".join(campos) + " FROM oferta_previa").fetchall()
+    assert len(filas) == 58
+    for codigo, *valores in filas:
+        esperado = [semilla[codigo][c] for c in campos]
+        obtenido = [v.isoformat() if hasattr(v, "isoformat") else v for v in valores]
+        assert obtenido == esperado, codigo
+
+
+@pytest.mark.postgres
+def test_en_la_base_una_oferta_anulada_no_cambia(personas, base_pg):
+    from psycopg import errors
+
+    from app.nucleo import db
+
+    almacen = AlmacenPostgres(base_pg.pool)
+    creada = _crear(almacen, personas["entidad_a"])
+    with almacen.sesion(personas["entidad_a"]) as s:
+        contrato.anular_oferta(s, creada["codigo"], "Se corrige el monto")
+    for sentencia in ("UPDATE traza.oferta SET estado = 'cerrada' WHERE codigo = %s",
+                      "UPDATE traza.oferta SET anulado_en = NULL, anulado_por = NULL, anulado_motivo = NULL WHERE codigo = %s"):
+        with pytest.raises(errors.InsufficientPrivilege):
+            with db.transaccion(personas["entidad_a"], pool=base_pg.pool) as conn:
+                conn.execute(sentencia, (creada["codigo"],))

@@ -251,6 +251,8 @@ _URL = re.compile(r"^https?://[^\s/]+\.[^\s]+$", re.IGNORECASE)
 # Línea institucional: fija con indicativo (601 a 608 y 7 dígitos) o 01 8000. Un celular no.
 _LINEA = re.compile(r"^(60[1-8]\d{7}|018000\d{6})$")
 _CELULAR = re.compile(r"^3\d{9}$")
+# Dominios de correo personal: el contacto publicado es de la entidad (regla 4, nada público es personal).
+_CORREO_PERSONAL = frozenset({"gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "yahoo.es", "live.com", "icloud.com"})
 
 
 def _texto(datos: Mapping[str, Any], campo: str, *, obligatorio: bool = True, maximo: int = 1000) -> str | None:
@@ -289,6 +291,8 @@ def validar_contacto(canal: str, valor: str) -> str:
         digitos = digitos[2:]
     if canal == "correo" and not _CORREO.match(limpio):
         raise ValorInvalido("El correo de contacto no es válido.")
+    if canal == "correo" and limpio.lower().rsplit("@", 1)[-1] in _CORREO_PERSONAL:
+        raise ValorInvalido("El correo de contacto debe ser de la entidad, no un correo personal.")
     if canal == "web" and not _URL.match(limpio):
         raise ValorInvalido("El sitio de contacto debe ser una dirección web.")
     if canal == "telefono":

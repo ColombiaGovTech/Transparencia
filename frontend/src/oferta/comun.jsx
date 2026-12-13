@@ -57,6 +57,7 @@ const sitioDe = (url) => {
 function telefonoMarcable(texto) {
   const primero = String(texto).split("·")[0].replace(/\(gratuita\)/i, "");
   const d = primero.replace(/\D/g, "");
+  if (d.length < 7) return d; // línea corta nacional (por ejemplo, 195): se marca tal cual
   return d.startsWith("018000") ? d : `+57${d}`;
 }
 
