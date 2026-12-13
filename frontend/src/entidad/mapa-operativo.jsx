@@ -1,25 +1,147 @@
-// Mapa operativo de la entidad (marco del #14; el mapa es del #21).
-import { usarConsulta } from "../comun/usar-consulta.js";
+// Mapa operativo de la entidad (issue #21, Parte 1): las entregas de la organización en el punto
+// de su negocio, con su estado escrito, filtros por jornada y por grupo, y el resumen por
+// jornada. Se actualiza solo, sin recargar la página, con un sondeo cada 15 segundos (CA-7); el
+// flujo de eventos del servidor llega en la Parte 2. Todo sale de las rutas de lectura de la
+// API, bajo los permisos por fila: la entidad ve solo lo suyo (CA-1).
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { formatearFechaHora, formatearNumero } from "../comun/formato.js";
-import { Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
+import { usarConsulta } from "../comun/usar-consulta.js";
+import { Campo, Seleccion } from "../comun/ui/campo.jsx";
+import { cn } from "../comun/ui/cn.js";
+import { Aviso, Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { Encabezado } from "./encabezado.jsx";
-import { TEXTOS } from "./roles.js";
+import { filtrar, GRUPOS, INTERVALO_SONDEO_MS, resumenPorJornada, SIN_ENTREGAS, SIN_UBICACION, unir } from "./operativo-datos.js";
 
-export default function MapaOperativo() {
-  const { estado, datos, error, consultadoEn, recargar } = usarConsulta("/api/entregas/jornadas");
-  const activas = (datos?.datos ?? []).filter((j) => !j.anulado_en);
+const Mapa = lazy(() => import("./mapa-operativo-leaflet.jsx"));
+const RUTAS = {
+  entregas: "/api/entregas/entregas?incluir_anuladas=true",
+  negocios: "/api/registro/negocios",
+  jornadas: "/api/entregas/jornadas",
+};
+
+function usarSondeo(recargas) {
+  useEffect(() => {
+    const reloj = setInterval(() => {
+      if (document.visibilityState === "visible") recargas.forEach((r) => r());
+    }, INTERVALO_SONDEO_MS);
+    return () => clearInterval(reloj);
+  }, recargas); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+export default function MapaOperativoPagina() {
+  const entregas = usarConsulta(RUTAS.entregas);
+  const negocios = usarConsulta(RUTAS.negocios);
+  const jornadas = usarConsulta(RUTAS.jornadas);
+  usarSondeo([entregas.recargar, negocios.recargar, jornadas.recargar]);
+
+  const [jornadaId, setJornadaId] = useState("");
+  const [grupo, setGrupo] = useState("");
+  const [seleccion, setSeleccion] = useState(null);
+  const alSeleccionar = useCallback((id) => setSeleccion(id), []);
+
+  const listos = entregas.datos && negocios.datos && jornadas.datos;
+  const items = useMemo(
+    () => (listos ? unir({ entregas: entregas.datos.datos, negocios: negocios.datos.datos, jornadas: jornadas.datos.datos }) : []),
+    [listos, entregas.datos, negocios.datos, jornadas.datos],
+  );
+  const visibles = filtrar(items, { jornadaId, grupo });
+  const resumen = resumenPorJornada(items);
+  const error = entregas.error ?? negocios.error ?? jornadas.error;
+  const conJornadas = (jornadas.datos?.datos ?? []).filter((j) => !j.anulado_en);
+  const actualizado = entregas.consultadoEn;
+
   return (
     <section aria-labelledby="titulo-pagina">
       <Encabezado titulo="Mapa operativo" />
-      {estado === "cargando" && <Cargando mensaje="Cargando jornadas…" />}
-      {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} />}
-      {datos && estado !== "error" && activas.length === 0 && <Vacio>{TEXTOS.vacio}</Vacio>}
-      {estado !== "error" && activas.length > 0 && (
+      {!listos && !error && <Cargando mensaje="Cargando las entregas…" />}
+      {error && !listos && <ErrorDeCarga error={error} alReintentar={() => { entregas.recargar(); negocios.recargar(); jornadas.recargar(); }} />}
+      {error && listos && <Aviso titulo="No se pudo actualizar. Se muestra la última consulta." tono="alarma" rol="alert" />}
+
+      {listos && items.length === 0 && <Vacio>{SIN_ENTREGAS}</Vacio>}
+      {listos && items.length > 0 && (
         <>
-          <p>
-            {formatearNumero(activas.length)} {activas.length === 1 ? "jornada registrada" : "jornadas registradas"} en la organización. El mapa de sus entregas se agrega en esta pantalla.
+          <p className="text-sm text-secundario" aria-live="polite">
+            Se actualiza solo cada 15 segundos. Última consulta: {formatearFechaHora(actualizado)} (hora de Bogotá).
           </p>
-          <Procedencia>Fuente: API de TRAZA, GET /api/entregas/jornadas. Datos ficticios. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).</Procedencia>
+          <div className="my-4 grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
+            <Campo etiqueta="Jornada">
+              {(p) => (
+                <Seleccion {...p} value={jornadaId} onChange={(e) => setJornadaId(e.target.value)}>
+                  <option value="">Todas las jornadas</option>
+                  {conJornadas.map((j) => <option key={j.id} value={j.id}>{j.nombre ?? "Jornada"} · {j.zona_codigo ?? "sin zona"}</option>)}
+                </Seleccion>
+              )}
+            </Campo>
+            <Campo etiqueta="Grupo de entregas">
+              {(p) => (
+                <Seleccion {...p} value={grupo} onChange={(e) => setGrupo(e.target.value)}>
+                  <option value="">Todos los grupos</option>
+                  {GRUPOS.map((g) => <option key={g.clave} value={g.clave}>{g.titulo}</option>)}
+                </Seleccion>
+              )}
+            </Campo>
+          </div>
+
+          <h2 className="mt-2">Resumen por jornada</h2>
+          <div className="overflow-x-auto" role="region" aria-label="Resumen por jornada" tabIndex={0}>
+            <table className="w-full border-collapse text-sm">
+              <caption className="sr-only">Entregas de cada jornada por grupo</caption>
+              <thead>
+                <tr className="border-b border-tinta text-xs uppercase tracking-wider">
+                  <th scope="col" className="px-2 py-3 text-left font-semibold">Jornada</th>
+                  <th scope="col" className="px-2 py-3 text-left font-semibold">Zona</th>
+                  {GRUPOS.map((g) => <th key={g.clave} scope="col" className="px-2 py-3 text-right font-semibold">{g.titulo}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {resumen.map((r) => (
+                  <tr key={r.jornadaId} className={cn("border-b border-regla", r.jornadaId === jornadaId && "bg-hundido font-semibold")}>
+                    <th scope="row" className="px-2 py-2 text-left font-normal">{r.jornada}</th>
+                    <td className="px-2 py-2">{r.zona ?? "sin dato"}</td>
+                    {GRUPOS.map((g) => <td key={g.clave} className="cifras px-2 py-2 text-right">{formatearNumero(r[g.clave])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="mt-6">
+            <Suspense fallback={<Cargando mensaje="Cargando el mapa…" />}>
+              <Mapa items={visibles} seleccion={seleccion} alSeleccionar={alSeleccionar} />
+            </Suspense>
+          </div>
+
+          <h2>Entregas ({formatearNumero(visibles.length)})</h2>
+          <div className="overflow-x-auto" role="region" aria-label="Lista de entregas" tabIndex={0}>
+            <table className="w-full border-collapse text-sm">
+              <caption className="sr-only">Entregas del filtro, con su estado</caption>
+              <thead>
+                <tr className="border-b border-tinta text-xs uppercase tracking-wider">
+                  <th scope="col" className="px-2 py-3 text-left font-semibold">Estado</th>
+                  <th scope="col" className="px-2 py-3 text-left font-semibold">Negocio</th>
+                  <th scope="col" className="px-2 py-3 text-left font-semibold">Jornada</th>
+                  <th scope="col" className="px-2 py-3 text-left font-semibold">Ubicación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibles.map((x) => (
+                  <tr key={x.id} aria-current={seleccion === x.id || undefined} className={cn("border-b border-regla", seleccion === x.id && "bg-hundido font-semibold")}>
+                    <td className={cn("px-2 py-1", x.grupo === "fallidas" && "text-alarma")}>
+                      <button type="button" className="min-h-11 cursor-pointer text-left underline underline-offset-4" onClick={() => setSeleccion(x.id)}>
+                        {x.etiqueta}
+                      </button>
+                    </td>
+                    <td className="px-2 py-1">{x.negocio ?? "sin dato"}</td>
+                    <td className="px-2 py-1">{x.jornada}</td>
+                    <td className="px-2 py-1">{x.punto ? "En el mapa" : SIN_UBICACION}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Procedencia>
+            Fuente: API de TRAZA, GET {RUTAS.entregas}, {RUTAS.negocios} y {RUTAS.jornadas}. Datos ficticios. Consultado el {formatearFechaHora(actualizado)} (hora de Bogotá). Mapa: © colaboradores de OpenStreetMap.
+          </Procedencia>
         </>
       )}
     </section>
