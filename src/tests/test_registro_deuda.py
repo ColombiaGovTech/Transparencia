@@ -25,6 +25,7 @@ from app.modulos.registro import contrato as registro_contrato
 from app.modulos.registro.borradores import BorradoresDelServidor, es_identificador
 from app.nucleo import credenciales, datos, seudonimo
 from app.nucleo.claims import ROL_COMERCIANTE, Claims
+from app.nucleo.datos.protocolo import NoEncontrado
 
 from . import test_sesion
 from .test_registro import (
@@ -732,3 +733,57 @@ def test_la_llave_de_firma_sale_de_la_version_activa_del_bloque_seudonimo():
     activa, todas = configuracion.llaves("seudonimo")
     esperada = seguridad.hmac.new(todas[activa], b"traza/registro/csrf", seguridad.hashlib.sha256).digest()
     assert seguridad._llave_firma(b"csrf") == esperada
+
+
+# ------------------------------------------------------------------ registrar_negocio solo para un beneficiario que se ve
+
+def _negocios_de(claims: Claims, beneficiario_id: str) -> list:
+    with datos.sesion(claims) as s:
+        return registro_contrato.listar_negocios(s, uuid.UUID(beneficiario_id))
+
+
+def test_una_entidad_no_registra_un_negocio_a_un_beneficiario_de_otra(personas, ids):
+    """Pedro es del padrón de la Fundación: la Alcaldía no lo ve y no le puede colgar un negocio."""
+    antes = _negocios_de(personas["entidad_b"], ids.pedro)
+    with pytest.raises(NoEncontrado):
+        with datos.sesion(personas["entidad_a"]) as s:
+            registro_contrato.registrar_negocio(
+                s, beneficiario_id=uuid.UUID(ids.pedro), nombre="Local que no le toca (FICTICIO)"
+            )
+    assert _negocios_de(personas["entidad_b"], ids.pedro) == antes  # nada quedó guardado
+
+
+def test_ajeno_inexistente_y_anulado_dan_la_misma_respuesta(personas, ids):
+    """La respuesta no dice cuál de los tres casos es: no sirve para averiguar quién está registrado."""
+    with datos.sesion(personas["entidad_a"]) as s:
+        s.repo("identidad").anular("beneficiario", ids.marta, "anulación de prueba (FICTICIO)")
+    mensajes = set()
+    for beneficiario_id in (ids.pedro, str(uuid.uuid4()), ids.marta, ids.ciudadano1):
+        with pytest.raises(NoEncontrado) as error:
+            with datos.sesion(personas["entidad_a"]) as s:
+                registro_contrato.registrar_negocio(
+                    s, beneficiario_id=uuid.UUID(beneficiario_id), nombre="Local sin dueño visible (FICTICIO)"
+                )
+        mensajes.add(str(error.value))
+    assert mensajes == {registro_contrato.MENSAJE_BENEFICIARIO_NO_DISPONIBLE}
+
+
+def test_un_comerciante_no_registra_un_negocio_a_nombre_de_otra_persona(personas, ids):
+    with pytest.raises(NoEncontrado):
+        with datos.sesion(personas["comerciante_a"]) as s:  # Juan intenta con el beneficiario de Marta
+            registro_contrato.registrar_negocio(
+                s, beneficiario_id=uuid.UUID(ids.marta), nombre="Local de otra persona (FICTICIO)"
+            )
+    with datos.sesion(personas["comerciante_a"]) as s:  # y con el suyo sí puede
+        propio = registro_contrato.registrar_negocio(
+            s, beneficiario_id=uuid.UUID(ids.juan), nombre="Segundo local de Juan (FICTICIO)"
+        )
+    assert propio["beneficiario_id"] == ids.juan
+
+
+def test_la_entidad_sigue_registrando_negocios_de_su_propio_padron(personas, ids):
+    with datos.sesion(personas["entidad_a"]) as s:
+        fila = registro_contrato.registrar_negocio(
+            s, beneficiario_id=uuid.UUID(ids.juan), nombre="Local del padrón propio (FICTICIO)"
+        )
+    assert fila["beneficiario_id"] == ids.juan and fila["organizacion_id"] == str(personas["entidad_a"].organizacion_id)

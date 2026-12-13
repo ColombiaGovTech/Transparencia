@@ -282,7 +282,7 @@ Puntos que quedan abiertos, para Efraín y para los issues dueños:
 - Una entidad que no conoce a la persona no recibe señal y no puede descubrir su registro. Es la consecuencia de la regla (nadie recorre el registro ciudadano), pero deja sin candidatos de jornada a quienes solo se registraron por su cuenta. El guion de demo lo resuelve dándole a la Alcaldía el identificador de Juan; hace falta decidir una vía real (por ejemplo, que la persona comparta su QR con la entidad).
 - Con PostgreSQL la señal no devuelve nada hasta que el issue #16 la entregue como función SECURITY DEFINER (como `nucleo/cruce.py`); la toma y sus políticas ya son reales en los dos backends.
 - El comerciante crea su propia membresía en el registro ciudadano al registrarse (política nueva, solo para él mismo y solo allí). Si la regla de que solo el admin crea cuentas (#47, CA-27) debe cubrir también esta membresía, la crearía una función con permisos propios al registrar, en vez de la política.
-- `registro.registrar_negocio` (real, #39) no comprueba que el beneficiario sea visible para quien registra.** Una entidad que conozca el identificador de un beneficiario ajeno puede crear un negocio apuntando a él. No se cambió por ser una función real de otro carril.
+- `registro.registrar_negocio` (real, #39) comprueba, desde el #43, que el beneficiario sea visible para quien registra: uno de otra organización, uno anulado y uno que no existe reciben el mismo `NoEncontrado`, así que la respuesta no sirve para averiguar quién está registrado. La comprobación es de la función; la política de `negocio` en SQL no la exige por sí sola, y como la llave foránea no pasa por RLS, esa defensa en la base queda para el carril dueño de la tabla.
 
 ### Concesión de lectura entre entidades
 
