@@ -40,14 +40,12 @@ jobs:
           TS=$(date -u +%Y%m%dT%H%M%S)
 
           mkdir -p "${ROOT}/backups"
-          pg_dump "${ADMIN_URL}" -Fc -f "${ROOT}/backups/traza-production-antes-limpieza-${TS}.dump"
-          echo "Respaldo: ${ROOT}/backups/traza-production-antes-limpieza-${TS}.dump"
-
           cd "${SRC}"
           APPSETTINGS_PATH="${ROOT}/appsettings.json" \
-          ADMIN_URL="${ADMIN_URL}" ADMIN_CLAVE="${ADMIN_CLAVE}" \
+          ADMIN_URL="${ADMIN_URL}" ADMIN_CLAVE="${ADMIN_CLAVE}" RESPALDO="${ROOT}/backups/traza-production-antes-limpieza-${TS}.dump" \
           "${ROOT}/venv/bin/python" - <<'PY'
           import os
+          import subprocess
           import uuid
 
           import psycopg
@@ -57,29 +55,46 @@ jobs:
 
           url = os.environ["ADMIN_URL"]
           clave = os.environ["ADMIN_CLAVE"]
+          respaldo = os.environ["RESPALDO"]
           email = "admin@alcaldiadecali.gov.co"
 
-          # 1) Base limpia: se vacían las tablas de traza menos el registro de migraciones.
-          with psycopg.connect(url) as conn:
-              tablas = [
-                  r[0]
+          def tablas(conn):
+              return [
+                  (r[0], r[1])
                   for r in conn.execute(
-                      "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                      "SELECT c.relname, c.relforcerowsecurity FROM pg_class c"
+                      " JOIN pg_namespace n ON n.oid = c.relnamespace"
                       " WHERE n.nspname = 'traza' AND c.relkind = 'r' AND c.relname <> 'migracion_aplicada'"
                       " ORDER BY c.relname"
                   ).fetchall()
               ]
-              for tabla in tablas:
-                  conn.execute(f'TRUNCATE TABLE traza."{tabla}" RESTART IDENTITY CASCADE')
-              conn.commit()
-          print(f"tablas vaciadas: {len(tablas)}")
 
-          # 2) Semilla: deja datos completos para que el portal se vea operativo.
+          def aplicar(conn, nombre, forzar):
+              conn.execute(
+                  f'ALTER TABLE traza."{nombre}" {"FORCE" if forzar else "NO FORCE"} ROW LEVEL SECURITY'
+              )
+
+          # 1) Respaldo completo. FORCE RLS impide a pg_dump leer: se desactiva un momento.
+          with psycopg.connect(url, autocommit=True) as conn:
+              original = tablas(conn)
+              for nombre, _ in original:
+                  aplicar(conn, nombre, False)
+          subprocess.run(["pg_dump", url, "-Fc", "-f", respaldo], check=True)
+          print(f"Respaldo: {respaldo}")
+
+          # 2) Base limpia.
+          with psycopg.connect(url) as conn:
+              for nombre, _ in original:
+                  conn.execute(f'TRUNCATE TABLE traza."{nombre}" RESTART IDENTITY CASCADE')
+              conn.commit()
+          print(f"tablas vaciadas: {len(original)}")
+
+          # 3) Semilla: datos completos para que el portal se vea operativo.
           codigo = semilla.main([])
           if codigo != 0:
               raise SystemExit(f"La semilla falló con código {codigo}.")
 
-          # 3) Nombres sin la marca de ficticio y cuenta del administrador.
+          # 4) Nombres sin la marca de ficticio y cuenta del administrador.
           indice, version = seudonimo.indice_ciego("correo", email)
           hash_clave = credenciales.hash_clave(clave)
           with psycopg.connect(url) as conn:
@@ -125,13 +140,19 @@ jobs:
                           " WHERE usuario_id = %s AND organizacion_id = %s",
                           (usuario_id, organizacion_id),
                       )
-                  conn.execute("ALTER TABLE traza.cuenta_acceso NO FORCE ROW LEVEL SECURITY")
+                  aplicar(conn, "cuenta_acceso", False)
                   creada = postgres_store.crear_cuenta_acceso(
                       conn, usuario_id=str(usuario_id), tipo="correo", indice=indice,
                       version_indice=version, hash_clave=hash_clave,
                   )
-                  conn.execute("ALTER TABLE traza.cuenta_acceso FORCE ROW LEVEL SECURITY")
+                  aplicar(conn, "cuenta_acceso", True)
           print(f"admin {email} en {usuario_id} (cuenta {'creada' if creada else 'ya existía'})")
+
+          # 5) Se restaura FORCE RLS como estaba.
+          with psycopg.connect(url, autocommit=True) as conn:
+              for nombre, forzado in original:
+                  aplicar(conn, nombre, forzado)
+          print("RLS restaurado")
           PY
           REMOTE
 
