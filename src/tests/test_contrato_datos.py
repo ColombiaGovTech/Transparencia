@@ -68,7 +68,7 @@ def beneficiario_nuevo(org: str, **extra) -> dict:
 # Los tres registros ciudadanos de la semilla no los ve ninguna entidad por defecto; la Fundación
 # tiene tomado uno (con su negocio), así que ve cuatro beneficiarios y cuatro negocios, y la
 # membresía de comerciante que ese registro trajo a la Fundación (tres membresías en total).
-_ENTIDAD_A = {"organizacion": 1, "usuario_organizacion": 6, "entregador": 3, "beneficiario": 35, "negocio": 39,
+_ENTIDAD_A = {"organizacion": 1, "usuario_organizacion": 7, "entregador": 3, "beneficiario": 35, "negocio": 39,
               "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 7, "toma_registro": 0, "identificador_qr": 0}
 CONTEOS = {
     "entidad_a": _ENTIDAD_A,
