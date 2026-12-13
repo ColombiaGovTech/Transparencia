@@ -8,6 +8,8 @@ export default {
   publica: true,
   paginas: [
     { ruta: "cifras", titulo: "Inicio", endpoint: "/api/observatorio/cifras", cargar: () => import("./cifras.jsx") },
+    // Denuncia de irregularidades (demostración: no guarda ni envía nada). Se llega desde el botón del inicio.
+    { ruta: "denuncia", titulo: "Denunciar una irregularidad", endpoint: "/api/health", enMenu: false, cargar: () => import("./denuncia.jsx") },
     { ruta: "estado", titulo: "Estado de la API", endpoint: "/api/health", enMenu: false, cargar: () => import("./estado.jsx") }, // técnica: la dirección funciona, el menú no la ofrece
   ],
 };
