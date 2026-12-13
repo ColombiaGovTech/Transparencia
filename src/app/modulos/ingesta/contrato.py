@@ -9,6 +9,7 @@ from ...nucleo.datos.protocolo import Fila, Sesion
 ISSUE = 9
 
 
+# Imports a source archive through the public module contract.
 def importar_archivo(
     sesion: Sesion, *, nombre_archivo: str, contenido: bytes, certeza_fuente: float
 ) -> UUID:
@@ -20,6 +21,7 @@ def importar_archivo(
     raise NotImplementedError("Lo implementa el issue 9 (ingesta).")
 
 
+# Returns help records associated with the requested source.
 def registros_de_ayuda_de(sesion: Sesion, beneficiario_id: UUID) -> list[Fila]:
     """Registros de ayuda vinculados a un beneficiario, con su fuente y su certeza."""
     raise NotImplementedError("Lo implementa el issue 9 (ingesta).")
