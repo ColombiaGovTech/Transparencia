@@ -388,3 +388,50 @@ def test_sin_clave_no_se_entra_con_telefono_y_clave(entorno, personas):
     entorno.api.cookies.clear()
     r = entorno.api.post("/api/identidad/sesion", json={"tipo": "telefono", "identificador": TELEFONO, "clave": "258147"})
     assert r.status_code == 401 and r.json()["detail"] == MENSAJE_RECHAZO
+
+
+# ----------------------------------------------- registro ciudadano tomado por una entidad
+
+def test_una_entidad_que_toma_un_registro_ciudadano_puede_emitirle_el_enlace_al_comerciante(entorno, personas, ids):
+    """Tomar un registro ciudadano pasa la cuenta del comerciante a la entidad (issue #12).
+
+    El enlace exige una membresía vigente de comerciante en la organización de quien lo emite y el
+    beneficiario, con el teléfono, visible para esa entidad. Antes de tomar no se cumple ninguna; al
+    tomar, la membresía del registro ciudadano se anula y se crea una en la entidad.
+    """
+    from app.modulos.registro import contrato as registro
+    from app.nucleo.claims import Claims
+
+    usuario = uuid.uuid4()
+    entidad = personas["entidad_a"]
+    with datos.sesion(Claims(usuario, personas["comerciante_a"].organizacion_id, "comerciante")) as s:
+        creado = registro.registrar_comerciante(
+            s, tipo_documento="CC", numero_documento=str(10**9 + uuid.uuid4().int % 10**8),
+            contacto={"nombre": "Rosa Ciudadana (FICTICIO)", "telefono": TELEFONO},
+            negocio={"nombre": "Local ciudadano (FICTICIO)"}, acepta_tratamiento=True, canal="chat")
+    assert creado["organizacion_id"] == ids.org_ciudadana
+
+    with pytest.raises(sesion_nucleo.EnlaceNoEmitido):  # ni lo ve ni es suyo
+        emitir(personas, str(usuario))
+
+    with datos.sesion(entidad) as s:
+        contrato.tomar_registro(s, uuid.UUID(creado["beneficiario_id"]), "Figura en el censo de afectados (FICTICIO)")
+    with datos.sesion(entidad) as s:  # sin repetir la toma: la membresía ya es de la entidad
+        vigentes = [m for m in s.repo("identidad").listar("usuario_organizacion") if m["usuario_id"] == str(usuario)]
+        assert [(m["rol"], m["organizacion_id"]) for m in vigentes] == [("comerciante", ids.org_a)]
+
+    enlace = emitir(personas, str(usuario))  # sin EnlaceNoEmitido
+    assert enlace.telefono == TELEFONO and enlace.valor
+
+    r = usar(entorno.api, enlace.valor)
+    assert r.status_code == 200, r.text
+    cuerpo = r.json()
+    assert (cuerpo["usuario_id"], cuerpo["rol"], cuerpo["organizacion_id"]) == (str(usuario), "comerciante", ids.org_a)
+    assert cuerpo["debe_crear_clave"] is True
+    # El registro del registro ciudadano quedó donde estaba y la membresía anulada dice quién y por qué.
+    with datos.sesion(Claims(usuario, uuid.UUID(ids.org_a), "comerciante")) as s:
+        todas = s.repo("identidad").listar("usuario_organizacion", filtros={"usuario_id": str(usuario)}, incluir_anuladas=True)
+        vieja = next(m for m in todas if m["organizacion_id"] == ids.org_ciudadana)
+        assert vieja["anulado_por"] == str(entidad.usuario_id)
+        assert vieja["anulado_motivo"] == "tomado por Alcaldía Ficticia de Cali (FICTICIO)"
+        assert len(todas) == 2

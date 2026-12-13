@@ -181,13 +181,13 @@ def test_el_nucleo_no_importa_modulos():
 # ----------------------------------------------------- forma de cada módulo
 
 NUMEROS_DE_ISSUE = {
-    "identidad": {3},
-    "registro": {5, 6, 7},
-    "ingesta": {9},
-    "conciliacion": {10},
-    "puntaje": {11},
-    "entregas": {12, 13},
-    "observatorio": {14},
+    "identidad": {12, 24},
+    "registro": {13, 23},
+    "ingesta": {15},
+    "conciliacion": {16},
+    "puntaje": {17},
+    "entregas": {18, 19, 25},
+    "observatorio": {20},
 }
 
 
@@ -228,3 +228,30 @@ def test_el_contrato_tiene_tipos_docstring_y_el_issue_que_lo_implementa(modulo):
             mensaje = ast.literal_eval(pendiente.exc.args[0])
             numeros = {int(n) for n in re.findall(r"\b(\d+)\b", mensaje)}
             assert numeros & NUMEROS_DE_ISSUE[modulo], f"{modulo}.{f.name}: el mensaje no nombra su issue ({mensaje})"
+
+
+# ------------------------------------------------ lo simulado lleva su marca
+
+# Funciones que ya son reales: leen tablas del núcleo, sin simulación.
+REALES = {
+    "auditoria": None,  # todo el módulo
+    "identidad": {"obtener_organizacion", "emitir_enlace_de_acceso"},
+    "registro": {"registrar_negocio", "listar_negocios", "conteos_por_zona"},  # reales desde el #39
+    "observatorio": {"listar_zonas", "obtener_zona"},
+}
+MARCA = re.compile(r"^# SIMULADO: lo reemplaza el issue #(\d+)$")
+
+
+@pytest.mark.parametrize("modulo", MODULOS)
+def test_toda_funcion_simulada_dice_que_issue_la_reemplaza(modulo):
+    """Cada función pública del contrato es real, lanza NotImplementedError con su issue o lleva
+    `# SIMULADO: lo reemplaza el issue #N` justo encima, con N uno de los issues del módulo."""
+    ruta = APP / "modulos" / modulo / "contrato.py"
+    lineas = ruta.read_text(encoding="utf-8").splitlines()
+    for f in _funciones_publicas(ruta):
+        reales = REALES.get(modulo, set())
+        if reales is None or f.name in reales or _lanza_no_implementado(f) is not None:
+            continue
+        marca = MARCA.match(lineas[f.lineno - 2].strip()) if f.lineno >= 2 else None
+        assert marca, f"{modulo}.{f.name}: falta '# SIMULADO: lo reemplaza el issue #N' encima de la función"
+        assert int(marca.group(1)) in NUMEROS_DE_ISSUE[modulo], f"{modulo}.{f.name}: el issue #{marca.group(1)} no es de {modulo}"

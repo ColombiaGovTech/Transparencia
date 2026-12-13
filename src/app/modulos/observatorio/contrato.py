@@ -1,16 +1,27 @@
-"""Contrato público del módulo observatorio (issue 14).
+"""Contrato público del módulo observatorio (issues 14 y 20).
 
 Las zonas son celdas hexagonales con identificador estable; la geometría no lleva
 cifras. Leerlas ya está implementado porque la tabla es del núcleo.
+
+El corte público lo simula `_calculo.py`: cifras por zona con el mínimo de 5 personas
+distintas del ADR 0008, supresión secundaria y la prueba de reidentificación por
+diferencia antes de publicar. Recorre las organizaciones una por una con
+`nucleo.simulacion` y lee cada módulo por su contrato; solo guarda en memoria el último
+corte válido. El real lo calcula la base y lo guarda en una tabla propia.
 """
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any
+from uuid import UUID
 
+from ...nucleo import simulacion
 from ...nucleo.datos.protocolo import Fila, Sesion
+from . import _calculo
 
-ISSUE = 14
+ISSUES = (14, 20)
+VERSION_DEL_CORTE = "simulado-1"
 
 
 def listar_zonas(sesion: Sesion) -> list[Fila]:
@@ -23,11 +34,95 @@ def obtener_zona(sesion: Sesion, codigo: str) -> Fila | None:
     return sesion.repo("observatorio").obtener("zona", codigo)
 
 
+def _hechos(sesion: Sesion) -> dict[str, Any]:
+    """Reduce los datos de cada organización a pares (zona, persona), sin nombre ni documento.
+
+    La persona es el seudónimo del documento: dos filas de la misma persona en dos entidades
+    cuentan una vez. El corte público no depende de quién lo pide: por eso las zonas salen de
+    la primera organización y no de la sesión, que puede ser pública (sin claims).
+    """
+    from ..entregas import contrato as entregas  # imports perezosos: registro y entregas también leen zonas
+    from ..identidad import contrato as identidad
+    from ..registro import contrato as registro
+
+    zonas: dict[str, str] = {}
+    negocios: dict[str, tuple[str, str]] = {}  # por id: lo del registro ciudadano lo ven todas las entidades
+    con_entrega_confirmada: set[str] = set()
+    entregas_hechas: list[tuple[str, str, str]] = []
+    for _, s in simulacion.sesiones_por_organizacion(sesion):
+        zonas = zonas or {z["codigo"]: z["ciudad"] for z in listar_zonas(s)}
+        persona = {b["id"]: f"{b['seudonimo_documento']}|{b['version_llave']}" for b in identidad.listar_beneficiarios(s)}
+        for b_id, quien in persona.items():
+            for n in registro.listar_negocios(s, UUID(b_id)):
+                if n["zona_codigo"]:
+                    negocios[n["id"]] = (n["zona_codigo"], quien)
+        for e in entregas.listar_entregas(s):
+            jornada = entregas.obtener_jornada(s, e["jornada_id"])
+            grupo = _calculo.GRUPOS_DE_ENTREGA.get(e["estado"])
+            if jornada is None or grupo is None or e["beneficiario_id"] not in persona:
+                continue
+            entregas_hechas.append((jornada["zona_codigo"], grupo, persona[e["beneficiario_id"]]))
+            if e["estado"] == "confirmada":
+                con_entrega_confirmada.add(persona[e["beneficiario_id"]])
+    pares = list(negocios.values())
+    atendidas = {(z, p) for z, p in pares if p in con_entrega_confirmada}
+    return {"zonas": zonas, "negocios": pares, "atendidas": atendidas, "entregas": entregas_hechas}
+
+
+def _publicar(sesion: Sesion) -> dict[str, Any]:
+    corte = _calculo.calcular(**_hechos(sesion))
+    problemas = _calculo.verificar(corte)
+    repo = sesion.repo("observatorio")
+    if problemas:
+        # Si la prueba falla no se publica: queda el último corte válido y el fallo en la auditoría.
+        repo.auditar("corte.rechazado", "corte", None, {"problemas": problemas})
+        return {"publicado": False, "problemas": problemas, "corte": simulacion.ultimo_corte}
+    corte = {
+        "version": VERSION_DEL_CORTE,
+        "generado_en": datetime.now(timezone.utc).isoformat(),
+        **corte,
+    }
+    simulacion.guardar_corte(corte)
+    repo.auditar("corte.publicar", "corte", None, {"k": corte["k"], "zonas": len(corte["zonas"])})
+    return {"publicado": True, "problemas": [], "corte": corte}
+
+
+# SIMULADO: lo reemplaza el issue #20
 def publicar_corte(sesion: Sesion) -> dict[str, Any]:
-    """Calcula en la base las cifras por zona con k >= 5 y supresión secundaria, y guarda el corte."""
-    raise NotImplementedError("Lo implementa el issue 14 (observatorio).")
+    """Calcula en la base las cifras por zona con k >= 5 y supresión secundaria, y guarda el corte.
+
+    Devuelve {"publicado", "problemas", "corte"}. Si la prueba de reidentificación por
+    diferencia encuentra algo, no publica y deja el último corte válido. Lo ordena una
+    entidad; lo que se publica no lleva datos personales ni coordenadas exactas.
+    """
+    simulacion.exigir_operador(sesion, "Publicar el corte")
+    return _publicar(sesion)
 
 
+# SIMULADO: lo reemplaza el issue #20
+def ultimo_corte(sesion: Sesion) -> dict[str, Any]:
+    """El corte público vigente completo: versión, hora, k, cifras por zona y total por ciudad.
+
+    Lo puede pedir cualquier sesión autenticada, porque solo trae agregados. Si todavía no
+    se publicó ninguno, publica el primero.
+    """
+    with simulacion.lock:
+        corte = simulacion.ultimo_corte
+    if corte is None:
+        corte = _publicar(sesion)["corte"]
+    return corte
+
+
+# SIMULADO: lo reemplaza el issue #20
 def cifras_por_zona(sesion: Sesion) -> list[dict[str, Any]]:
-    """Corte público vigente. Nunca incluye datos personales ni coordenadas exactas."""
-    raise NotImplementedError("Lo implementa el issue 14 (observatorio).")
+    """Corte público vigente. Nunca incluye datos personales ni coordenadas exactas.
+
+    Una fila por zona con `zona_codigo`, `ciudad` y una cifra por métrica de `_calculo.METRICAS`:
+    el número, "menos de 5" (primaria) o "reservado" (supresión secundaria o de complemento).
+    Funciona con una sesión pública, sin claims.
+    """
+    return [
+        {"zona_codigo": z["zona_codigo"], "ciudad": z["ciudad"],
+         **{m: (c["valor"] if c["valor"] is not None else c["etiqueta"]) for m, c in z["cifras"].items()}}
+        for z in ultimo_corte(sesion)["zonas"]
+    ]

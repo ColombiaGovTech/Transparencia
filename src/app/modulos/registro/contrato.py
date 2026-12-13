@@ -1,14 +1,21 @@
-"""Contrato público del módulo registro (issues 05 a 07)."""
+"""Contrato público del módulo registro (issues 05 a 07, 13 y 23).
+
+`registrar_negocio`, `listar_negocios` y `conteos_por_zona` son reales (#39). Las funciones
+marcadas `# SIMULADO` son implementaciones de referencia sobre las tablas del núcleo: el carril
+dueño las reemplaza sin cambiar la firma (ver docs/desarrollo/contratos.md).
+"""
 
 from __future__ import annotations
 
 from typing import Any
 from uuid import UUID
 
+from ...nucleo.claims import ROL_COMERCIANTE
+from ...nucleo.datos.protocolo import ErrorDeDatos, Fila, Prohibido, Sesion, ValorInvalido
+from ..identidad import contrato as identidad
 from ..observatorio import contrato as observatorio
-from ...nucleo.datos.protocolo import ErrorDeDatos, Fila, Sesion, ValorInvalido
 
-ISSUES = (5, 6, 7)
+ISSUES = (5, 6, 7, 13, 23)
 
 
 def _punto_en_anillo(lon: float, lat: float, anillo: list[list[float]]) -> bool:
@@ -91,7 +98,10 @@ def registrar_negocio(
         raise ValorInvalido("El nombre del negocio es obligatorio.")
     actividad_limpia = actividad.strip() if isinstance(actividad, str) and actividad.strip() else None
     zona_codigo = _resolver_zona(sesion, ubicacion)
-    org_id = sesion.claims.organizacion_id
+    org_id: UUID | str | None = sesion.claims.organizacion_id
+    if sesion.claims.rol == ROL_COMERCIANTE:
+        # El negocio de quien se registró por su cuenta vive en el registro ciudadano, junto a su beneficiario.
+        org_id = sesion.organizacion_ciudadana()
     if org_id is None:
         raise ValorInvalido("La sesión requiere organizacion_id para registrar un negocio.")
     valores: dict[str, Any] = {
@@ -105,9 +115,60 @@ def registrar_negocio(
     return sesion.repo("registro").insertar("negocio", valores)
 
 
+# SIMULADO: lo reemplaza el issue #23
+def registrar_comerciante(
+    sesion: Sesion,
+    *,
+    tipo_documento: str,
+    numero_documento: str,
+    contacto: dict[str, str],
+    negocio: dict[str, Any],
+    acepta_tratamiento: bool,
+    canal: str = "web",
+) -> dict[str, Any]:
+    """El registro del comerciante por su cuenta, por web o por chat: perfil y negocio en una transacción.
+
+    Nada se guarda sin que acepte el aviso de tratamiento de sus datos. El beneficiario y el
+    negocio quedan a su nombre en la organización de registro ciudadano, con la zona que
+    corresponde a la ubicación (`negocio["ubicacion"]`, punto GeoJSON). Lo hace una sesión
+    de comerciante sobre sí mismo; una entidad registra con `crear_beneficiario`. El QR se
+    pide aparte (`identidad.emitir_qr`). Un documento ya registrado es un `Conflicto`.
+    """
+    if sesion.claims.rol != ROL_COMERCIANTE or sesion.claims.usuario_id is None:
+        raise Prohibido("El registro propio lo hace el comerciante con su sesión.")
+    if acepta_tratamiento is not True:
+        raise ValorInvalido("Nada se guarda sin que el comerciante acepte el aviso de tratamiento de sus datos.")
+    if canal not in ("web", "chat"):
+        raise ValorInvalido("El canal es 'web' o 'chat'.")
+    if not isinstance(negocio, dict) or not str(negocio.get("nombre") or "").strip():
+        raise ValorInvalido("El negocio lleva al menos su nombre.")
+    perfil = identidad.crear_beneficiario(
+        sesion, tipo_documento=tipo_documento, numero_documento=numero_documento, contacto=contacto,
+        usuario_id=sesion.claims.usuario_id,
+    )
+    creado = registrar_negocio(
+        sesion, beneficiario_id=UUID(perfil["id"]), nombre=negocio["nombre"],
+        actividad=negocio.get("actividad"), ubicacion=negocio.get("ubicacion"),
+    )
+    sesion.repo("registro").auditar("registro.propio", "beneficiario", perfil["id"], {"canal": canal})
+    return {
+        "beneficiario_id": perfil["id"], "negocio_id": creado["id"], "organizacion_id": perfil["organizacion_id"],
+        "zona_codigo": creado["zona_codigo"], "canal": canal,
+    }
+
+
 def listar_negocios(sesion: Sesion, beneficiario_id: UUID) -> list[Fila]:
     """Negocios vigentes de un beneficiario visibles para la sesión."""
     return sesion.repo("registro").listar("negocio", filtros={"beneficiario_id": str(beneficiario_id)})
+
+
+# SIMULADO: lo reemplaza el issue #13
+def negocios_de_zona(sesion: Sesion, zona_codigo: str) -> list[Fila]:
+    """Negocios vigentes de una zona que la sesión alcanza a ver, con los del registro ciudadano.
+
+    Lo usa entregas para armar los candidatos de una jornada.
+    """
+    return sesion.repo("registro").listar("negocio", filtros={"zona_codigo": zona_codigo})
 
 
 def conteos_por_zona(sesion: Sesion) -> dict[str, int]:

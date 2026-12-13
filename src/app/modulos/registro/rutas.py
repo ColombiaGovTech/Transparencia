@@ -1,7 +1,9 @@
-"""Rutas HTTP del módulo registro (issue [05] #13).
+"""Rutas HTTP del módulo registro (issues [05] #13 y [06] #23).
 
 Conserva las rutas de lectura (`GET /api/registro/negocios` y `/{id}`) y expone
-el flujo web sin JavaScript bajo `/api/registro/web*`.
+el flujo web sin JavaScript bajo `/api/registro/web*`. Además, el registro propio del
+comerciante en JSON (`POST /api/registro/registros`, para el chat y la interfaz) y dos
+lecturas simuladas, mientras los issues dueños las reemplazan.
 """
 
 from __future__ import annotations
@@ -12,14 +14,20 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from urllib.parse import parse_qs
 
-from fastapi import Request
+from typing import Any
+from uuid import UUID
+
+from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 
 from ...nucleo import datos
 from ...nucleo.claims import Claims
+from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Sesion
-from ...nucleo.lectura import router_de_lectura
-from . import html, motor, seguridad
+from ...nucleo.lectura import errores_http, router_de_lectura
+from ...nucleo.sesion import claims_actuales
+from . import contrato, html, motor, seguridad
 
 router = router_de_lectura("registro", {"negocios": "negocio"})
 
@@ -306,3 +314,52 @@ async def confirmar_web(request: Request) -> HTMLResponse:
             path="/api/registro",
         )
     return respuesta
+
+
+# ------------------------------------------------------------------ registro propio en JSON (SIMULADO)
+
+@router.get("/negocios/de-beneficiario/{beneficiario_id}")
+def negocios_de(beneficiario_id: UUID, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Negocios vigentes de un beneficiario."""
+    with errores_http(), datos.sesion(claims) as s:
+        filas = contrato.listar_negocios(s, beneficiario_id)
+    return {"datos": [esquema.proyectar("negocio", f) for f in filas], "total": len(filas)}
+
+
+@router.get("/conteos-por-zona")
+def conteos_por_zona(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Personas con negocio por zona, de la organización de la sesión."""
+    with errores_http(), datos.sesion(claims) as s:
+        conteos = contrato.conteos_por_zona(s)
+    return {"datos": conteos, "total": len(conteos)}
+
+
+class NegocioEntrada(BaseModel):
+    nombre: str
+    actividad: str | None = None
+    ubicacion: dict[str, Any] | None = None
+
+
+class RegistroEntrada(BaseModel):
+    canal: str = "web"
+    tipo_documento: str
+    numero_documento: str
+    contacto: dict[str, str]
+    negocio: NegocioEntrada
+    acepta_tratamiento: bool
+
+
+@router.post("/registros", status_code=201)
+def registrar(entrada: RegistroEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """El comerciante se registra por su cuenta (web o chat) y acepta el aviso de tratamiento de sus datos.
+
+    Perfil y negocio quedan a su nombre en el registro ciudadano, con la zona de su ubicación.
+    No devuelve el documento ni el contacto. SIMULADO (issues 13 y 23).
+    """
+    with errores_http(), datos.sesion(claims) as s:
+        creado = contrato.registrar_comerciante(
+            s, tipo_documento=entrada.tipo_documento, numero_documento=entrada.numero_documento,
+            contacto=entrada.contacto, negocio=entrada.negocio.model_dump(), acepta_tratamiento=entrada.acepta_tratamiento,
+            canal=entrada.canal,
+        )
+    return {**creado, "simulado": True}

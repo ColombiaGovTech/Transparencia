@@ -36,7 +36,6 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app.main import crear_app
@@ -79,6 +78,8 @@ RUTAS: dict[str, tuple[str, str]] = {
     "registrar": ("POST", "/api/registro/registros"),
     "emitir_qr": ("POST", "/api/identidad/beneficiarios/{id}/qr"),
     "importar": ("POST", "/api/ingesta/importaciones"),
+    "senales": ("GET", "/api/conciliacion/senales-registro-ciudadano"),
+    "tomar": ("POST", "/api/identidad/tomas"),
     "coincidencias": ("GET", "/api/conciliacion/importaciones/{id}/coincidencias"),
     "resolver": ("POST", "/api/conciliacion/coincidencias/{id}/resolucion"),
     "puntaje": ("GET", "/api/puntaje/beneficiarios/{id}"),
@@ -93,21 +94,18 @@ RUTAS: dict[str, tuple[str, str]] = {
 
 SENSIBLES = ("seudonimo_documento", "contacto_cifrado", "version_llave")
 
-# Etapas que hoy pueden correr simuladas, con el issue que las hace reales (spec y GitHub).
-# Quien cierra uno de esos issues quita su etapa de aquí: desde ese momento la prueba
-# falla si la etapa vuelve a correr simulada.
-ETAPAS_SIMULADAS: dict[str, str] = {
-    "beneficiario": "[03] #12 y [06] #23",
-    "qr": "[07] #24",
-    "importacion": "[09] #15",
-    "conciliacion": "[10] #16",
-    "puntaje": "[11] #17",
-    "jornada": "[12] #18",
-    "candidatos": "[12] #18 y [11] #17",
-    "estado": "[13] #19",
-    "confirmacion": "[13] #19 y [15] #25",
-    "observatorio": "[14] #20",
-}
+# Etapas que hoy pueden correr simuladas por la prueba misma, con el issue que las hace reales
+# (spec y GitHub). Quien cierra uno de esos issues quita su etapa de aquí: desde ese momento la
+# prueba falla si la etapa vuelve a correr simulada.
+#
+# Está vacía: todas las etapas corren por ruta o por contrato (base-simulaciones). Los contratos
+# siguen siendo implementaciones de referencia marcadas `# SIMULADO: lo reemplaza el issue #N`;
+# lo que cada una espera de su issue está en docs/desarrollo/contratos.md. Etapas y sus issues:
+# beneficiario [03] #12 y [06] #23; negocio [05] #13 (ya real); qr [07] #24; importacion [09] #15;
+# conciliacion [10] #16 (incluye la señal y la toma del registro ciudadano, [03] #12); puntaje
+# [11] #17; jornada y candidatos [12] #18; estado [13] #19; confirmacion [13] #19 y [15] #25;
+# observatorio [14] #20.
+ETAPAS_SIMULADAS: dict[str, str] = {}
 
 # Con TRAZA_GUION_ESTRICTO=1 la prueba falla si alguna etapa corrió simulada. En modo
 # simulado las reglas se comprueban contra la simulación y no prueban nada del sistema.
@@ -150,9 +148,8 @@ class Guion:
 
     def montada(self, clave: str) -> bool:
         metodo, ruta = RUTAS[clave]
-        return any(
-            isinstance(r, APIRoute) and r.path == ruta and metodo in r.methods for r in self.api.app.routes
-        )
+        # El esquema OpenAPI trae también las rutas de los routers incluidos, que `app.routes` ya no aplana.
+        return metodo.lower() in self.api.app.openapi()["paths"].get(ruta, {})
 
     def ejecutar(
         self,
@@ -240,13 +237,13 @@ class Guion:
 
     def resolver_qr(self, codigo: str) -> str | None:
         try:
-            encontrado = self.en_sesion(self.entidad_de_juan, lambda s: identidad.resolver_qr(s, codigo))
+            encontrado = self.en_sesion(self.quien_escanea, lambda s: identidad.resolver_qr(s, codigo))
         except NotImplementedError:
             self.simulada("qr", "   resolver QR")
             return self._qr.get(codigo)
         return None if encontrado is None else str(encontrado)
 
-    entidad_de_juan: Claims  # la fija la prueba
+    quien_escanea: Claims  # el entregador, que no necesita ver el padrón; la fija la prueba
 
 
 @pytest.fixture
@@ -260,7 +257,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     alcaldia, fundacion = personas["entidad_a"], personas["entidad_b"]
     admin, entregador = personas["admin_a"], personas["entregador_a"]
     juan = Claims(JUAN_USUARIO, UUID(ids.org_a), "comerciante")
-    g.entidad_de_juan = alcaldia
+    g.quien_escanea = entregador
 
     def cifras_publicas(paso: str) -> list[dict[str, Any]]:
         return g.ejecutar(
@@ -276,7 +273,8 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
     # --- 1. Juan se registra por chat; su audio llega transcrito ----------------------
     # La transcripción (ADR 0005) y la extracción con modelo (ADR 0011) son del issue [06];
-    # aquí entra el resumen que Juan ya confirmó. La entidad del padrón es la alcaldía.
+    # aquí entra el resumen que Juan ya confirmó. Se registra por su cuenta: queda en la
+    # organización de registro ciudadano y ninguna entidad lo ve hasta que una lo toma.
     # Sin la ruta del chat, el paso usa los dos contratos por separado: el beneficiario
     # es de identidad ([03] #12) y el negocio de registro ([05] #13, ya real).
     if g.montada("registrar"):
@@ -297,26 +295,26 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
             seudonimo, version = seudonimo_documento(*JUAN_DOCUMENTO)
             contacto = cifrar_campo(json.dumps(JUAN_CONTACTO), tabla="beneficiario", campo="contacto_cifrado", id_fila=b_id)
             return s.repo("identidad").insertar("beneficiario", {
-                "id": b_id, "organizacion_id": str(alcaldia.organizacion_id), "usuario_id": str(JUAN_USUARIO),
+                "id": b_id, "organizacion_id": s.organizacion_ciudadana(), "usuario_id": str(JUAN_USUARIO),
                 "seudonimo_documento": seudonimo, "version_llave": version, "contacto_cifrado": contacto,
             })
 
         beneficiario = g.ejecutar(
             "1a. beneficiario por chat",
             etapa="beneficiario",
-            contrato=lambda: g.en_sesion(alcaldia, lambda s: identidad.crear_beneficiario(
+            contrato=lambda: g.en_sesion(juan, lambda s: identidad.crear_beneficiario(
                 s, tipo_documento=JUAN_DOCUMENTO[0], numero_documento=JUAN_DOCUMENTO[1],
                 contacto=JUAN_CONTACTO, usuario_id=JUAN_USUARIO)),
-            simulacion=lambda: g.en_sesion(alcaldia, beneficiario_simulado),
+            simulacion=lambda: g.en_sesion(juan, beneficiario_simulado),
         )
         juan_id = str(beneficiario["id"])
         g.ejecutar(
             "1b. negocio con su zona",
             etapa="negocio",
-            contrato=lambda: g.en_sesion(alcaldia, lambda s: registro.registrar_negocio(
+            contrato=lambda: g.en_sesion(juan, lambda s: registro.registrar_negocio(
                 s, beneficiario_id=UUID(juan_id), **JUAN_NEGOCIO)),
-            simulacion=lambda: g.en_sesion(alcaldia, lambda s: s.repo("registro").insertar("negocio", {
-                "organizacion_id": str(alcaldia.organizacion_id), "beneficiario_id": juan_id,
+            simulacion=lambda: g.en_sesion(juan, lambda s: s.repo("registro").insertar("negocio", {
+                "organizacion_id": s.organizacion_ciudadana(), "beneficiario_id": juan_id,
                 "zona_codigo": ZONA_JUAN, **JUAN_NEGOCIO})),
         )
 
@@ -327,9 +325,13 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     # Juan ve su perfil por la API y no salen columnas sensibles.
     perfil = g.leer(f"/api/identidad/beneficiarios/{juan_id}", juan)
     assert perfil["id"] == juan_id and not set(SENSIBLES) & set(perfil)
-    negocios = g.leer("/api/registro/negocios", alcaldia)["datos"]
+    negocios = g.leer("/api/registro/negocios", juan)["datos"]
     negocio_juan = next(n for n in negocios if n["beneficiario_id"] == juan_id)
     assert negocio_juan["zona_codigo"] == ZONA_JUAN, "la zona la asigna PostGIS al registrar (issue [05])"
+    # Ninguna entidad lo ve por defecto: ni su perfil ni su negocio.
+    for entidad in (alcaldia, fundacion):
+        g.leer(f"/api/identidad/beneficiarios/{juan_id}", entidad, esperado=404)
+        assert juan_id not in {n["beneficiario_id"] for n in g.leer("/api/registro/negocios", entidad)["datos"]}
 
     # --- 2. Recibe su perfil y su QR ---------------------------------------------------
     def emitir_simulado() -> str:
@@ -390,6 +392,45 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
     assert any(r["archivo_origen"] == ARCHIVO_FUNDACION for r in registros)
     assert not any(set(SENSIBLES) & set(r) for r in registros)
 
+    # --- 3b. La Fundación recibe la señal de que existe un registro que podría ser el de una persona de
+    # su archivo, y lo toma para verlo completo. Sin datos personales hasta que lo toma (ADR 0006).
+    def sin_simulacion() -> Any:
+        pytest.fail("La señal y la toma del registro ciudadano no tienen simulación: las hacen los contratos (#12 y #16).")
+
+    senales = g.ejecutar(
+        "3b. señal del registro ciudadano",
+        etapa="conciliacion",
+        ruta="senales",
+        por_api=lambda: g.http("GET", RUTAS["senales"][1], fundacion)["datos"],
+        contrato=lambda: g.en_sesion(fundacion, conciliacion.senales_de_registro_ciudadano),
+        simulacion=sin_simulacion,
+    )
+    senal = next((f for f in senales if f["registro_ciudadano_id"] == juan_id), None)
+    assert senal is not None, "el archivo de la Fundación trae a Juan: debe recibir la señal"
+    assert senal["clase"] in ("posible duplicado", "posible complemento")
+    assert set(senal) == {"registro_ciudadano_id", "clase", "senal"}, "la señal no lleva datos personales"
+    texto_senales = json.dumps(senales, ensure_ascii=False)
+    for dato in (*JUAN_DOCUMENTO, JUAN_CONTACTO["telefono"], JUAN_NEGOCIO["nombre"], "Juan"):
+        assert dato not in texto_senales, f"la señal expone {dato!r}"
+    # La Alcaldía no conoce a Juan: ni siquiera recibe la señal.
+    assert juan_id not in {f["registro_ciudadano_id"] for f in g.leer(RUTAS["senales"][1], alcaldia)["datos"]}
+
+    motivo_fundacion = "Juan figura en nuestro archivo de diciembre con un kit de alimentos (FICTICIO)"
+    toma_fundacion = g.ejecutar(
+        "3b. la Fundación toma el registro",
+        etapa="conciliacion",
+        ruta="tomar",
+        por_api=lambda: g.http("POST", RUTAS["tomar"][1], fundacion,
+                               json={"beneficiario_id": juan_id, "motivo": motivo_fundacion}),
+        contrato=lambda: g.en_sesion(fundacion, lambda s: identidad.tomar_registro(s, UUID(juan_id), motivo_fundacion)),
+        simulacion=sin_simulacion,
+    )
+    assert toma_fundacion["tomado_por"] == str(fundacion.usuario_id) and toma_fundacion["motivo"] == motivo_fundacion
+    assert toma_fundacion["creado_en"] and toma_fundacion["anulado_en"] is None, "queda quién, cuándo y por qué"
+    visto = g.leer(f"/api/identidad/beneficiarios/{juan_id}", fundacion)
+    assert visto["id"] == juan_id and not set(SENSIBLES) & set(visto)
+    g.leer(f"/api/identidad/beneficiarios/{juan_id}", alcaldia, esperado=404)  # solo quien lo tomó
+
     def coincidencias_simuladas() -> list[dict[str, Any]]:
         # Regla exacta por seudónimo (ADR 0006). La simulación lee el padrón con la sesión
         # de la alcaldía; el cruce real entre entidades lo define el issue [10].
@@ -427,6 +468,21 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
         simulacion=resolver_simulado,
     )
 
+    # --- 3d. La Alcaldía va a ordenar una jornada con Juan: para verlo, lo toma con su propio motivo.
+    # El guion le da el identificador porque Juan no coincide con nada del padrón de la Alcaldía: hoy no
+    # hay otra vía para que una entidad descubra un registro ciudadano sin coincidencia (ver contratos.md).
+    motivo_alcaldia = "Juan es un comerciante afectado de la zona CALI-001 que la jornada debe considerar (FICTICIO)"
+    g.ejecutar(
+        "3d. la Alcaldía toma el registro",
+        etapa="conciliacion",
+        ruta="tomar",
+        por_api=lambda: g.http("POST", RUTAS["tomar"][1], alcaldia,
+                               json={"beneficiario_id": juan_id, "motivo": motivo_alcaldia}),
+        contrato=lambda: g.en_sesion(alcaldia, lambda s: identidad.tomar_registro(s, UUID(juan_id), motivo_alcaldia)),
+        simulacion=sin_simulacion,
+    )
+    assert g.leer(f"/api/identidad/beneficiarios/{juan_id}", alcaldia)["id"] == juan_id
+
     def puntaje_de(beneficiario_id: str, tipo_apoyo: str, programa_id: str) -> float:
         return g.ejecutar(
             f"   puntaje de {tipo_apoyo}",
@@ -440,7 +496,7 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
             simulacion=lambda: g.sim_puntaje(beneficiario_id, tipo_apoyo),
         )
 
-    programa_alimentos = next(p["id"] for p in g.leer("/api/entregas/programas", fundacion)["datos"]
+    programa_alimentos = next(p["id"] for p in g.leer("/api/entregas/programas", alcaldia)["datos"]
                               if p["tipo_apoyo"] == TIPO_ALIMENTOS)
     sube_alimentos = puntaje_de(juan_id, TIPO_ALIMENTOS, programa_alimentos)
     queda_recuperacion = puntaje_de(juan_id, TIPO_RECUPERACION, ids.programa_a)
@@ -615,10 +671,11 @@ def test_guion_de_juan_de_punta_a_punta(api, personas, ids, capsys):
 
 
 def test_modo_estricto_falla_si_queda_una_etapa_simulada(api, monkeypatch):
+    monkeypatch.setitem(ETAPAS_SIMULADAS, "etapa_de_prueba", "[00] #0")
     g = Guion(api)
-    g.simulada("qr", "2. QR del beneficiario")
+    g.simulada("etapa_de_prueba", "paso de prueba")
     monkeypatch.setenv(ESTRICTO, "1")
-    with pytest.raises(pytest.fail.Exception, match=r"qr \(\[07\] #24\)"):
+    with pytest.raises(pytest.fail.Exception, match=r"etapa_de_prueba \(\[00\] #0\)"):
         g.cerrar()
 
 

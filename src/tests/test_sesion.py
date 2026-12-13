@@ -304,13 +304,17 @@ def test_el_ingreso_exige_json(entorno):
 
 # ------------------------------------------------------- sin sesión simulada
 
+# Las únicas rutas sin sesión: la salud, el saludo y el observatorio público, que solo sirve agregados con k de 5.
+RUTAS_PUBLICAS = ("/api/health", "/api/hello", "/api/observatorio/cifras")
+
+
 def test_sin_sesion_ninguna_ruta_privada_entrega_datos(escribir_config):
     """CA-5: sin sesión simulada ni cookie, toda ruta privada responde 401 sin datos."""
     escribir_config(seguridad__sesion_simulada=False)
     with TestClient(crear_app(), base_url="https://testserver") as api:
         privadas = [
             ruta for ruta, metodos in api.app.openapi()["paths"].items()
-            if "get" in metodos and ruta not in ("/api/health", "/api/hello")
+            if "get" in metodos and ruta not in RUTAS_PUBLICAS
         ]
         assert len(privadas) > 10
         cabeceras = {"X-Traza-Rol": "admin", "X-Traza-Organizacion": "b595d26b-c236-58b1-baf0-af13cb3b461a",
