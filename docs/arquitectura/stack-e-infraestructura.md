@@ -186,6 +186,8 @@ map $http_origin $transparencia_api_upstream {
 
 - Artefactos: 7 días.
 - `GIT_DEFAULT_HASH: sha256` porque el repositorio es SHA-256.
+- Los tres CI usan el runner group `Default` con labels `self-hosted, Windows, X64`. El runner debe tener **Docker Desktop con contenedores Linux** para el PostGIS de `ci-api` y `ci-db`; el servicio se publica en `127.0.0.1:55432` y se retira al terminar el job.
+- `scripts/preparar_postgres_ci.py` crea los roles y la base del CI sin depender de `bash` ni de `psql`, para que funcione en Windows.
 - Entornos de GitHub: `staging` y `production`, con variables y secrets propios.
 - Variables de entorno: `CORS_ALLOWED_ORIGINS`, `NGINX_SERVER_NAME`, `NGINX_LISTEN_PORT`, `GREETING`, `FEATURES__DEBUG`, `APPNAME`, entre otras.
 - Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DATABASE_URL`, `TRAZA_ADMIN_DATABASE_URL`, `TRAZA_RESPALDO_DATABASE_URL`, `TRAZA_RESPALDO_PUBLICA`, `TRAZA_RESPALDO_PRIVADA` y, si se usa, `TRAZA_RESPALDO_DESTINO` (según el entorno).

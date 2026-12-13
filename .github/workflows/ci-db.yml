@@ -32,30 +32,18 @@ permissions:
 jobs:
   migraciones:
     name: Migraciones y esquema
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
+      labels: [self-hosted, Windows, X64]
     env:
       GIT_DEFAULT_HASH: sha256
       PGPASSWORD: postgres_ci
-      CI_SUPERUSER_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
-      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
-      TRAZA_TEST_ADMIN_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
-      TRAZA_TEST_OWNER_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
+      CI_SUPERUSER_URL: postgresql://postgres:postgres_ci@127.0.0.1:55432/postgres
+      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:55432/traza
+      TRAZA_TEST_ADMIN_URL: postgresql://postgres:postgres_ci@127.0.0.1:55432/postgres
+      TRAZA_TEST_OWNER_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:55432/traza
       TRAZA_CONEXION_CLAVE: traza_conexion_ci
       TRAZA_TEST_CONEXION_CLAVE: traza_conexion_ci
-    services:
-      db:
-        image: postgis/postgis:18-3.7
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres_ci
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
 
     steps:
       - name: Check out repository
@@ -73,34 +61,22 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements-dev.txt
 
-      - name: Install PostgreSQL client
+      - name: Start PostGIS container
+        shell: pwsh
         run: |
-          if ! command -v psql >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client
-          fi
+          docker info | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Docker no está disponible en el runner Windows." }
+          docker rm -f traza-postgis-ci 2>$null | Out-Null
+          docker run -d --name traza-postgis-ci -p 55432:5432 `
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres_ci -e POSTGRES_DB=postgres `
+            postgis/postgis:18-3.7
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Validar JSON contra el esquema
         run: python scripts/verificar_esquema_json.py
 
-      - name: Esperar PostgreSQL
-        run: |
-          python - <<'PY'
-          import time
-          import psycopg
-          for intento in range(1, 31):
-              try:
-                  psycopg.connect("postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres", connect_timeout=3).close()
-                  print("PostgreSQL listo")
-                  break
-              except psycopg.OperationalError as exc:
-                  if intento == 30:
-                      raise
-                  time.sleep(2)
-          PY
-
       - name: Preparar roles y dueño no superusuario
-        run: bash deploy/postgres/preparar-ci.sh
+        run: python scripts/preparar_postgres_ci.py
 
       - name: Aplicar migraciones (primera vez)
         working-directory: ./src
@@ -115,3 +91,8 @@ jobs:
       - name: Pruebas (contrato, esquema, RLS y migrador)
         working-directory: ./src
         run: python -m pytest -q
+
+      - name: Stop PostGIS container
+        if: always()
+        shell: pwsh
+        run: docker rm -f traza-postgis-ci 2>$null | Out-Null
