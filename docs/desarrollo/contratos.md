@@ -16,7 +16,7 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | Auditoría | `src/app/modulos/auditoria/` | `contrato.py` | núcleo, ya implementado | `auditoria` (por el repositorio) |
 | Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | #20 | `zona` |
 
-Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` solo lanzan `NotImplementedError("lo reemplaza el issue #23")` hasta que ese issue las construya. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
+Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` funcionan desde la Parte 1 del #23, con los borradores en memoria del proceso, y por eso llevan la marca de simulación hasta que la Parte 2 los lleve a tablas. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
 
 También está implementada `emitir_enlace_de_acceso` de identidad (issue #12, CA-25): el canal conversacional la llama al terminar el registro por WhatsApp, con la sesión de un administrador u operador de la organización del comerciante. Quien llama no escoge el teléfono: el enlace queda atado al que está cifrado en el registro del beneficiario, y el canal lo envía solo a `EnlaceEmitido.telefono`, con `EnlaceEmitido.valor` en el fragmento de la URL de la interfaz (`/acceso#` seguido del valor). El valor es secreto: no se guarda ni se registra. Vale 24 horas y una sola vez, y se consume con POST `/api/identidad/enlace`, nunca con GET, porque la vista previa de WhatsApp abriría el enlace. Si la persona no es comerciante vigente de esa organización, no tiene un beneficiario con teléfono, ya tiene clave o el teléfono es la cuenta de otra persona, lanza `EnlaceNoEmitido`.
 
@@ -123,7 +123,7 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | registro | `registrar_negocio`, `listar_negocios`, `conteos_por_zona` | real (#39) | |
 | registro | `negocios_de_zona` (agregada) | simulada | #13 |
 | registro | `registrar_comerciante` (agregada) | simulada | #23 |
-| conversacion | `procesar_mensaje`, `obtener_conversacion` | sin implementar | #23 |
+| conversacion | `procesar_mensaje`, `obtener_conversacion`, `aviso_previo`, `iniciar_conversacion`, `responder_aviso`, `corregir_campo`, `confirmar` | borrador en memoria (Parte 1) | #23, Parte 2 |
 | ingesta | `importar_archivo`, `registros_de_ayuda_de` | simulada | #15 |
 | ingesta | `previsualizar_archivo`, `resumen_importacion`, `registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` (agregadas) | simulada | #15 |
 | conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | simulada | #16 |
@@ -340,3 +340,18 @@ Tres archivos de ejemplo para la ingesta, en `src/app/datos_simulados/archivos/`
 
 - Sin base de datos, y por tanto en el CI: ninguna migración contiene DELETE, TRUNCATE ni DROP TABLE o COLUMN fuera de la región marcada; las fronteras entre módulos; los archivos JSON tienen las columnas del registro de esquema.
 - Con la base de `make db-up`: toda tabla del esquema `traza` tiene RLS habilitado y forzado, triggers contra DELETE y TRUNCATE, ningún permiso de borrado para la aplicación y ninguno para el rol público; el esquema registrado es el de la base; el mismo conjunto de pruebas de contrato pasa contra JSON y PostgreSQL. El CI no tiene base todavía y las salta; `pytest -ra` lista cada una con su motivo.
+
+## Registro conversacional (#23)
+
+`conversacion` no lee ni escribe tablas de otro módulo. Pregunta lo que el motor único de registro dice que falta y, al confirmar, le entrega los campos por `registro.contrato` (`campos_del_registro`, `validar_registro` y `confirmar_registro_de_canal`, PR #65). Mientras ese contrato no exista, las rutas del chat responden 503 con "El registro por chat todavía no está disponible. Puede registrarse con el formulario web.".
+
+| Método y ruta | Quién | Qué hace |
+| --- | --- | --- |
+| `GET /api/conversacion/aviso` | cualquiera | Aviso previo armado desde los proveedores configurados y capacidades activas |
+| `POST /api/conversacion/conversaciones` | cualquiera | Abre una conversación; su primer mensaje es el aviso |
+| `POST /api/conversacion/aviso` | quien tiene la conversación | Acepta o rechaza el aviso previo |
+| `POST /api/conversacion/mensajes`, `POST /api/conversacion/audio` (multipart, hasta 2 MiB) | quien tiene la conversación | Texto o nota de voz, con `Idempotency-Key` opcional |
+| `POST /api/conversacion/campos` | quien tiene la conversación | Fija o corrige un campo con su control propio (clave, documento, Corregir) |
+| `POST /api/conversacion/confirmacion` | quien tiene la conversación | Confirma con el aviso de tratamiento aceptado; `Idempotency-Key` obligatoria |
+
+El identificador de la conversación viaja en la cabecera `X-Traza-Conversacion`, nunca en la dirección, para que no quede en los registros de acceso. Cada cliente tiene un tope de 60 mensajes por hora. Transcripción y extracción están detrás de las interfaces `Transcriptor` y `Extractor` de `conversacion/capacidades.py`; sin implementación registrada, cada capacidad queda apagada y el chat sigue campo por campo.
