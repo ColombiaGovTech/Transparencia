@@ -183,6 +183,7 @@ def test_el_nucleo_no_importa_modulos():
 NUMEROS_DE_ISSUE = {
     "identidad": {12, 24},
     "registro": {13, 23},
+    "conversacion": {23},
     "ingesta": {15},
     "conciliacion": {16},
     "puntaje": {17},
