@@ -150,9 +150,31 @@ def test_los_parametros_de_acceso_tienen_valores_por_defecto(escribir_config):
     assert configuracion.acceso() == {
         "duracion_sesion_horas": 12, "intentos_maximos": 5, "bloqueo_minutos": 15,
         "vigencia_enlace_horas": 24, "scrypt_n": 2**17, "verificaciones_simultaneas": 2,
-        "espera_verificacion_segundos": 10, "fallos_por_ip": 20, "fallos_globales": 500,
+        "espera_verificacion_segundos": 3, "fallos_por_ip": 20, "exitos_por_ip": 30,
+        "exitos_por_cuenta": 10, "fallos_globales": 500, "demora_maxima_segundos": 5,
         "ventana_limite_minutos": 15,
     }
+
+
+@pytest.mark.parametrize("red,error", [
+    ({"cabecera_ip_cliente": "CF-Connecting-IP"}, "red.proxies_confiables"),
+    ({"cabecera_ip_cliente": "CF-Connecting-IP", "proxies_confiables": []}, "red.proxies_confiables"),
+    ({"cabecera_ip_cliente": "CF-Connecting-IP", "proxies_confiables": ["no-es-una-red"]}, "red.proxies_confiables"),
+    ({"cabecera_ip_cliente": "", "proxies_confiables": ["10.0.0.0/8"]}, "red.cabecera_ip_cliente"),
+    ({"otra": 1}, "red"),
+])
+def test_la_cabecera_de_ip_exige_proxies_confiables_validos(red, error):
+    cfg = config_de_prueba()
+    cfg["red"] = red
+    with pytest.raises(ConfigInvalida) as err:
+        validar(cfg)
+    assert error in err.value.faltantes + err.value.invalidas
+
+
+def test_la_red_con_cloudflare_es_valida():
+    cfg = config_de_prueba()
+    cfg["red"] = {"cabecera_ip_cliente": "CF-Connecting-IP", "proxies_confiables": ["173.245.48.0/20", "2400:cb00::/32"]}
+    validar(cfg)
 
 
 def test_en_production_las_llaves_de_ejemplo_se_rechazan_tambien_con_json():

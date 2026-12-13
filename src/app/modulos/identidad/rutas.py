@@ -13,6 +13,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from ...nucleo import limite
 from ...nucleo import sesion as sesion_nucleo
 from ...nucleo.lectura import router_de_lectura
 from ...nucleo.sesion import SesionIniciada, sesion_actual
@@ -39,7 +40,7 @@ class Ingreso(BaseModel):
 
 
 @router.post("/sesion")
-def iniciar_sesion(ingreso: Ingreso, request: Request, response: Response) -> dict[str, object]:
+async def iniciar_sesion(ingreso: Ingreso, request: Request, response: Response) -> dict[str, object]:
     # Un sitio ajeno no puede iniciar sesión por la persona (CSRF de ingreso): el
     # cuerpo es JSON, que un formulario de otro sitio no puede enviar, y además se
     # rechaza lo que el navegador marca como de otro sitio. hackathon.arkoiot.com y
@@ -48,9 +49,11 @@ def iniciar_sesion(ingreso: Ingreso, request: Request, response: Response) -> di
     # staging tenga un dominio bajo arkoiot.com (ADR 0012).
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(status_code=403, detail="Inicio de sesión desde otro sitio.", headers=_SIN_CACHE)
-    ip = request.client.host if request.client else "desconocida"
+    # Asíncrona: esperar el cupo de verificación o la demora no ocupa un hilo del pool.
     try:
-        sesion, valor_cookie = sesion_nucleo.iniciar(ingreso.tipo, ingreso.identificador, ingreso.clave, ip=ip)
+        sesion, valor_cookie = await sesion_nucleo.iniciar_async(
+            ingreso.tipo, ingreso.identificador, ingreso.clave, ip=limite.ip_cliente(request)
+        )
     except sesion_nucleo.AccesoRechazado as exc:
         raise HTTPException(status_code=401, detail=str(exc), headers=_SIN_CACHE) from None
     except sesion_nucleo.DemasiadosIntentos as exc:

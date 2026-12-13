@@ -1,95 +1,175 @@
-"""Límites del inicio de sesión que no dependen de la cuenta.
+"""Límites del inicio de sesión que no dependen del bloqueo por cuenta.
 
 El bloqueo por cuenta (cinco fallos, quince minutos) no basta: con una clave de
 seis dígitos alguien puede probar claves comunes sobre muchos teléfonos sin pasar
-nunca de cuatro fallos por cuenta. Por eso hay dos topes de fallos en una ventana
-deslizante:
+nunca de cuatro fallos por cuenta, y una cuenta válida podría repetir inicios sin
+fin (cada uno cuesta un scrypt de 128 MiB y una fila de sesión). Por eso, en una
+ventana deslizante (`ventana_limite_minutos`, 15):
 
-- por dirección IP (`seguridad.acceso.fallos_por_ip`, 20 en 15 minutos);
-- global, de todas las direcciones (`fallos_globales`, 500 en 15 minutos).
+- fallos por cliente (`fallos_por_ip`, 20): al pasarlos, 429 para ese cliente;
+- inicios exitosos por cliente (`exitos_por_ip`, 30) y por cuenta
+  (`exitos_por_cuenta`, 10): al pasarlos, 429;
+- fallos de todos los clientes (`fallos_globales`, 500): NO rechaza a nadie. Pasado
+  el umbral, cada intento espera una demora que crece con el exceso, hasta
+  `demora_maxima_segundos` (5). Un 429 para todos dejaría a los comerciantes sin
+  entrar con solo 25 clientes atacando.
 
-Al pasar un tope, los intentos se rechazan con 429 sin tocar la base ni calcular
-scrypt. Solo cuentan los fallos: un acierto no consume cupo.
+Un "cliente" es la dirección IPv4, o la red /64 en IPv6 (una sola conexión IPv6
+suele tener millones de direcciones). La IP sale de `ip_cliente`: detrás de un
+proxy confiable (Cloudflare) se lee su cabecera, nunca la de cualquiera.
 
-La IP es `request.client.host`. Detrás de un proxy (Nginx o Cloudflare) uvicorn debe
-arrancar con `--proxy-headers --forwarded-allow-ips=<ip del proxy>`; si no, todas las
-peticiones parecen venir del proxy y el tope por IP se vuelve global.
-
+La cuenta se identifica por su índice ciego, no por el teléfono ni el correo.
 Los contadores viven en la memoria del proceso: con varios procesos, cada uno
 cuenta lo suyo. Para el MVP corre un solo proceso.
 """
 
 from __future__ import annotations
 
+import asyncio
+import ipaddress
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 
+from fastapi import Request
+
 from . import configuracion
+
+FALLO_IP = "fallo_ip"
+EXITO_IP = "exito_ip"
+EXITO_CUENTA = "exito_cuenta"
+_GLOBAL = "fallo_global"
 
 
 class Limitador:
-    """Fallos recientes por IP y en total, en una ventana deslizante."""
+    """Eventos recientes por categoría y clave, en una ventana deslizante."""
 
     def __init__(self, reloj: Callable[[], float] = time.monotonic) -> None:
         self._reloj = reloj
         self._lock = threading.Lock()
-        self._por_ip: dict[str, deque[float]] = {}
-        self._global: deque[float] = deque()
+        self._colas: dict[tuple[str, str], deque[float]] = {}
 
-    def _purgar(self, cola: deque[float], desde: float) -> None:
+    def _contar(self, categoria: str, clave: str, desde: float) -> int:
+        cola = self._colas.get((categoria, clave))
+        if cola is None:
+            return 0
         while cola and cola[0] <= desde:
             cola.popleft()
+        if not cola:
+            del self._colas[(categoria, clave)]
+            return 0
+        return len(cola)
 
-    def _ventana(self) -> tuple[float, dict[str, int]]:
-        p = configuracion.acceso()
-        return self._reloj() - p["ventana_limite_minutos"] * 60, p
+    def _desde(self) -> float:
+        return self._reloj() - configuracion.acceso()["ventana_limite_minutos"] * 60
 
-    def excedido(self, ip: str) -> bool:
-        """True si la IP o el total ya pasaron su tope de fallos en la ventana."""
-        desde, p = self._ventana()
+    def excedido(self, cliente: str, cuentas: list[str]) -> bool:
+        """True si el cliente o alguna de las cuentas pasaron un tope que rechaza (429)."""
+        p, desde = configuracion.acceso(), self._desde()
         with self._lock:
-            self._purgar(self._global, desde)
-            cola = self._por_ip.get(ip)
-            if cola is not None:
-                self._purgar(cola, desde)
-                if not cola:
-                    del self._por_ip[ip]
-                    cola = None
-            return len(self._global) >= p["fallos_globales"] or (
-                cola is not None and len(cola) >= p["fallos_por_ip"]
-            )
+            if self._contar(FALLO_IP, cliente, desde) >= p["fallos_por_ip"]:
+                return True
+            if self._contar(EXITO_IP, cliente, desde) >= p["exitos_por_ip"]:
+                return True
+            return any(self._contar(EXITO_CUENTA, c, desde) >= p["exitos_por_cuenta"] for c in cuentas)
 
-    def registrar_fallo(self, ip: str) -> None:
+    def demora(self) -> float:
+        """Segundos de espera por el exceso global de fallos; 0 bajo el umbral."""
+        p, desde = configuracion.acceso(), self._desde()
+        with self._lock:
+            fallos = self._contar(_GLOBAL, "", desde)
+        if fallos < p["fallos_globales"]:
+            return 0.0
+        return min(float(p["demora_maxima_segundos"]), 0.5 * fallos / p["fallos_globales"])
+
+    def registrar_fallo(self, cliente: str) -> None:
+        self._registrar((FALLO_IP, cliente), (_GLOBAL, ""))
+
+    def registrar_exito(self, cliente: str, cuenta: str) -> None:
+        self._registrar((EXITO_IP, cliente), (EXITO_CUENTA, cuenta))
+
+    def _registrar(self, *claves: tuple[str, str]) -> None:
         ahora = self._reloj()
         with self._lock:
-            self._global.append(ahora)
-            self._por_ip.setdefault(ip, deque()).append(ahora)
+            for clave in claves:
+                self._colas.setdefault(clave, deque()).append(ahora)
 
     def reiniciar(self) -> None:
         with self._lock:
-            self._por_ip.clear()
-            self._global.clear()
+            self._colas.clear()
 
 
 LIMITADOR = Limitador()
 
 
+# ---------------------------------------------------------- IP del cliente
+
+def agrupar_cliente(ip: str) -> str:
+    """IPv4 tal cual; IPv6 por su red /64; una IPv4 dentro de IPv6 vuelve a ser IPv4."""
+    try:
+        direccion = ipaddress.ip_address(ip.strip())
+    except ValueError:
+        return ip or "desconocida"
+    if isinstance(direccion, ipaddress.IPv6Address):
+        if direccion.ipv4_mapped is not None:
+            return str(direccion.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{direccion}/64", strict=False))
+    return str(direccion)
+
+
+def ip_cliente(request: Request) -> str:
+    """IP de quien hace la petición, ya agrupada.
+
+    Con `red.cabecera_ip_cliente` (por ejemplo "CF-Connecting-IP") y
+    `red.proxies_confiables` (los rangos de Cloudflare), la cabecera se usa solo si
+    la conexión llega desde uno de esos rangos; si no, cualquiera podría escribirla.
+    Sin esas llaves, la IP de la conexión.
+    """
+    directa = request.client.host if request.client else "desconocida"
+    cabecera, redes = configuracion.red()
+    if cabecera and redes:
+        try:
+            origen = ipaddress.ip_address(directa)
+        except ValueError:
+            origen = None
+        if origen is not None and any(origen in red for red in redes):
+            valor = (request.headers.get(cabecera) or "").split(",")[0].strip()
+            try:
+                return agrupar_cliente(str(ipaddress.ip_address(valor)))
+            except ValueError:
+                pass
+    return agrupar_cliente(directa)
+
+
 # ------------------------------------------------- verificaciones simultáneas
 # scrypt con N=2^17 usa 128 MiB por verificación, y el intento retiene una conexión
-# del pool mientras verifica (la cuenta queda bloqueada con FOR UPDATE). El semáforo
-# deja correr pocas a la vez; las demás esperan ANTES de pedir conexión.
+# del pool mientras verifica (la cuenta queda bloqueada con FOR UPDATE). Los
+# semáforos dejan correr pocas a la vez; las demás esperan ANTES de pedir conexión.
+# La ruta HTTP usa el asíncrono (esperar no ocupa un hilo); el de hilos es para
+# quien llama `nucleo.sesion.iniciar` directamente.
 
-_semaforo_lock = threading.Lock()
-_semaforo: tuple[int, threading.BoundedSemaphore] | None = None
+_lock_semaforos = threading.Lock()
+_hilos: tuple[int, threading.BoundedSemaphore] | None = None
+_asincronos: dict[int, tuple[int, asyncio.Semaphore]] = {}
 
 
 def semaforo_de_verificacion() -> threading.BoundedSemaphore:
-    """Semáforo con el cupo configurado (`verificaciones_simultaneas`, 2 por defecto)."""
-    global _semaforo
+    global _hilos
     cupo = configuracion.acceso()["verificaciones_simultaneas"]
-    with _semaforo_lock:
-        if _semaforo is None or _semaforo[0] != cupo:
-            _semaforo = (cupo, threading.BoundedSemaphore(cupo))
-        return _semaforo[1]
+    with _lock_semaforos:
+        if _hilos is None or _hilos[0] != cupo:
+            _hilos = (cupo, threading.BoundedSemaphore(cupo))
+        return _hilos[1]
+
+
+def semaforo_asincrono() -> asyncio.Semaphore:
+    """Semáforo del bucle de eventos en curso, con el cupo configurado."""
+    cupo = configuracion.acceso()["verificaciones_simultaneas"]
+    bucle = id(asyncio.get_running_loop())
+    with _lock_semaforos:
+        actual = _asincronos.get(bucle)
+        if actual is None or actual[0] != cupo:
+            actual = (cupo, asyncio.Semaphore(cupo))
+            _asincronos[bucle] = actual
+        return actual[1]
