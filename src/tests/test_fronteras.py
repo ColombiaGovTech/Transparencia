@@ -183,6 +183,7 @@ def test_el_nucleo_no_importa_modulos():
 NUMEROS_DE_ISSUE = {
     "identidad": {12, 24},
     "registro": {13, 23},
+    "conversacion": {23},
     "ingesta": {15},
     "conciliacion": {16},
     "puntaje": {17},
@@ -238,6 +239,10 @@ REALES = {
     "identidad": {"obtener_organizacion", "emitir_enlace_de_acceso"},
     "registro": {"registrar_negocio", "listar_negocios", "conteos_por_zona"},  # reales desde el #39
     "observatorio": {"listar_zonas", "obtener_zona"},
+    "entregas": {  # reales desde el #18
+        "crear_programa", "crear_jornada", "asignar_entregador", "asignar_entregador_a_varias",
+        "quitar_de_jornada", "cancelar_jornada", "candidatos_de_jornada", "incluir_en_jornada", "mis_entregas",
+    },
 }
 MARCA = re.compile(r"^# SIMULADO: lo reemplaza el issue #(\d+)$")
 
