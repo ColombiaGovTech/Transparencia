@@ -74,22 +74,22 @@ def beneficiario_nuevo(org: str, **extra) -> dict:
 # no ve beneficiarios) y todos leen la única versión publicada del aviso. La semilla no concede nada:
 # "concesion" es 0 para todos (ver test_concesiones.py).
 _ENTIDAD_A = {"organizacion": 1, "usuario_organizacion": 7, "entregador": 3, "beneficiario": 35, "negocio": 39,
-              "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 7, "toma_registro": 0,
+              "programa": 3, "jornada": 7, "entrega": 36, "registro_ayuda": 3, "zona": 21, "toma_registro": 0,
               "aviso_tratamiento": 1, "aceptacion_aviso": 35, "concesion": 0, "identificador_qr": 0,
               "oferta": 58, "aviso_oferta": 1}
 CONTEOS = {
     "entidad_a": _ENTIDAD_A,
     "admin_a": _ENTIDAD_A,
     "entidad_b": {"organizacion": 1, "usuario_organizacion": 3, "entregador": 1, "beneficiario": 4, "negocio": 4,
-                  "programa": 1, "jornada": 1, "entrega": 3, "registro_ayuda": 5, "zona": 7, "toma_registro": 1,
+                  "programa": 1, "jornada": 1, "entrega": 3, "registro_ayuda": 5, "zona": 21, "toma_registro": 1,
                   "aviso_tratamiento": 1, "aceptacion_aviso": 4, "concesion": 0, "identificador_qr": 0,
                   "oferta": 58, "aviso_oferta": 0},
     "entregador_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 1, "beneficiario": 0, "negocio": 0,
-                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 7, "toma_registro": 0,
+                     "programa": 0, "jornada": 0, "entrega": 1, "registro_ayuda": 0, "zona": 21, "toma_registro": 0,
                      "aviso_tratamiento": 1, "aceptacion_aviso": 0, "concesion": 0, "identificador_qr": 0,
                      "oferta": 58, "aviso_oferta": 0},
     "comerciante_a": {"organizacion": 1, "usuario_organizacion": 1, "entregador": 0, "beneficiario": 1, "negocio": 1,
-                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 7, "toma_registro": 0,
+                      "programa": 0, "jornada": 0, "entrega": 0, "registro_ayuda": 0, "zona": 21, "toma_registro": 0,
                       "aviso_tratamiento": 1, "aceptacion_aviso": 1, "concesion": 0, "identificador_qr": 1,
                       "oferta": 58, "aviso_oferta": 1},
 }

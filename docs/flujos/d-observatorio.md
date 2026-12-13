@@ -18,6 +18,20 @@ Pasos I4 y C2. Cinco pasos de personas distintas, cada uno parte del anterior: r
 
 Registrados y confirmados son las mismas celdas de la tira de la ciudad, así que lo que una vista protege la otra también. Los pasos del medio se publican solo por ciudad. Si entre dos pasos publicados la diferencia queda entre 1 y 4 personas, uno de los dos sale como "dato protegido": primero el paso del medio, para no quitarle a la tira una cifra publicable, y la prueba de reidentificación revisa también el embudo antes de publicar.
 
+Además, los dos pasos del medio se ocultan juntos, para que uno solo no diga cuál diferencia es la chica. Antes de publicar, la prueba acota cada paso oculto con la cadena y con los conteos de entregas, que nunca son menos que las personas con entrega; si así se deduce el valor exacto de un grupo de 1 a 4 personas, se oculta un conteo más. Un total de ciudad oculto tampoco puede quedar a la vista sumando sus zonas: si todas están publicadas, se oculta también la más pequeña.
+
+## Comparación entre ciudades
+
+Por ciudad, la proporción de personas registradas que confirmaron con su QR que recibieron el apoyo, con las dos cifras publicadas en el mismo corte. Si una de las dos está protegida, no hay proporción y se dice por qué.
+
+## Dónde buscar primero
+
+Capa de contexto con datos públicos, versión `hex400-v1` (corte 2026-12-12): hexágonos de 400 m de radio, una malla distinta de las zonas de cifras. Cada manzana del DANE entra al hexágono que contiene su centro y solo quedan las zonas con unidades económicas. El puntaje combina tres componentes en percentil dentro de cada ciudad: unidades económicas del visor del CNUE 2021 (40 %), categoría de pobreza multidimensional por manzana ponderada por las personas del censo de 2018 (30 %) y golpe del sismo (30 %: 70 % edificaciones con daño observado, tomando por manzana el mayor conteo entre fuentes, y 30 % intensidad del ShakeMap del USGS, evento us6000tjl2). La prioridad 1 es el 20 % superior de cada ciudad; la 2, el siguiente 30 %; la 3, el resto. Los puntajes no se comparan entre ciudades, una zona ausente no prueba ausencia de afectación y el conteo del visor no es el total oficial de negocios de la ciudad. La capa no usa datos de personas ni registros de TRAZA, y no asigna apoyos. Archivos en `frontend/src/zonas/prioridad/`, con su ficha.
+
+## Exportar lo que se ve
+
+"Descargar CSV" baja la ciudad elegida con el mismo corte, k y supresión de la pantalla: totales, embudo, cifras por zona y la capa de prioridad con su fuente. Las cifras protegidas salen con su rótulo, nunca como número. "Imprimir o guardar PDF" imprime la página sin menú ni controles (paso C7).
+
 ## Capas
 
 | Capa | Contenido | Quién la ve |

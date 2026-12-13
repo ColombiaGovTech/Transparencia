@@ -153,7 +153,7 @@ def test_la_auditoria_la_ve_solo_un_administrador(api, personas):
 
 def test_las_zonas_salen_como_geojson(api, personas):
     zonas = api.get("/api/observatorio/zonas", headers=cabeceras(personas["comerciante_a"])).json()
-    assert zonas["total"] == 7 and zonas["datos"][0]["geom"]["type"] == "Polygon"
+    assert zonas["total"] == 21 and zonas["datos"][0]["geom"]["type"] == "Polygon"
 
 
 def test_la_sesion_simulada_se_puede_apagar(escribir_config, personas):

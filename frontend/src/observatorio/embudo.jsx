@@ -24,7 +24,7 @@ export function Embudo({ total, ciudad, k }) {
               </span>
               <span className="col-span-3 col-start-2 row-start-2 mt-2 block h-3 sm:col-span-1 sm:col-start-3 sm:row-start-1 sm:mt-0" aria-hidden="true">
                 {p.ancho !== null ? (
-                  <span className="block h-full bg-cielo" style={{ width: `${Math.max(p.ancho, 1)}%` }} />
+                  <span className="block h-full bg-cielo" style={{ width: `${p.ancho}%` }} />
                 ) : (
                   <span className={cn("block h-full border", tipo === "sin-dato" ? "border-dashed border-control" : "border-dotted border-cielo-tinta bg-cielo-fondo")} />
                 )}

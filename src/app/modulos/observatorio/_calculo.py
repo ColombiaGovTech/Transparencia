@@ -42,6 +42,48 @@ _CLAVES_PROHIBIDAS = (
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
+_INF = 10**9
+
+
+def fugas_del_embudo(v: dict[str, int | None], reservados: set[str], k: int) -> list[str]:
+    """Intenta deducir el valor exacto de un grupo de 1 a k-1 personas en el embudo de una ciudad.
+
+    `v` trae el valor que un lector conoce de cada cifra de la ciudad (None si no lo conoce) y
+    `reservados`, los pasos del medio ocultos por supresión secundaria o de complemento. El lector
+    acota cada paso oculto con la cadena (cada paso cabe en el anterior) y con los conteos de
+    entregas, que son al menos tantas como las personas con entrega. Además conoce la regla: si un
+    paso del medio está reservado, alguna diferencia de la cadena queda entre 1 y k-1.
+    """
+    reg, ap, en, att = (v.get(m) for m in EMBUDO)
+    prog, rep_, conf = v.get("entregas_programadas"), v.get("entregas_reportadas"), v.get("entregas_confirmadas")
+    todas = prog + rep_ + conf if None not in (prog, rep_, conf) else _INF
+    hechas = rep_ + conf if None not in (rep_, conf) else _INF
+    fijo = lambda x, tope: [x, x] if x is not None else [0, tope]  # noqa: E731
+    i_reg = fijo(reg, _INF)
+    i_att = fijo(att, min(i_reg[1], conf if conf is not None else _INF))
+    i_en = fijo(en, min(i_reg[1], hechas))
+    i_ap = fijo(ap, min(i_reg[1], todas))
+    for _ in range(3):  # la cadena se ajusta en las dos direcciones
+        i_en[0], i_ap[0] = max(i_en[0], i_att[0]), max(i_ap[0], i_en[0], i_att[0])
+        i_en[1], i_att[1] = min(i_en[1], i_ap[1]), min(i_att[1], i_en[1], i_ap[1])
+        i_ap[1] = min(i_ap[1], i_reg[1])
+    pares = [("personas_registradas", i_reg, "personas_con_apoyo", i_ap),
+             ("personas_con_apoyo", i_ap, "personas_con_entrega", i_en),
+             ("personas_con_entrega", i_en, "personas_atendidas", i_att)]
+    fugas = []
+    candidatas = []
+    for alto, ia, bajo, ib in pares:
+        lo, hi = ia[0] - ib[1], ia[1] - ib[0]
+        if lo == hi and 1 <= lo < k:
+            fugas.append(f"{alto} menos {bajo} se deduce: {lo}")
+        if (alto in reservados or bajo in reservados) and max(lo, 1) <= min(hi, k - 1):
+            candidatas.append((alto, bajo, max(lo, 1), min(hi, k - 1)))
+    if reservados and len(candidatas) == 1 and candidatas[0][2] == candidatas[0][3]:
+        alto, bajo, valor, _ = candidatas[0]
+        fugas.append(f"{alto} menos {bajo} se deduce por la regla: {valor}")
+    return fugas
+
+
 def calcular(
     zonas: dict[str, str],
     negocios: list[tuple[str, str]],
@@ -104,7 +146,16 @@ def calcular(
     def publicada(c: dict[str, Any]) -> bool:
         return c["suprimida"] is None
 
-    for _ in range(len(ambitos) * len(METRICAS) + 1):  # cada vuelta suprime algo o termina
+    def conocido(ciudad: str, metrica: str) -> int | None:
+        """Lo que un lector sabe de una cifra de la ciudad: la publicada o la suma de sus zonas."""
+        c = celdas[(f"ciudad:{ciudad}", metrica)]
+        if publicada(c):
+            return c["n"]
+        if metrica in METRICAS and all(publicada(celdas[(z, metrica)]) for z in por_ciudad[ciudad]):
+            return sum(celdas[(z, metrica)]["n"] for z in por_ciudad[ciudad])
+        return None
+
+    for _ in range(len(celdas) + 1):  # cada vuelta suprime algo o termina
         cambio = False
         for ambito in ambitos:
             reg, att = celdas[(ambito, "personas_registradas")], celdas[(ambito, "personas_atendidas")]
@@ -123,10 +174,30 @@ def calcular(
                     oculta["suprimida"], cambio = COMPLEMENTO, True
                     break  # se vuelve a recorrer en la siguiente vuelta
                 anterior = (metrica, paso)
+            # Los dos pasos del medio se ocultan juntos: uno solo diría cuál diferencia es chica.
+            medio = [celdas[(f"ciudad:{ciudad}", m)] for m in SOLO_CIUDAD]
+            if any(c["suprimida"] in (SECUNDARIA, COMPLEMENTO) for c in medio):
+                for c in medio:
+                    if publicada(c):
+                        c["suprimida"], cambio = COMPLEMENTO, True
+            # Si con las cotas de las entregas se deduce un grupo chico, se oculta un conteo más.
+            conocidos = {m: conocido(ciudad, m) for m in METRICAS + SOLO_CIUDAD}
+            reservados = {m for m in SOLO_CIUDAD if celdas[(f"ciudad:{ciudad}", m)]["suprimida"] in (SECUNDARIA, COMPLEMENTO)}
+            if fugas_del_embudo(conocidos, reservados, k):
+                for m in ("entregas_programadas", "entregas_reportadas", "entregas_confirmadas", "personas_atendidas"):
+                    c = celdas[(f"ciudad:{ciudad}", m)]
+                    if publicada(c) and c["n"] > 0:
+                        c["suprimida"], cambio = SECUNDARIA, True
+                        break
         for ciudad, codigos in por_ciudad.items():
             for metrica in METRICAS:
                 total = celdas[(f"ciudad:{ciudad}", metrica)]
                 if not publicada(total):
+                    # Un total oculto no puede quedar a la vista sumando sus zonas.
+                    if all(publicada(celdas[(z, metrica)]) for z in codigos) and total["n"] > 0:
+                        candidatas = sorted((celdas[(z, metrica)]["n"], z) for z in codigos if celdas[(z, metrica)]["n"] > 0)
+                        if candidatas:
+                            celdas[(candidatas[0][1], metrica)]["suprimida"], cambio = SECUNDARIA, True
                     continue
                 residuo = total["n"] - sum(celdas[(z, metrica)]["n"] for z in codigos if publicada(celdas[(z, metrica)]))
                 if 1 <= residuo < k:
@@ -185,11 +256,21 @@ def verificar(corte: dict[str, Any]) -> list[str]:
         reg, att = ciudad["cifras"]["personas_registradas"], ciudad["cifras"]["personas_atendidas"]
         if valor(reg) is not None and valor(att) is not None and 1 <= valor(reg) - valor(att) < k:
             problemas.append(f"{ciudad['ciudad']}: registradas menos atendidas deja {valor(reg) - valor(att)}")
-        publicados = [(m, valor(ciudad["cifras"][m])) for m in EMBUDO if m in ciudad["cifras"] and valor(ciudad["cifras"][m]) is not None]
+        # Lo que un lector conoce: la cifra publicada o, si está oculta, la suma de zonas publicadas.
+        conocidos: dict[str, int | None] = {}
+        for m, c in ciudad["cifras"].items():
+            conocidos[m] = valor(c)
+            if conocidos[m] is None and m not in SOLO_CIUDAD and zs and all(valor(z["cifras"][m]) is not None for z in zs):
+                conocidos[m] = sum(valor(z["cifras"][m]) for z in zs)
+                problemas.append(f"{ciudad['ciudad']}: {m} está oculto pero se obtiene sumando sus zonas")
+        publicados = [(m, conocidos[m]) for m in EMBUDO if conocidos.get(m) is not None]
         for i, (m_alto, alto) in enumerate(publicados):
             for m_bajo, bajo in publicados[i + 1:]:
-                if 1 <= alto - bajo < k:
+                if 1 <= abs(alto - bajo) < k:
                     problemas.append(f"{ciudad['ciudad']}: {m_alto} menos {m_bajo} deja {alto - bajo}")
+        reservados = {m for m in SOLO_CIUDAD if m in ciudad["cifras"] and ciudad["cifras"][m]["suprimida"] in (SECUNDARIA, COMPLEMENTO)}
+        if any(m in ciudad["cifras"] for m in SOLO_CIUDAD):
+            problemas += [f"{ciudad['ciudad']}: {f}" for f in fugas_del_embudo(conocidos, reservados, k)]
     for z in corte["zonas"]:
         reg, att = z["cifras"]["personas_registradas"], z["cifras"]["personas_atendidas"]
         if valor(reg) is not None and valor(att) is not None and 1 <= valor(reg) - valor(att) < k:

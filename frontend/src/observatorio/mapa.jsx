@@ -79,7 +79,6 @@ export default function Mapa({ geojson, limite, zonas, metrica, ciudad, seleccio
   const capa = useRef(null);
   const rotulos = useRef(null);
   const selector = useRef(null);
-  const contorno = useRef(null);
   const encuadrada = useRef(null);
   const [ampliado, setAmpliado] = useState(false);
   const idTitulo = useId();
@@ -157,12 +156,10 @@ export default function Mapa({ geojson, limite, zonas, metrica, ciudad, seleccio
       interactive: false,
       style: { color: "#1c2b2a", weight: 2, opacity: 0.8, fill: false, dashArray: "6 4" },
     }).addTo(m);
-    contorno.current = trazo;
     selector.current?.addOverlay(trazo, "Límite municipal (DANE)");
     return () => {
       selector.current?.removeLayer(trazo);
       trazo.remove();
-      contorno.current = null;
     };
   }, [limite]);
 

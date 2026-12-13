@@ -140,3 +140,48 @@ test("cada ciudad tiene su límite municipal oficial con DIVIPOLA y fuente, y na
     assert.match(p.fuente, /^DANE, Marco Geoestadístico Nacional/);
   }
 });
+
+const ex = await import(pathToFileURL(path.join(src, "observatorio", "exportar.js")).href);
+const pr = await import(pathToFileURL(path.join(src, "observatorio", "prioridad-datos.js")).href);
+
+test("comparación: proporción solo con dos cifras publicadas", () => {
+  const filas = d.proporciones([
+    { ciudad: "Pereira", personas_registradas: 29, personas_atendidas: 16 },
+    { ciudad: "Cali", personas_registradas: 39, personas_atendidas: "reservado" },
+  ]);
+  assert.deepEqual(filas.map((f) => f.porcentaje), [55, null]);
+});
+
+test("CSV de la vista: mismo corte, cifras protegidas con su rótulo y sin sumar celdas", () => {
+  const texto = ex.csvDeLaVista({
+    corte: { generado_en: "2026-12-13T11:50:00+00:00", k: 5, geometria: "abc" },
+    ciudad: "Manizales",
+    total: { personas_registradas: 28, personas_con_apoyo: "reservado", personas_con_entrega: 13, personas_atendidas: 13 },
+    zonas: [{ zona_codigo: "MANIZALES-004", personas_registradas: "menos de 5" }],
+    prioridad: { features: [{ properties: { zona: "MZL-H-0001", comuna: "Comuna 1; centro", prioridad: 1, puntaje: 0.9, negocios_estimados: null, afectacion: "alta" } }] },
+    fichaPrioridad: { metodo_version: "hex400-v1", corte: "2026-12-12", fuentes_por_ciudad: { Manizales: "DANE" } },
+  });
+  assert.ok(texto.startsWith("﻿"));
+  assert.match(texto, /Con apoyo;Dato protegido/);
+  assert.match(texto, /Verificados;sin dato/);
+  assert.match(texto, /MANIZALES-004;sin dato;menos de 5/);
+  assert.match(texto, /"Comuna 1; centro"/, "un separador dentro del texto va entre comillas");
+  assert.match(texto, /menos de 5 o sin dato/);
+  assert.ok(!/seudonimo|documento|telefono/i.test(texto));
+  assert.equal(ex.nombreDeArchivo("Manizales", { generado_en: "2026-12-13T11:50:00+00:00" }), "traza-observatorio-manizales-2026-12-13.csv");
+});
+
+test("prioridad: resumen por prioridad y afectación, y titular que concluye", async () => {
+  const g = JSON.parse(await readFile(path.join(src, "zonas", "prioridad", "pereira.geojson"), "utf8"));
+  const filas = pr.resumenDePrioridad(g);
+  assert.equal(filas.reduce((s, f) => s + f.total, 0), g.features.length);
+  for (const f of filas) assert.equal(Object.values(f.porAfectacion).reduce((a, b) => a + b, 0), f.total);
+  assert.match(pr.titularDePrioridad(g, "Pereira"), /^\d+ de las \d+ zonas de prioridad 1 en Pereira tienen daño alto observado$/);
+  for (const ciudad of ["cali", "pereira", "manizales"]) {
+    const capa = JSON.parse(await readFile(path.join(src, "zonas", "prioridad", `${ciudad}.geojson`), "utf8"));
+    for (const f of capa.features) {
+      assert.deepEqual(Object.keys(f.properties).sort(), ["afectacion", "comuna", "negocios_estimados", "prioridad", "puntaje", "zona"]);
+      assert.ok(f.properties.negocios_estimados === null || f.properties.negocios_estimados >= 5);
+    }
+  }
+});

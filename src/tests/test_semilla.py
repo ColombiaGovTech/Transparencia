@@ -90,12 +90,19 @@ def test_el_mismo_documento_aparece_en_dos_organizaciones_para_la_conciliacion()
     assert en_registros[0]["organizacion_id"] != juan["organizacion_id"]
 
 
-def test_las_zonas_son_hexagonos_cerrados_en_cali():
-    for zona in leer_semilla()["zona"]:
+# Caja de cada ciudad en grados (lon mínima, lon máxima, lat mínima, lat máxima).
+CAJAS = {"Cali": (-76.6, -76.4, 3.3, 3.6), "Pereira": (-75.8, -75.6, 4.7, 4.9), "Manizales": (-75.6, -75.4, 5.0, 5.1)}
+
+
+def test_las_zonas_son_hexagonos_cerrados_dentro_de_su_ciudad():
+    zonas = leer_semilla()["zona"]
+    assert {z["ciudad"] for z in zonas} == set(CAJAS)
+    for zona in zonas:
         anillo = zona["geom"]["coordinates"][0]
         assert len(anillo) == 7 and anillo[0] == anillo[-1]
         lon, lat = anillo[0]
-        assert -76.6 < lon < -76.4 and 3.3 < lat < 3.6
+        lon_min, lon_max, lat_min, lat_max = CAJAS[zona["ciudad"]]
+        assert lon_min < lon < lon_max and lat_min < lat < lat_max
 
 
 def _copiar(tmp_path: Path, nombre: str = "semilla") -> Path:

@@ -275,11 +275,12 @@ def test_el_embudo_usa_las_mismas_celdas_de_la_tira_de_la_ciudad():
     assert embudo(c)["personas_atendidas"] is total["personas_atendidas"]
 
 
-def test_un_paso_a_menos_de_cinco_personas_del_anterior_se_protege():
+def test_un_paso_a_menos_de_cinco_personas_del_anterior_oculta_los_dos_pasos_del_medio():
     c = corte_con_embudo(28, 24, 13, 13)
     pasos = embudo(c)
-    assert pasos["personas_con_apoyo"]["valor"] is None and pasos["personas_con_apoyo"]["suprimida"] == _calculo.COMPLEMENTO
-    assert [pasos[m]["valor"] for m in ("personas_registradas", "personas_con_entrega", "personas_atendidas")] == [28, 13, 13]
+    for m in _calculo.SOLO_CIUDAD:
+        assert pasos[m]["valor"] is None and pasos[m]["etiqueta"] == "reservado"
+    assert [pasos[m]["valor"] for m in ("personas_registradas", "personas_atendidas")] == [28, 13]
     assert _calculo.verificar(c) == []
 
 
@@ -319,5 +320,54 @@ def test_pereira_y_manizales_tienen_zonas_y_embudo_en_el_corte_de_la_semilla(per
         assert sum(1 for z in c["zonas"] if z["ciudad"] == ciudad) == 7
     assert [v["valor"] for v in embudo(c, "Pereira").values()] == [29, 29, 21, 16]
     manizales = embudo(c, "Manizales")
-    assert manizales["personas_con_apoyo"]["etiqueta"] == "reservado"
-    assert [manizales[m]["valor"] for m in ("personas_registradas", "personas_con_entrega", "personas_atendidas")] == [28, 13, 13]
+    assert [manizales[m]["etiqueta"] for m in _calculo.SOLO_CIUDAD] == ["reservado", "reservado"]
+    assert [manizales[m]["valor"] for m in ("personas_registradas", "personas_atendidas")] == [28, 13]
+
+
+def test_un_total_oculto_no_se_reconstruye_sumando_las_zonas():
+    """Revisión del 13-dic: confirmados de la ciudad ocultos y zonas 5, 0 y 6 publicadas dejaban sumar 11."""
+    zonas = {"Z1": "X", "Z2": "X", "Z3": "X"}
+    negocios = personas_en("Z1", 5) + personas_en("Z2", 2) + personas_en("Z3", 6)
+    conf = set(personas_en("Z1", 5) + personas_en("Z3", 6))
+    rep = set(personas_en("Z2", 2))
+    entregas_ = [(z, "entregas_confirmadas", p) for z, p in conf] + [(z, "entregas_reportadas", p) for z, p in rep]
+    c = _calculo.calcular(zonas, negocios, conf, entregas_, 5, con_apoyo=conf | rep, con_entrega=conf | rep)
+    assert _calculo.verificar(c) == []
+    ciudad = c["ciudades"][0]["cifras"]["personas_atendidas"]
+    if ciudad["valor"] is None:
+        assert any(z["cifras"]["personas_atendidas"]["valor"] is None for z in c["zonas"])
+
+
+def test_las_cotas_de_las_entregas_no_dejan_deducir_un_grupo_chico():
+    """Revisión del 13-dic: registrados 28, con apoyo reservado y 24 entregas dejaban deducir exactamente 4."""
+    conocidos = {"personas_registradas": 28, "personas_con_apoyo": None, "personas_con_entrega": 13, "personas_atendidas": 13,
+                 "entregas_programadas": 11, "entregas_reportadas": 0, "entregas_confirmadas": 13}
+    conocidos["personas_con_entrega"] = None
+    assert _calculo.fugas_del_embudo(conocidos, {"personas_con_apoyo", "personas_con_entrega"}, 5) == []
+    # Con 27 entregas y nada más oculto, la diferencia exacta con registrados sí queda a la vista.
+    exacto = {**conocidos, "personas_con_apoyo": None, "personas_con_entrega": 27, "personas_atendidas": 27,
+              "entregas_programadas": 0, "entregas_reportadas": 0, "entregas_confirmadas": 27}
+    assert _calculo.fugas_del_embudo(exacto, {"personas_con_apoyo"}, 5)
+
+
+@pytest.mark.parametrize("semilla", range(300))
+def test_ningun_corte_al_azar_deja_deducir_un_grupo_chico(semilla):
+    import random
+    azar = random.Random(semilla)
+    zonas = {f"Z{i}": "X" for i in range(azar.randint(1, 4))}
+    negocios, atendidas, apoyo, entrega, entregas_ = [], set(), set(), set(), []
+    for z in zonas:
+        for n in range(azar.choice([0, 1, 2, 3, 5, 6, 8, 12])):
+            persona = (z, f"{z}-{n}")
+            negocios.append(persona)
+            estado = azar.choice(["-", "p", "r", "c", "c"])
+            if estado != "-":
+                apoyo.add(persona)
+                grupo = {"p": "entregas_programadas", "r": "entregas_reportadas", "c": "entregas_confirmadas"}[estado]
+                entregas_.append((z, grupo, persona[1]))
+            if estado in "rc" and estado != "-":
+                entrega.add(persona)
+            if estado == "c":
+                atendidas.add(persona)
+    c = _calculo.calcular(zonas, negocios, atendidas, entregas_, 5, con_apoyo=apoyo, con_entrega=entrega)
+    assert _calculo.verificar(c) == []

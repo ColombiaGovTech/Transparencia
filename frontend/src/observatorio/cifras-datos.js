@@ -121,3 +121,13 @@ export function pasosDe(total) {
     return { ...p, valor, ancho };
   });
 }
+
+// Comparación entre ciudades: confirmados sobre registrados, solo si las dos cifras se publicaron.
+export function proporciones(ciudades) {
+  return (ciudades ?? []).map((c) => {
+    const reg = c.personas_registradas;
+    const conf = c.personas_atendidas;
+    const ok = esNumero(reg) && esNumero(conf) && reg > 0;
+    return { ciudad: c.ciudad, reg, conf, porcentaje: ok ? Math.round((conf / reg) * 100) : null };
+  });
+}
