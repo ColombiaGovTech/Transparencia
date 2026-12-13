@@ -99,25 +99,21 @@ def _recordar(llave: tuple[str, str] | None, resultado: Fila) -> None:
 
 # --------------------------------------------------------------------- lectura
 
-# SIMULADO: lo reemplaza el issue #18
 def listar_programas(sesion: Sesion) -> list[Fila]:
     """Programas vigentes de la organización de la sesión (solo entidad)."""
     return sesion.repo("entregas").listar("programa")
 
 
-# SIMULADO: lo reemplaza el issue #18
 def obtener_programa(sesion: Sesion, programa_id: UUID | str) -> Fila | None:
     """Un programa, o None si no existe o la sesión no puede verlo."""
     return _obtener("programa", programa_id, sesion)
 
 
-# SIMULADO: lo reemplaza el issue #18
 def obtener_jornada(sesion: Sesion, jornada_id: UUID | str) -> Fila | None:
     """Una jornada, o None si no existe o la sesión no puede verla."""
     return _obtener("jornada", jornada_id, sesion)
 
 
-# SIMULADO: lo reemplaza el issue #18
 def listar_entregas(
     sesion: Sesion,
     *,
@@ -188,7 +184,6 @@ def _registrar(actor: Sesion, sesion: Sesion, entrega: Fila, estado_nuevo: str, 
         )
 
 
-# SIMULADO: lo reemplaza el issue #18
 def lista_de_jornada(sesion: Sesion, jornada_id: UUID, *, incluir_anuladas: bool = False) -> list[Fila]:
     """Entregas de una jornada, de menor a mayor probabilidad de recepción previa.
 
@@ -1036,7 +1031,6 @@ def mis_entregas(sesion: Sesion) -> list[Fila]:
     return sorted(filas, key=lambda f: orden[f["situacion"]])
 
 
-# SIMULADO: lo reemplaza el issue #18
 def conteos_confirmadas_por_zona(sesion: Sesion) -> dict[str, dict[str, int]]:
     """Entregas confirmadas por zona de la jornada, de la organización de la sesión, para el observatorio.
 

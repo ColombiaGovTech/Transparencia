@@ -117,7 +117,7 @@ Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueñ
 | entregas | `reasignar_entrega`, `cancelar_entrega` (agregadas) | real | #19 (el historial sigue en memoria hasta que exista su tabla) |
 | entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 (historial y claves de idempotencia en memoria; QR simulado; función con permisos propios emulada) |
 | entregas | `escanear_qr`, `confirmar_sin_qr`, `resolver_observacion`, `mis_apoyos`, `observar_entrega` (agregadas) | simulada | #19 |
-| entregas | `lista_de_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | simulada | #18 |
+| entregas | `lista_de_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | real | #18 |
 | entregas | `historial_de_entrega` (agregada) | simulada | #19 |
 | auditoria | `registrar`, `consultar`, `verificar_cadena` | real | |
 | observatorio | `listar_zonas`, `obtener_zona` | real | |
