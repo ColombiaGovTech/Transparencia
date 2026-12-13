@@ -78,7 +78,7 @@ from starlette.concurrency import run_in_threadpool
 from ..config import allowed_origins
 from . import configuracion, credenciales, datos, limite, seudonimo
 from .claims import ROL_COMERCIANTE, SIN_CLAIMS, Claims
-from .datos.protocolo import Sesion, SesionAcceso
+from .datos.protocolo import Fila, Sesion, SesionAcceso
 
 log = logging.getLogger("traza.sesion")
 
@@ -426,13 +426,31 @@ class EnlaceNoEmitido(Exception):
         )
 
 
+def solo_por_concesion(s: Sesion, fila: Fila) -> bool:
+    """La sesión lee este beneficiario únicamente porque su organización tiene una concesión vigente (CA-26).
+
+    Es de la sesión el que pertenece a su organización, el del registro ciudadano que tomó (la base
+    solo lo entrega con la toma) y el propio del comerciante. Cualquier otro que la base entregue es
+    del padrón de otra entidad que le concedió su lectura. Quien usa el padrón para otra cosa que no
+    sea esa lectura (buscar, emitir un enlace, cruzar) descarta estas filas.
+    """
+    claims = s.claims
+    propio = claims.usuario_id is not None and fila.get("usuario_id") == str(claims.usuario_id)
+    propias = {str(claims.organizacion_id), s.organizacion_ciudadana()}
+    return fila["organizacion_id"] not in propias and not propio
+
+
 def _telefono_registrado(s: Sesion, usuario_id: str) -> str | None:
     """El teléfono del registro del comerciante, descifrado de `beneficiario.contacto_cifrado`.
 
-    Se lee con los claims de quien emite: solo ve los beneficiarios de su organización.
-    Exactamente un beneficiario vigente de esa persona, con teléfono; si no, None.
+    Se lee con los claims de quien emite, sin el padrón de otra entidad que le haya concedido su
+    lectura: ese no se descifra por esta vía. Exactamente un beneficiario vigente de esa persona,
+    con teléfono; si no, None.
     """
-    filas = s.repo("identidad").listar("beneficiario", filtros={"usuario_id": usuario_id})
+    filas = [
+        f for f in s.repo("identidad").listar("beneficiario", filtros={"usuario_id": usuario_id})
+        if not solo_por_concesion(s, f)
+    ]
     if len(filas) != 1 or not filas[0].get("contacto_cifrado"):
         return None
     fila = filas[0]

@@ -16,6 +16,10 @@ Reglas del esqueleto (cada módulo dueño las amplía con las suyas):
   defecto: una entidad que opera (entidad o admin) lo ve completo, sin poder escribirlo,
   solo mientras tenga una toma vigente sobre ese beneficiario (tabla toma_registro, con
   quién, cuándo y por qué; anular la toma le quita la vista).
+- Concesión de lectura (CA-26): el administrador de la dueña del padrón concede a otra
+  organización la lectura de los beneficiarios sin anular de ese padrón, por un plazo.
+  Solo `beneficiario` la consulta; la tabla `concesion` la ven los administradores de las
+  dos organizaciones, la crea y la anula el de la dueña, y sus términos no se editan.
 - Un entregador ve su fila de entregador y las entregas que le asignaron, y cambia el
   estado de esas entregas (de asignada a en camino y de en camino a reportada), nada más.
 - Cualquier sesión autenticada lee las zonas; nadie las escribe desde la API.
@@ -43,6 +47,9 @@ class Contexto:
     # Si el beneficiario existe y pertenece a la organización de registro ciudadano. La entidad
     # que toma no puede leerlo todavía: en PostgreSQL es una función con permisos propios.
     es_beneficiario_ciudadano: Callable[[str | None], bool]
+    # (organización que lee, organización dueña del padrón) -> hay concesión vigente y
+    # ambas organizaciones siguen vigentes. Equivale a traza.tiene_concesion().
+    concesion_vigente: Callable[[str, str], bool]
     # Organización de un beneficiario vigente (sin anular), o None.
     organizacion_del_beneficiario_vigente: Callable[[str | None], str | None]
 
@@ -113,6 +120,32 @@ def _admin_de_la_organizacion(c: Claims, f: Fila, x: Contexto) -> bool:
     return c.rol == ROL_ADMIN and c.organizacion_id is not None and f.get("organizacion_id") == str(c.organizacion_id)
 
 
+def _por_concesion(c: Claims, f: Fila, x: Contexto) -> bool:
+    """Lectura de un registro sin anular de otra organización que le concedió su padrón."""
+    return (
+        c.es_de_entidad
+        and f.get("anulado_en") is None
+        and x.concesion_vigente(str(c.organizacion_id), str(f.get("organizacion_id")))
+    )
+
+
+def _concesion_visible(c: Claims, f: Fila, x: Contexto) -> bool:
+    """La ven los administradores de la organización que concede y de la que recibe."""
+    if c.rol != ROL_ADMIN or c.organizacion_id is None:
+        return False
+    org = str(c.organizacion_id)
+    return f.get("organizacion_id") == org or f.get("organizacion_receptora_id") == org
+
+
+def _concesion_de_la_duena(c: Claims, f: Fila, x: Contexto) -> bool:
+    """Crear y anular una concesión: el administrador de la organización que concede. Quien anula queda como quien anuló.
+
+    Los topes de fecha (`creado_en`, `vence_en` y `anulado_en` frente a la hora de la base) solo
+    existen en SQL: aquí las fechas salen del reloj de la sesión y no hay otra con la cual compararlas.
+    """
+    return _admin_de_la_organizacion(c, f, x) and (f.get("anulado_por") is None or f.get("anulado_por") == str(c.usuario_id))
+
+
 # tabla -> (quién la ve, quién la escribe). None en escribir: nadie desde la aplicación.
 POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
     "organizacion": (
@@ -126,9 +159,14 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
     "entregador": (lambda c, f, x: _org(c, f) or _propio(c, f), _admin_de_la_organizacion),
     "toma_registro": (_de_entidad, _toma_de_la_entidad),
     "beneficiario": (
-        lambda c, f, x: _org(c, f) or (c.rol == ROL_COMERCIANTE and _propio(c, f)) or _tomado_por_la_entidad(c, f, x),
+        lambda c, f, x: (
+            _org(c, f) or (c.rol == ROL_COMERCIANTE and _propio(c, f))
+            or _tomado_por_la_entidad(c, f, x) or _por_concesion(c, f, x)
+        ),
         _de_entidad,
     ),
+    # Escribe (crea y anula) el administrador de la organización dueña del padrón.
+    "concesion": (_concesion_visible, _concesion_de_la_duena),
     "negocio": (
         lambda c, f, x: _de_entidad(c, f, x) or _negocio_tomado(c, f, x) or _del_comerciante(c, f, x),
         _de_entidad,
@@ -164,11 +202,16 @@ INSERTAR_ADEMAS: dict[str, Regla] = {
 
 # Lo que una inserción debe cumplir además de la política de escritura (en SQL, el WITH CHECK
 # de la política de INSERT). Una toma la hace la persona que figura como autora, sobre un
-# registro que existe y es ciudadano: sobre cualquier otro no deja nada.
+# registro que existe y es ciudadano: sobre cualquier otro no deja nada. Una concesión la da
+# la persona que figura como autora.
 EXIGIR_AL_INSERTAR: dict[str, Regla] = {
     "toma_registro": lambda c, f, x: (
         c.usuario_id is not None and f.get("tomado_por") == str(c.usuario_id)
         and f.get("anulado_por") is None and x.es_beneficiario_ciudadano(f.get("beneficiario_id"))
+    ),
+    # Quien concede queda como autor, sin poner a otra persona, y la concesión nace sin anular.
+    "concesion": lambda c, f, x: (
+        c.usuario_id is not None and f.get("creado_por") == str(c.usuario_id) and f.get("anulado_por") is None
     ),
     # Un QR nace vigente, para un beneficiario vigente y en la organización de ese beneficiario.
     "identificador_qr": lambda c, f, x: (

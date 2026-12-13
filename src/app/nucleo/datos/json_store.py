@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ..claims import ROL_ENTREGADOR, Claims
+from ..claims import ROL_ADMIN, ROL_ENTREGADOR, Claims
 from . import esquema, politicas
 from .base import SesionBase, reloj_utc
 from .esquema import Tabla
@@ -207,6 +207,7 @@ class SesionJson(SesionBase):
             es_registro_ciudadano=self._es_registro_ciudadano,
             registros_tomados=self._registros_tomados,
             es_beneficiario_ciudadano=self._es_beneficiario_ciudadano,
+            concesion_vigente=self._concesion_vigente,
             organizacion_del_beneficiario_vigente=self._organizacion_del_beneficiario_vigente,
         )
 
@@ -276,6 +277,37 @@ class SesionJson(SesionBase):
     def organizacion_ciudadana(self) -> str | None:
         ciudadanas = [f for f in self._a._tablas["organizacion"].values() if f["tipo"] == "ciudadania" and f["anulado_en"] is None]
         return min(ciudadanas, key=lambda f: (f["creado_en"], f["id"]))["id"] if ciudadanas else None
+
+    def organizaciones_receptoras(self) -> list[Fila]:
+        """Equivale a traza.organizaciones_receptoras(): solo para un administrador, y solo id, nombre y tipo."""
+        c = self.claims
+        if c.rol != ROL_ADMIN or c.organizacion_id is None:
+            return []
+        otras = [
+            {"id": f["id"], "nombre": f["nombre"], "tipo": f["tipo"]}
+            for f in self._a._tablas["organizacion"].values()
+            if f["anulado_en"] is None and f["tipo"] != "ciudadania" and f["id"] != str(c.organizacion_id)
+        ]
+        return sorted(otras, key=lambda f: (f["nombre"], f["id"]))
+
+    def _concesion_vigente(self, receptora: str, duena: str) -> bool:
+        """Equivale a traza.tiene_concesion: concesión sin anular ni vencida, con ambas organizaciones vigentes.
+
+        Lee las tablas sin pasar por las políticas, como la función del dueño en PostgreSQL.
+        """
+        organizaciones = self._a._tablas["organizacion"]
+        for org in (receptora, duena):
+            if org not in organizaciones or organizaciones[org]["anulado_en"] is not None:
+                return False
+        ahora = self.reloj()
+        return any(
+            c["organizacion_id"] == duena
+            and c["organizacion_receptora_id"] == receptora
+            and c["alcance"] == "datos_personales_padron"
+            and c["anulado_en"] is None
+            and datetime.fromisoformat(c["vence_en"]) > ahora
+            for c in self._a._tablas["concesion"].values()
+        )
 
     # ----------------------------------------------------------------- lectura
     def _ve(self, t: Tabla, fila: Fila) -> bool:

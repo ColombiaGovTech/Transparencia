@@ -14,7 +14,7 @@ import binascii
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
@@ -95,6 +95,21 @@ def _documento_con_version(fila: Fila) -> str | None:
     return None
 
 
+# Una concesión dura como máximo un año (366 días de margen para el año bisiesto).
+VIGENCIA_MAXIMA_CONCESION = timedelta(days=366)
+
+
+def _concesion_valida(fila: Fila) -> str | None:
+    if fila.get("organizacion_receptora_id") == fila.get("organizacion_id"):
+        return "una organización no se concede a sí misma"
+    vence, creada = datetime.fromisoformat(fila["vence_en"]), datetime.fromisoformat(fila["creado_en"])
+    if vence <= creada:
+        return "vence_en debe ser posterior a creado_en"
+    if vence - creada > VIGENCIA_MAXIMA_CONCESION:
+        return "una concesión no puede durar más de un año"
+    return None
+
+
 _ESTADOS_ENTREGA = ("programada", "asignada", "en_camino", "reportada", "confirmada", "observada")
 
 # El orden es el de carga: cada tabla va después de las que referencia.
@@ -152,6 +167,19 @@ TABLAS: dict[str, Tabla] = {
             "entregador", "identidad", "entregadores.json",
             (_id(), _org(), Columna("usuario_id", "uuid", obligatoria=True), *_cola()),
             chequeos=(_anulacion_completa,),
+        ),
+        Tabla(
+            "concesion", "identidad", "concesiones.json",
+            (
+                _id(),
+                _org(),  # la organización dueña del padrón, que concede
+                Columna("organizacion_receptora_id", "uuid", obligatoria=True, referencia="organizacion"),
+                Columna("alcance", "text", obligatoria=True, valores=("datos_personales_padron",)),
+                Columna("creado_por", "uuid", obligatoria=True),
+                Columna("vence_en", "timestamptz", obligatoria=True),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa, _concesion_valida),
         ),
         Tabla(
             # Una entidad "toma" un registro ciudadano para ver sus datos completos: quién, cuándo
@@ -276,6 +304,8 @@ INMUTABLES = ("creado_en", "anulado_en", "anulado_por", "anulado_motivo", "organ
 # quién la hizo y por qué, y solo se anula.
 INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
     "toma_registro": ("beneficiario_id", "tomado_por", "motivo"),
+    # Una concesión conserva a quién, hasta cuándo, con qué alcance y quién la dio: solo se anula.
+    "concesion": ("organizacion_receptora_id", "alcance", "creado_por", "vence_en"),
     # Un QR no se rota ni se reasigna en el sitio: se revoca y se crea otro (#24 CA-6).
     "identificador_qr": ("organizacion_id", "beneficiario_id", "codigo_hmac", "version_llave", "codigo_cifrado"),
 }
@@ -284,6 +314,7 @@ INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
 # índice único parcial (WHERE anulado_en IS NULL); el almacén JSON lo emula.
 UNICOS_VIGENTES: dict[str, tuple[str, ...]] = {
     "toma_registro": ("organizacion_id", "beneficiario_id"),
+    "concesion": ("organizacion_id", "organizacion_receptora_id"),
     "identificador_qr": ("beneficiario_id",),  # un QR vigente por beneficiario
 }
 

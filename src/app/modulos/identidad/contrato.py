@@ -16,18 +16,34 @@ import base64
 import hashlib
 import json
 from collections.abc import Mapping
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
-from ...nucleo import eventos, seudonimo, simulacion
+from ...nucleo import configuracion, eventos, seudonimo, simulacion
 from ...nucleo import sesion as sesion_nucleo
 from ...nucleo.claims import ROL_ADMIN, ROL_COMERCIANTE, ROL_ENTIDAD, ROL_ENTREGADOR
+from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Conflicto, Fila, NoEncontrado, Prohibido, RegistroAnulado, Sesion, ValorInvalido
 from ...nucleo.sesion import EnlaceEmitido, EnlaceNoEmitido
 
-__all__ = ["EnlaceEmitido", "EnlaceNoEmitido"]
+__all__ = [
+    "ALCANCE_DATOS_PERSONALES",
+    "EnlaceEmitido",
+    "EnlaceNoEmitido",
+    "anular_concesion",
+    "conceder_lectura",
+    "listar_concesiones",
+    "listar_organizaciones_receptoras",
+    "listar_padron_concedido",
+    "obtener_beneficiario_concedido",
+]
 
 ISSUES = (12, 24)
+
+# Único alcance de una concesión: los datos personales del padrón de quien concede.
+# No incluye puntajes, coincidencias ni jornadas.
+ALCANCE_DATOS_PERSONALES = "datos_personales_padron"
 
 
 def obtener_organizacion(sesion: Sesion, organizacion_id: UUID | str) -> Fila | None:
@@ -51,6 +67,146 @@ def emitir_enlace_de_acceso(sesion: Sesion, *, usuario_id: UUID) -> EnlaceEmitid
     condiciones. Queda en la auditoría en la misma transacción.
     """
     return sesion_nucleo.emitir_enlace(sesion, usuario_id)
+
+
+def conceder_lectura(
+    sesion: Sesion, *, organizacion_receptora_id: UUID | str, dias: int | None = None
+) -> Fila:
+    """El administrador concede a otra entidad la lectura de los datos personales de su padrón (CA-26).
+
+    Solo con la sesión de un administrador: la organización que concede es la suya, la
+    dueña del padrón, y quedan registrados él como autor y la fecha de vencimiento, que es
+    obligatoria. `dias` es la vigencia; sin ella se usa `seguridad.acceso.vigencia_concesion_dias`
+    (30 por defecto, entre 1 y 365). La receptora lee los beneficiarios sin anular de ese
+    padrón mientras la concesión esté vigente y ambas organizaciones lo estén; no escribe,
+    ni ve puntajes, coincidencias o jornadas.
+
+    Hay una sola concesión sin anular por pareja. Si la anterior ya venció se anula aquí,
+    con su motivo, y se concede la nueva; si sigue vigente, lanza `Conflicto`: se anula
+    primero. Lanza `Prohibido` si quien llama no es administrador, `ValorInvalido` si la
+    receptora es la propia organización o `dias` está fuera de rango, y `Conflicto` si la
+    receptora no existe. Deja auditoría en la misma transacción.
+    """
+    claims = sesion.claims
+    if claims.rol != ROL_ADMIN or claims.organizacion_id is None or claims.usuario_id is None:
+        raise Prohibido("Solo el administrador de la organización dueña del padrón concede lecturas.")
+    receptora = esquema.normalizar_uuid(organizacion_receptora_id)
+    propia = str(claims.organizacion_id)
+    if receptora == propia:
+        raise ValorInvalido("Una organización no se concede a sí misma.")
+    minimo, maximo = configuracion.limites_de_acceso("vigencia_concesion_dias")
+    if dias is None:
+        dias = configuracion.vigencia_concesion_dias()
+    if isinstance(dias, bool) or not isinstance(dias, int) or not minimo <= dias <= maximo:
+        raise ValorInvalido(f"La vigencia de una concesión va de {minimo} a {maximo} días.")
+
+    repo = sesion.repo("identidad")
+    ahora = sesion.reloj()
+    previa = next((
+        c for c in repo.listar("concesion")
+        if c["organizacion_id"] == propia and c["organizacion_receptora_id"] == receptora
+    ), None)
+    if previa is not None:
+        if datetime.fromisoformat(previa["vence_en"]) > ahora:
+            raise Conflicto(
+                f"Ya hay una concesión vigente a esa organización (vence el {previa['vence_en']}). "
+                "Anúlela antes de conceder otra."
+            )
+        repo.anular("concesion", previa["id"], f"venció el {previa['vence_en']}; la reemplaza una concesión nueva")
+
+    concesion = repo.insertar("concesion", {
+        "organizacion_receptora_id": receptora,
+        "alcance": ALCANCE_DATOS_PERSONALES,
+        "creado_por": str(claims.usuario_id),
+        "vence_en": ahora + timedelta(days=dias),
+    })
+    repo.auditar("concesion.concedida", "concesion", concesion["id"], {
+        "organizacion_receptora_id": receptora, "alcance": ALCANCE_DATOS_PERSONALES, "vence_en": concesion["vence_en"],
+    })
+    return concesion
+
+
+def listar_organizaciones_receptoras(sesion: Sesion) -> list[Fila]:
+    """A quién puede el administrador concederle lectura: `id`, `nombre` y `tipo` de cada una, por nombre.
+
+    Son las demás organizaciones vigentes, sin la propia ni el registro ciudadano. Es lo único que
+    un administrador sabe de las organizaciones ajenas, y la lista no dice si ya tiene una
+    concesión con alguna (para eso, `listar_concesiones`). Cualquier otro rol recibe una lista vacía.
+    """
+    return sesion.organizaciones_receptoras()
+
+
+def listar_concesiones(sesion: Sesion, *, incluir_anuladas: bool = False) -> list[Fila]:
+    """Las concesiones de la organización de un administrador: las que dio y las que recibió.
+
+    Cada fila trae `organizacion_id` (quien concede) y `organizacion_receptora_id`, `vence_en`
+    y las marcas de anulación. Vigente es la que no está anulada ni vencida. Cualquier otro
+    rol recibe una lista vacía.
+    """
+    return sesion.repo("identidad").listar("concesion", incluir_anuladas=incluir_anuladas)
+
+
+def anular_concesion(sesion: Sesion, concesion_id: UUID | str, motivo: str) -> Fila:
+    """Anula una concesión con fecha, autor y motivo; la receptora deja de leer en la siguiente petición.
+
+    Solo la anula el administrador de la organización que la concedió: el de la receptora
+    la ve, pero lanza `Prohibido`. Un rol sin acceso a la tabla recibe `NoEncontrado`.
+    Anular exige motivo (`ValorInvalido` si falta). La fila no se borra. Deja auditoría en la
+    misma transacción, sin copiar el motivo: es texto libre, la bitácora no se corrige y el
+    motivo ya queda en la propia concesión, que es la que se consulta.
+    """
+    repo = sesion.repo("identidad")
+    anulada = repo.anular("concesion", concesion_id, motivo)
+    repo.auditar("concesion.anulada", "concesion", anulada["id"], {
+        "organizacion_receptora_id": anulada["organizacion_receptora_id"],
+    })
+    return anulada
+
+
+def listar_padron_concedido(sesion: Sesion, organizacion_duena_id: UUID | str) -> list[Fila]:
+    """Beneficiarios sin anular del padrón de otra entidad, mientras esta le haya concedido su lectura (CA-26).
+
+    Es la única vía por contrato a lo que una concesión abre: `listar_beneficiarios` y
+    `obtener_beneficiario` siguen entregando solo el padrón propio, para que conciliación,
+    puntaje, entregas y observatorio no mezclen a las personas de otra entidad en sus cálculos.
+    Sin concesión vigente, o con alguna de las dos organizaciones anulada (CL-11), devuelve la
+    lista vacía. Si devuelve filas deja en la bitácora, en la misma transacción, quién consultó,
+    de qué organización y qué beneficiarios (por identificador interno), sin copiar sus datos
+    (CA-14). Solo para quien lee lo de su organización (entidad, admin o consulta); la propia
+    organización no es una concesión (`ValorInvalido`).
+    """
+    duena = esquema.normalizar_uuid(organizacion_duena_id)
+    if not sesion.claims.es_de_entidad:
+        return []
+    if duena == str(sesion.claims.organizacion_id):
+        raise ValorInvalido("El padrón de la propia organización se lee con listar_beneficiarios.")
+    repo = sesion.repo("identidad")
+    filas = repo.listar("beneficiario", filtros={"organizacion_id": duena})
+    if filas:
+        repo.auditar("beneficiario.consultado_por_concesion", "organizacion", duena, {
+            "beneficiario_ids": [f["id"] for f in filas],
+        })
+    return filas
+
+
+def obtener_beneficiario_concedido(sesion: Sesion, beneficiario_id: UUID | str) -> Fila | None:
+    """Un beneficiario de otra entidad que le concedió su padrón a la de la sesión, o None.
+
+    None si no existe, si es del padrón propio (para esos, `obtener_beneficiario`) o si no hay
+    concesión vigente. Cuando lo devuelve deja la consulta en la bitácora (CA-14): quién, a qué
+    beneficiario y cuándo, sin copiar el dato.
+    """
+    repo = sesion.repo("identidad")
+    try:
+        fila = repo.obtener("beneficiario", beneficiario_id)
+    except ValorInvalido:
+        return None
+    if fila is None or not sesion_nucleo.solo_por_concesion(sesion, fila):
+        return None
+    repo.auditar("beneficiario.consultado_por_concesion", "beneficiario", fila["id"], {
+        "organizacion_duena_id": fila["organizacion_id"],
+    })
+    return fila
 
 
 # SIMULADO: lo reemplaza el issue #12
@@ -130,10 +286,17 @@ def _dar_membresia_ciudadana(sesion: Sesion, usuario_id: UUID, ciudadana: str) -
 def buscar_beneficiario_por_documento(
     sesion: Sesion, tipo_documento: str, numero_documento: str
 ) -> Fila | None:
-    """Busca por seudónimo con cada versión de llave configurada (`seudonimos_candidatos`)."""
+    """Busca por seudónimo con cada versión de llave configurada (`seudonimos_candidatos`).
+
+    Solo en el padrón propio: que otra entidad le haya concedido su lectura no hace que una persona
+    de ese padrón cuente como ya registrada aquí.
+    """
     repo = sesion.repo("identidad")
     for sello, _ in seudonimo.seudonimos_candidatos(tipo_documento, numero_documento):
-        encontrados = repo.listar("beneficiario", filtros={"seudonimo_documento": sello})
+        encontrados = [
+            f for f in repo.listar("beneficiario", filtros={"seudonimo_documento": sello})
+            if not sesion_nucleo.solo_por_concesion(sesion, f)
+        ]
         if encontrados:
             return encontrados[0]
     return None
@@ -144,19 +307,24 @@ def listar_beneficiarios(sesion: Sesion) -> list[Fila]:
     """Padrón vigente de la organización de la sesión, el que su rol alcanza a ver.
 
     Para una entidad suma los registros ciudadanos que tiene tomados (`tomar_registro`) y
-    ningún otro. Lo piden conciliación, puntaje y observatorio. Las filas traen el seudónimo del
+    ningún otro, tampoco el de una entidad que le concedió su lectura (`listar_padron_concedido`).
+    Lo piden conciliación, puntaje y observatorio. Las filas traen el seudónimo del
     documento: quien las reciba no lo devuelve a la API (`esquema.proyectar` lo quita).
     """
-    return sesion.repo("identidad").listar("beneficiario")
+    return [f for f in sesion.repo("identidad").listar("beneficiario") if not sesion_nucleo.solo_por_concesion(sesion, f)]
 
 
 # SIMULADO: lo reemplaza el issue #12
 def obtener_beneficiario(sesion: Sesion, beneficiario_id: UUID | str) -> Fila | None:
-    """Un beneficiario, o None si no existe o la sesión no puede verlo."""
+    """Un beneficiario del padrón propio, o None si no existe o la sesión no puede verlo.
+
+    Una concesión de otra entidad no lo abre aquí: para esos, `obtener_beneficiario_concedido`.
+    """
     try:
-        return sesion.repo("identidad").obtener("beneficiario", beneficiario_id)
+        fila = sesion.repo("identidad").obtener("beneficiario", beneficiario_id)
     except ValorInvalido:
         return None
+    return None if fila is None or sesion_nucleo.solo_por_concesion(sesion, fila) else fila
 
 
 # SIMULADO: lo reemplaza el issue #12

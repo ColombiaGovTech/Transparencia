@@ -183,12 +183,24 @@ class Sesion(Protocol):
 
     def repo(self, modulo: str) -> Repositorio: ...
 
+    def reloj(self) -> datetime:
+        """La hora de esta transacción, en UTC. Las fechas que un módulo calcula (vencimientos) salen de aquí."""
+
     def acceso(self) -> Acceso:
         """Cuentas y sesiones de inicio de sesión. Solo para `nucleo.sesion`."""
         ...
 
     def organizacion_ciudadana(self) -> str | None:
         """Id de la organización de registro ciudadano, dueña de lo que un comerciante registra por su cuenta."""
+        ...
+
+    def organizaciones_receptoras(self) -> list[Fila]:
+        """Organizaciones a las que el administrador de la sesión puede concederles lectura (CA-26).
+
+        Cada fila trae solo `id`, `nombre` y `tipo`: las vigentes que no son la propia ni el registro
+        ciudadano. Para cualquier otro rol, la lista vacía. Es lo único que una sesión sabe de las
+        organizaciones ajenas; en PostgreSQL lo contesta una función con permisos propios.
+        """
         ...
 
     def resolver_qr(self, huellas: Sequence[bytes]) -> str | None:

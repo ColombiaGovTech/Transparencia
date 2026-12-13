@@ -250,6 +250,10 @@ def main() -> None:
          "creado_en": CREADO, **ANULACION},
     ])
 
+    # Ninguna entidad le concede nada a otra de entrada: por defecto una entidad no lee el padrón
+    # de otra. Las concesiones las crea el administrador de la dueña del padrón (CA-26).
+    escribir("concesion", "concesiones.json", [])
+
     filas_neg = []
     for indice, p in enumerate(personas_ben):
         nombre_tipo, actividad = TIPOS_NEGOCIO[indice % len(TIPOS_NEGOCIO)]

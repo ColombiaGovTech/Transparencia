@@ -7,6 +7,10 @@
     POST /api/identidad/clave           crea la clave del comerciante que entró por enlace (CSRF)
     POST /api/identidad/tomas           una entidad toma un registro ciudadano (beneficiario_id, motivo)
     POST /api/identidad/tomas/{id}/anulacion   la entidad deja de verlo (motivo); nada se borra
+    POST /api/identidad/concesiones     el admin concede a otra entidad leer su padrón (organizacion_receptora_id, dias)
+    POST /api/identidad/concesiones/{id}/anulacion   el admin la anula (motivo); nada se borra
+    GET  /api/identidad/concesiones     las que dio y las que recibió (solo admin)
+    GET  /api/identidad/receptoras-de-concesion   a quién puede concederle (id, nombre y tipo; solo admin)
 
 El enlace se consume solo con POST. Un GET a /api/identidad/enlace responde 405 y
 no lo gasta: la vista previa de WhatsApp abre los enlaces que recibe.
@@ -39,6 +43,7 @@ router = router_de_lectura(
         "entregadores": "entregador",
         "beneficiarios": "beneficiario",
         "tomas": "toma_registro",
+        "concesiones": "concesion",
     },
 )
 
@@ -204,6 +209,43 @@ def anular_toma(id: UUID, entrada: AnulacionEntrada, claims: Claims = Depends(cl
     with errores_http(), datos.sesion(claims) as s:
         toma = contrato.anular_toma(s, id, entrada.motivo)
     return {**esquema.proyectar("toma_registro", toma), "simulado": True}
+
+
+class ConcesionEntrada(BaseModel):
+    organizacion_receptora_id: UUID
+    dias: int | None = Field(default=None, ge=1, le=365, description="Vigencia; sin ella, la configurada (30 días).")
+
+
+@router.post("/concesiones", status_code=201)
+def conceder_lectura(entrada: ConcesionEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """El administrador concede a otra entidad la lectura de los datos personales de su padrón (CA-26).
+
+    Vence siempre. Responde 403 si quien llama no es administrador, 422 si la receptora es la propia
+    organización, y 409 si la receptora no existe o ya hay una vigente a esa entidad (se anula antes).
+    """
+    with errores_http(), datos.sesion(claims) as s:
+        concesion = contrato.conceder_lectura(
+            s, organizacion_receptora_id=entrada.organizacion_receptora_id, dias=entrada.dias)
+    return esquema.proyectar("concesion", concesion)
+
+
+@router.post("/concesiones/{id}/anulacion")
+def anular_concesion(id: UUID, entrada: AnulacionEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Anula una concesión: la receptora deja de leer en la siguiente petición. Nada se borra.
+
+    Responde 404 a quien no ve la concesión, 403 al administrador de la receptora y 409 si ya estaba anulada.
+    """
+    with errores_http(), datos.sesion(claims) as s:
+        concesion = contrato.anular_concesion(s, id, entrada.motivo)
+    return esquema.proyectar("concesion", concesion)
+
+
+@router.get("/receptoras-de-concesion")
+def receptoras_de_concesion(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """A quién puede concederle el administrador: id, nombre y tipo de las demás organizaciones vigentes."""
+    with errores_http(), datos.sesion(claims) as s:
+        filas = contrato.listar_organizaciones_receptoras(s)
+    return {"datos": filas, "total": len(filas)}
 
 
 @router.get("/usuarios/{usuario_id}/rol")

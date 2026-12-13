@@ -145,7 +145,7 @@ def test_las_llaves_de_indice_ciego_y_sesion_son_obligatorias(bloque):
 
 @pytest.mark.parametrize("clave,valor", [
     ("intentos_maximos", 0), ("bloqueo_minutos", "15"), ("scrypt_n", 2**30), ("otra", 1),
-    ("duracion_sesion_horas", True),
+    ("duracion_sesion_horas", True), ("vigencia_concesion_dias", 0), ("vigencia_concesion_dias", 366),
 ])
 def test_los_parametros_de_acceso_se_validan(clave, valor):
     cfg = config_de_prueba()
@@ -161,7 +161,7 @@ def test_los_parametros_de_acceso_tienen_valores_por_defecto(escribir_config):
     escribir_config(cfg)
     assert configuracion.acceso() == {
         "duracion_sesion_horas": 12, "intentos_maximos": 5, "bloqueo_minutos": 15,
-        "vigencia_enlace_horas": 24, "scrypt_n": 2**17, "verificaciones_simultaneas": 2,
+        "vigencia_enlace_horas": 24, "vigencia_concesion_dias": 30, "scrypt_n": 2**17, "verificaciones_simultaneas": 2,
         "espera_verificacion_segundos": 3, "fallos_por_ip": 20, "exitos_por_ip": 30,
         "exitos_por_cuenta": 10, "fallos_globales": 500, "demora_maxima_segundos": 5,
         "ventana_limite_minutos": 15,
