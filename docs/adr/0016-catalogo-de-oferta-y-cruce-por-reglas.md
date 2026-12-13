@@ -2,7 +2,7 @@
 
 - **Estado:** Propuesto
 - **Fecha:** 2026-12-13
-- **Issue / PR:** #<issue>
+- **Issue / PR:** #113
 
 ## Contexto
 

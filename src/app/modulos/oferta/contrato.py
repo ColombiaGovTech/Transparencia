@@ -1,4 +1,4 @@
-"""Contrato público del módulo oferta (ADR 0016).
+"""Contrato público del módulo oferta (issue 113, ADR 0016).
 
 Lo usan las rutas de este módulo y otros módulos (el asistente, por ejemplo) para:
 
