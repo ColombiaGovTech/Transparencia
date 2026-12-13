@@ -91,16 +91,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     import psycopg
 
     from .cuentas_ficticias import cuentas_ficticias
-    from .postgres_store import cargar_semilla, crear_cuenta_acceso
+    from .postgres_store import cargar_semilla, crear_cuenta_acceso, sin_rls_para_semilla
 
     datos = leer_semilla(args.directorio)
     # Las cuentas se calculan con las llaves de la configuración activa
     # (APPSETTINGS_PATH): deben ser las mismas de la API que las va a usar.
     cuentas = cuentas_ficticias(args.directorio)
     with psycopg.connect(url) as conn:
-        conteo = cargar_semilla(conn, datos)
-        with conn.transaction():
-            nuevas = sum(crear_cuenta_acceso(conn, **c) is not None for c in cuentas)
+        with sin_rls_para_semilla(conn):
+            conteo = cargar_semilla(conn, datos)
+            with conn.transaction():
+                nuevas = sum(crear_cuenta_acceso(conn, **c) is not None for c in cuentas)
     for tabla, n in conteo.items():
         print(f"{tabla:22} {n} nuevas de {len(datos[tabla])}")
     print(f"{'cuenta_acceso':22} {nuevas} nuevas de {len(cuentas)} (solo en entornos ficticios)")
