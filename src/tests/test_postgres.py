@@ -445,3 +445,34 @@ def test_el_migrador_exige_autocommit(base_vacia_pg):
     with psycopg.connect(base_vacia_pg.conninfo_admin) as conn:
         with pytest.raises(MigracionInvalida, match="autocommit"):
             migrar(conn)
+
+
+# ------------------------------------------------------------ la API sobre PostgreSQL
+
+def test_la_api_sirve_lo_mismo_con_postgres_que_con_json(base_pg, personas, escribir_config):
+    from fastapi.testclient import TestClient
+    from psycopg.conninfo import conninfo_to_dict
+
+    from app.main import crear_app
+    from app.nucleo import datos
+
+    servidor = conninfo_to_dict(base_pg.conninfo_conexion)
+    url = f"postgresql://traza_conexion:{CLAVE_CONEXION}@{servidor['host']}:{servidor['port']}/{base_pg.nombre}"
+    rutas = ["/api/identidad/beneficiarios", "/api/identidad/usuarios", "/api/registro/negocios",
+             "/api/entregas/entregas", "/api/ingesta/registros-ayuda", "/api/observatorio/zonas"]
+    respuestas: dict[str, dict] = {}
+    for backend in ("json", "postgres"):
+        escribir_config(datos__backend=backend, database__url=url)
+        datos.reiniciar()
+        with TestClient(crear_app()) as api:
+            assert api.get("/api/health").json()["datos"] == {"backend": backend}
+            for persona in ("entidad_a", "entidad_b", "entregador_a", "comerciante_a"):
+                c = personas[persona]
+                encabezados = {"X-Traza-Usuario": str(c.usuario_id), "X-Traza-Organizacion": str(c.organizacion_id), "X-Traza-Rol": c.rol}
+                for ruta in rutas:
+                    respuesta = api.get(ruta, headers=encabezados)
+                    assert respuesta.status_code == 200, (backend, persona, ruta, respuesta.text)
+                    respuestas.setdefault(backend, {})[(persona, ruta)] = respuesta.json()
+    assert respuestas["json"] == respuestas["postgres"]
+    assert respuestas["postgres"][("entidad_a", "/api/identidad/beneficiarios")]["total"] == 2
+    assert db._pool is None, "el pool se cierra al apagar la API"

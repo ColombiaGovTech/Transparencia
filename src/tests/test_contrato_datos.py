@@ -427,3 +427,17 @@ def test_la_verificacion_detecta_una_fila_alterada(almacen, personas, ids, corro
     corromper_auditoria(3)
     with almacen.sesion(personas["admin_a"]) as s:
         assert s.repo("auditoria").verificar_auditoria() == 3
+
+
+def test_quien_no_puede_escribir_no_se_entera_de_que_existe(almacen, personas, ids):
+    """La política se evalúa antes que la llave primaria y las referencias, como en PostgreSQL."""
+    with almacen.sesion(personas["entidad_a"]) as s:
+        registro = s.repo("registro")
+        # Un beneficiario de otra organización existe, pero el rechazo es el mismo que si no existiera.
+        with pytest.raises(Prohibido):
+            registro.insertar("negocio", {"organizacion_id": ids.org_b, "beneficiario_id": ids.pedro, "nombre": "Intruso (FICTICIO)"})
+        with pytest.raises(Prohibido):
+            registro.insertar("negocio", {"organizacion_id": ids.org_b, "beneficiario_id": str(uuid.uuid4()), "nombre": "Intruso (FICTICIO)"})
+        existente = ids.negocios[ids.pedro]
+        with pytest.raises(Prohibido):
+            registro.insertar("negocio", {"id": existente, "organizacion_id": ids.org_b, "beneficiario_id": ids.pedro, "nombre": "Repetido"})

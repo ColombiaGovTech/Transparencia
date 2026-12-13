@@ -179,11 +179,13 @@ class SesionJson(SesionBase):
                 raise Conflicto(f"{t.nombre}.{col.nombre}: {valor} no existe en {col.referencia}.")
 
     def insertar_fila(self, t: Tabla, fila: Fila) -> Fila:
+        # El mismo orden que PostgreSQL: primero la política de acceso, después la llave
+        # primaria y las referencias. Quien no puede escribir no se entera de qué existe.
+        if not (self._puede_escribir(t, fila) and self._ve(t, fila)):
+            raise Prohibido(f"La sesión no puede insertar en {t.nombre} (política de acceso por fila).")
         if fila[t.pk] in self._a._tablas[t.nombre]:
             raise Conflicto(f"{t.nombre}: ya existe {t.pk}={fila[t.pk]}.")
         self._comprobar_referencias(t, fila)
-        if not (self._puede_escribir(t, fila) and self._ve(t, fila)):
-            raise Prohibido(f"La sesión no puede insertar en {t.nombre} (política de acceso por fila).")
         self._antes_de_mutar(t.nombre)
         self._a._tablas[t.nombre][fila[t.pk]] = copy.deepcopy(fila)
         self._a._tocadas[t.nombre].add(fila[t.pk])
