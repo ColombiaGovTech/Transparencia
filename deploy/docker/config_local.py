@@ -2,7 +2,7 @@
 
 Exclusivo para desarrollo local con datos ficticios: reutiliza la plantilla del
 repositorio sin duplicar llaves ni introducir secretos. Permite inyectar llaves
-locales opcionales (Telegram, Anthropic, Azure AI Speech) desde `.env.local` sin
+locales opcionales (Telegram, Kapso, Anthropic, Azure AI Speech) desde `.env.local` sin
 imprimir jamás sus valores.
 """
 
@@ -25,6 +25,9 @@ _MAPEO_CONVERSACION: tuple[tuple[str, str, str], ...] = (
     ("TELEGRAM_WEBHOOK_SECRET", "telegram", "webhook_secret"),
     ("WHATSAPP_VERIFY_TOKEN", "whatsapp", "verify_token"),
     ("WHATSAPP_APP_SECRET", "whatsapp", "app_secret"),
+    ("KAPSO_API_KEY", "kapso", "api_key"),
+    ("KAPSO_PHONE_NUMBER_ID", "kapso", "phone_number_id"),
+    ("KAPSO_WEBHOOK_SECRET", "kapso", "webhook_secret"),
 )
 
 

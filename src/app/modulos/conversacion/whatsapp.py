@@ -49,7 +49,7 @@ def verificar_firma(cuerpo: bytes, cabecera_firma: str | None, secreto: str) -> 
         return False
     recibida = cabecera_firma[7:].strip().lower()
     esperada = hmac.new(secreto.encode("utf-8"), cuerpo, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(recibida, esperada)
+    return hmac.compare_digest(recibida.encode("utf-8"), esperada.encode("utf-8"))
 
 
 def extraer_mensajes(payload: Mapping[str, Any]) -> list[MensajeWhatsApp]:

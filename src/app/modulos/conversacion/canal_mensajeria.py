@@ -1,12 +1,14 @@
 """Contrato común para los adaptadores de mensajería externa (ADR 0004, ADR 0014, issue #97).
 
-Permite elegir el canal activo en `appsettings.json` (`conversacion.canal_mensajeria`:
-`"telegram"` por defecto, `"whatsapp"` cuando el número de Meta esté aprobado, o `"ninguno"`
-para apagar ambos) sin modificar código ni duplicar la lógica del motor conversacional.
+Permite elegir el canal activo sin modificar código ni duplicar la lógica del motor
+conversacional: `"telegram"` por defecto, `"kapso"` (WhatsApp a través de Kapso, ADR 0023),
+`"whatsapp"` (Cloud API directa de Meta) o `"ninguno"` para apagarlos. La variable de entorno
+`TRAZA_CANAL_MENSAJERIA` manda sobre `conversacion.canal_mensajeria` de `appsettings.json`.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
@@ -14,7 +16,8 @@ from typing import Any, Protocol, runtime_checkable
 from ...nucleo import configuracion as _nucleo
 
 CANAL_DEFECTO = "telegram"
-CANALES_MENSAJERIA = ("telegram", "whatsapp")
+CANALES_MENSAJERIA = ("telegram", "whatsapp", "kapso")
+VARIABLE_CANAL = "TRAZA_CANAL_MENSAJERIA"
 CANALES_APAGADOS = frozenset({"ninguno", "off", "none"})
 
 
@@ -33,7 +36,7 @@ class MensajeEntrante:
 
 @runtime_checkable
 class AdaptadorMensajeria(Protocol):
-    """Interfaz común que cumplen Telegram y WhatsApp frente al motor conversacional."""
+    """Interfaz común que cumplen Telegram, WhatsApp y Kapso frente al motor conversacional."""
 
     canal: str
 
@@ -51,10 +54,12 @@ class AdaptadorMensajeria(Protocol):
 
 
 def canal_activo() -> str:
-    """Canal configurado en `conversacion.canal_mensajeria` (`'telegram'` si no se fija)."""
-    seccion = getattr(_nucleo, "seccion", None)
-    conversacion = seccion("conversacion") if callable(seccion) else {}
-    crudo = conversacion.get("canal_mensajeria") if isinstance(conversacion, dict) else None
+    """Canal de `TRAZA_CANAL_MENSAJERIA` o de `conversacion.canal_mensajeria` (`'telegram'` si no se fija)."""
+    crudo: Any = os.environ.get(VARIABLE_CANAL, "").strip()
+    if not crudo:
+        seccion = getattr(_nucleo, "seccion", None)
+        conversacion = seccion("conversacion") if callable(seccion) else {}
+        crudo = conversacion.get("canal_mensajeria") if isinstance(conversacion, dict) else None
     if not isinstance(crudo, str) or not crudo.strip():
         return CANAL_DEFECTO
     valor = crudo.strip().lower()
@@ -66,13 +71,15 @@ def canal_activo() -> str:
 
 
 def adaptador_por_canal(canal: str) -> AdaptadorMensajeria:
-    """Devuelve el adaptador para `'telegram'` o `'whatsapp'`."""
-    from . import telegram, whatsapp
+    """Devuelve el adaptador para `'telegram'`, `'whatsapp'` o `'kapso'`."""
+    from . import kapso, telegram, whatsapp
 
     if canal == "telegram":
         return telegram.AdaptadorTelegram()
     if canal == "whatsapp":
         return whatsapp.AdaptadorWhatsApp()
+    if canal == "kapso":
+        return kapso.AdaptadorKapso()
     raise ValueError(f"Canal de mensajería desconocido: {canal!r}.")
 
 
