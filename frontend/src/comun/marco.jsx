@@ -1,6 +1,6 @@
 // Marco de toda pantalla: franja negra con la marca, el entorno
 // (si no es production) y la persona; navegación por área en un menú lateral plegable que recuerda
-// su estado (en celular es un cajón cerrado al llegar); y el contenido. La franja con el rótulo
+// su estado (en celular es un cajón cerrado al llegar); y el contenido. La franja
 // está en TODAS las pantallas, también en la entrada y en lo público.
 import { useEffect, useRef, useState } from "react";
 import { ENTORNO } from "./entorno.js";
