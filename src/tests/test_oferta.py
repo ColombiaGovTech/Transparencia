@@ -91,6 +91,47 @@ def test_nadie_escribe_el_catalogo_desde_la_aplicacion(almacen, personas, person
         s.repo("oferta").anular("oferta", "OF-N01", "intento de quitarla del catálogo")
 
 
+@pytest.mark.parametrize("persona", ["entidad_a", "admin_a"])
+def test_nadie_inserta_ofertas_desde_la_aplicacion(almacen, personas, persona):
+    with almacen.sesion(personas["entidad_a"]) as s:
+        sistema = {"creado_en", "anulado_en", "anulado_por", "anulado_motivo"}
+        fila = {k: v for k, v in s.repo("oferta").obtener("oferta", "OF-N01").items() if k not in sistema}
+    fila["codigo"] = "OF-FALSA"
+    with pytest.raises(Prohibido), almacen.sesion(personas[persona]) as s:
+        s.repo("oferta").insertar("oferta", fila)
+
+
+@pytest.mark.postgres
+@pytest.mark.parametrize("sentencia", [
+    "INSERT INTO traza.oferta (codigo, nombre, oferente, nivel, foco, formalidad_minima, sectores, requiere_rud,"
+    " canal_acceso, vinculo_sismo, estado, verificacion, alcance, lugar, url_fuente, fecha_consulta)"
+    " VALUES ('OF-FALSA', 'x', 'x', 'nacional', 'credito', 'sin_registro', 'todos', 'no', 'web', 'no',"
+    " 'publicada', 'verificada', 'nacional', 'x', 'https://x.co', '2026-12-12')",
+    "UPDATE traza.oferta SET estado = 'cerrada' WHERE codigo = 'OF-N01'",
+])
+def test_en_la_base_el_rol_de_la_aplicacion_no_escribe_el_catalogo(personas, base_pg, sentencia):
+    from psycopg import errors
+
+    from app.nucleo import db
+
+    with pytest.raises(errors.InsufficientPrivilege):
+        with db.transaccion(personas["admin_a"], pool=base_pg.pool) as conn:
+            conn.execute(sentencia)
+
+
+def test_el_comerciante_no_ve_quien_confirmo_su_aviso(almacen, personas, ids):
+    _confirmar(almacen, personas, ids)
+    with almacen.sesion(personas["comerciante_a"]) as s:
+        avisos = contrato.listar_avisos(s)
+    assert avisos and all("confirmado_por" not in a for a in avisos)
+
+
+def test_la_pantalla_publica_puede_mostrar_lo_que_esta_por_verificar(almacen):
+    with almacen.sesion(Claims()) as s:
+        todas = contrato.listar_ofertas(s, {"estado": "todas"})
+    assert sum(o["verificacion"] == "por_verificar" for o in todas) == 38
+
+
 def test_el_repositorio_no_tiene_borrado():
     assert not any(hasattr(Repositorio, m) for m in ("borrar", "eliminar", "delete"))
 
@@ -145,6 +186,13 @@ def test_posibles_para_un_negocio_de_la_semilla(almacen, personas, ids):
     assert posibles
     assert all(p["motivos"] and isinstance(p["por_confirmar"], list) for p in posibles)
     assert all(set(p) == {"oferta_codigo", "motivos", "por_confirmar"} for p in posibles)
+
+
+def test_el_comerciante_cruza_su_negocio_y_no_uno_ajeno(almacen, personas, ids):
+    with almacen.sesion(personas["comerciante_a"]) as s:
+        assert contrato.ofertas_posibles_para(s, ids.negocios[ids.juan])
+    with pytest.raises(NoEncontrado), almacen.sesion(personas["comerciante_a"]) as s:
+        contrato.ofertas_posibles_para(s, ids.negocios[ids.marta])
 
 
 def test_otra_entidad_no_cruza_un_negocio_que_no_ve(almacen, personas, ids):

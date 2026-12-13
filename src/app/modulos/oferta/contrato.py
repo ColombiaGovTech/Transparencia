@@ -19,6 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from ...nucleo import simulacion
+from ...nucleo.claims import ROL_COMERCIANTE
 from ...nucleo.datos.protocolo import Conflicto, Fila, NoEncontrado, Sesion, ValorInvalido
 from . import reglas
 
@@ -158,4 +159,8 @@ def anular_aviso(sesion: Sesion, aviso_id: UUID | str, motivo: str) -> Fila:
 def listar_avisos(sesion: Sesion, negocio_id: UUID | str | None = None) -> list[Fila]:
     """Avisos vigentes visibles para la sesión: la entidad los suyos, el comerciante los de su negocio."""
     filtros = {"negocio_id": str(negocio_id)} if negocio_id else None
-    return sesion.repo("oferta").listar("aviso_oferta", filtros=filtros)
+    filas = sesion.repo("oferta").listar("aviso_oferta", filtros=filtros)
+    if sesion.claims.rol == ROL_COMERCIANTE:
+        # El comerciante ve su aviso y sus motivos, no quién de la entidad lo confirmó.
+        return [{k: v for k, v in f.items() if k != "confirmado_por"} for f in filas]
+    return filas

@@ -1,7 +1,7 @@
 {
   "ficticio": false,
   "publico": true,
-  "aviso": "Catálogo de ofertas públicas de apoyo a comerciantes afectados por el sismo. Datos públicos, no personales: cada oferta lleva su fuente (url_fuente) y su fecha de consulta. Corte del 12 de diciembre de 2026. Confirme condiciones con la entidad antes de postularse.",
+  "aviso": "Catálogo de ofertas públicas de apoyo a comerciantes afectados por el sismo. Datos públicos, no personales: cada oferta lleva su fuente (url_fuente) y su fecha de consulta. Corte del 12 de diciembre de 2026. 38 de las 58 ofertas están por verificar en la fuente (verificacion=por_verificar) y la pantalla lo muestra. Confirme condiciones con la entidad antes de postularse.",
   "tabla": "oferta",
   "filas": [
     {
