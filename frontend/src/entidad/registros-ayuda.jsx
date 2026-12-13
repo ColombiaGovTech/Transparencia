@@ -1,6 +1,7 @@
 // Registros de ayuda que importó la organización (carril 4). La API devuelve solo los de la
-// organización de la sesión; sin importaciones, la pantalla lo dice.
+// organización de la sesión (#14 CA-2); sin importaciones, la pantalla lo dice (CL-4).
 import { TablaDeDatos } from "../comun/ui/tabla.jsx";
+import { TEXTOS } from "./roles.js";
 
 const columnas = [
   { clave: "fecha", titulo: "Fecha", tipo: "fecha" },
@@ -13,13 +14,5 @@ const columnas = [
 ];
 
 export default function RegistrosAyuda() {
-  return (
-    <TablaDeDatos
-      titulo="Registros de ayuda"
-      singular="Registro de ayuda"
-      endpoint="/api/ingesta/registros-ayuda"
-      columnas={columnas}
-      vacio="Todavía no hay registros en esta área."
-    />
-  );
+  return <TablaDeDatos titulo="Registros de ayuda" singular="Registro de ayuda" endpoint="/api/ingesta/registros-ayuda" columnas={columnas} vacio={TEXTOS.vacio} />;
 }

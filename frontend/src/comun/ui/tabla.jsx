@@ -82,16 +82,19 @@ export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, va
   const codigo = (fila) => (codigoDe ? codigoDe(fila) : fila?.id);
   const procedencia = textoDeProcedencia(endpoint, consultadoEn);
   const primera = consultadoEn === null;
+  // Sin respuesta del servidor (#14 CL-7) no quedan datos parciales en pantalla; con otro error sí se conservan.
+  const sinRespuesta = estado === "error" && !error?.estado;
+  const visibles = sinRespuesta ? [] : filas;
 
   return (
     <section aria-labelledby={mostrarTitulo ? "titulo-pagina" : undefined}>
       {mostrarTitulo && <h1 id="titulo-pagina">{titulo}</h1>}
       {estado === "cargando" && <Cargando mensaje={`Cargando ${titulo.toLowerCase()}…`} />}
-      {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} conservado={!primera && filas.length > 0} />}
+      {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} conservado={!primera && visibles.length > 0} />}
       {!primera && filas.length === 0 && estado !== "error" && (
         <Vacio accion={<Boton variante="secundario" onClick={recargar}>Volver a consultar</Boton>}>{vacio}</Vacio>
       )}
-      {filas.length > 0 && (
+      {visibles.length > 0 && (
         <div>
           <p className="m-0 mb-2 text-sm text-secundario">
             {formatearNumero(filas.length)} {filas.length === 1 ? "registro" : "registros"}
@@ -170,7 +173,7 @@ export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, va
           </div>
         </div>
       )}
-      {!primera && <Procedencia>{procedencia}</Procedencia>}
+      {!primera && !sinRespuesta && <Procedencia>{procedencia}</Procedencia>}
       <DetalleDeRegistro
         abierto={abierto}
         alCambiar={setAbierto}
