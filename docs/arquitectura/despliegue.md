@@ -163,7 +163,7 @@ Instalado en la VPS el 13 de diciembre de 2026 (UTC), antes de cargar cualquier 
 | Disco libre medido antes de instalar | 34 GB |
 | Bases | `traza_staging` y `traza_production` |
 | Registros | `log_statement=none`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0` |
-| Migraciones aplicadas | 15 por base: 6 del núcleo y 9 de módulos (`identidad`, `registro`, `ingesta`, `entregas`) |
+| Migraciones aplicadas | 17 por base: 6 del núcleo y 9 de módulos (`identidad`, `registro`, `ingesta`, `entregas`) |
 
 Los roles compartidos se crean con `deploy/postgres/roles.sql` y no con las migraciones: `traza_aplicacion` y `traza_publico` (sin login, agrupan privilegios) y `traza_funciones` (sin login, dueño de las funciones `SECURITY DEFINER`). Cada entorno tiene sus propios roles con login: `traza_admin_<entorno>` (migraciones), `traza_conexion_<entorno>` (aplicación) y `traza_respaldo_<entorno>` (respaldo). Ninguno es superusuario. El administrador es NOCREATEROLE y NOBYPASSRLS; el respaldo es el único con `BYPASSRLS`, porque `pg_dump` debe leer todas las filas aunque RLS esté forzado. `traza_admin` y `traza_conexion` quedan como roles históricos sin login cuando termina la transición. `deploy/postgres/provision.sh` crea las bases, extensiones, permisos y contraseñas; `deploy/postgres/instalar.sh` instala el clúster y el verificador de restauraciones.
 
