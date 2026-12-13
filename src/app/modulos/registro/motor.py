@@ -126,7 +126,8 @@ class AdaptadoresRegistro:
         identidad_contrato.buscar_beneficiario_por_documento
     )
     crear_beneficiario: Callable[..., Fila] = identidad_contrato.crear_beneficiario
-    emitir_qr: Callable[[Sesion, UUID], str] = identidad_contrato.emitir_qr
+    # El QR real (#24): lo emite el comerciante que se registra; si registra otra persona, None.
+    emitir_qr: Callable[[Sesion, UUID], str | None] = emitir_qr_al_registrar
     registrar_negocio_fn: Callable[..., Fila] = registrar_negocio
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from .formas import parece_encabezado
+from .formas import forma_de_celda, parece_encabezado
 from .lector_csv import leer_csv
 from .lector_xlsx import leer_xlsx
 from .limites import MENSAJE_SIN_FILAS, ArchivoInvalido, validar_archivo
@@ -28,6 +28,10 @@ DESPLAZAMIENTO_CON_ENCABEZADO = 1
 DESPLAZAMIENTO_SIN_ENCABEZADO = 0
 INDICE_BASE_DE_FILA = 1
 INDICE_BASE_DE_FILA_ARCHIVO = 0
+# A title block (rows with a single filled cell) above the header is skipped, up to this many rows.
+MAX_FILAS_DE_TITULO = 10
+CELDAS_MINIMAS_DE_ENCABEZADO = 2
+FILAS_DE_FORMA_EN_MUESTRA = 3
 
 
 # --- MODELS ---------------------------------------------------------------
@@ -44,6 +48,9 @@ class ResultadoDeAnalisis:
     origen_del_mapeo: str = ESTADO_SOLO_REGLAS
     aviso: str | None = None
     control: ControlDeCosto | None = None
+    filas_de_titulo: int = 0
+    filas_leidas: int = 0
+    formas_de_muestra: list[list[str]] = field(default_factory=list)
 
 
 # A file read, with its header decided and its mapping proposed, ready to be processed by parts.
@@ -64,6 +71,19 @@ class Preparacion:
 # Names columns columna_1..n when the file has no header row.
 def _encabezados_genericos(cantidad: int) -> list[str]:
     return [f"{PREFIJO_COLUMNA_SIN_NOMBRE}{numero}" for numero in range(PRIMER_NUMERO_DE_COLUMNA, cantidad + PRIMER_NUMERO_DE_COLUMNA)]
+
+
+# Counts the title rows above the header: a single filled cell each, followed by a row with two or more.
+def _filas_de_titulo(filas: list[list[str]]) -> int:
+    for posicion, fila in enumerate(filas[: MAX_FILAS_DE_TITULO + 1]):
+        if sum(1 for celda in fila if str(celda or "").strip()) >= CELDAS_MINIMAS_DE_ENCABEZADO:
+            return posicion
+    return 0
+
+
+# Shapes (never values) of the first data rows, safe to show and to send to a model.
+def _formas_de_muestra(registros: list[list[str]]) -> list[list[str]]:
+    return [[forma_de_celda(celda) for celda in fila] for fila in registros[:FILAS_DE_FORMA_EN_MUESTRA]]
 
 
 # --- MAIN -----------------------------------------------------------------
@@ -89,34 +109,40 @@ def preparar_importacion(
         return Preparacion(ResultadoDeAnalisis(ESTADO_REQUIERE_HOJA, hojas=tabla.hojas))
     if not tabla.filas:
         raise ArchivoInvalido(MENSAJE_SIN_FILAS)
-    # 3. Decide whether the first row is a header; if it looks like data, ask instead of guessing.
-    columnas = max(len(fila) for fila in tabla.filas)
-    es_encabezado = parece_encabezado(tabla.filas[PRIMER_INDICE_DE_FILA]) if primera_fila_es_encabezado is None else primera_fila_es_encabezado
+    # 3. Skip a title above the header (reported, never silent), unless the person said the first row is data.
+    titulo = _filas_de_titulo(tabla.filas) if primera_fila_es_encabezado is not False else 0
+    filas = tabla.filas[titulo:]
+    # 4. Decide whether the first row is a header; if it looks like data, ask instead of guessing.
+    columnas = max(len(fila) for fila in filas)
+    es_encabezado = parece_encabezado(filas[PRIMER_INDICE_DE_FILA]) if primera_fila_es_encabezado is None else primera_fila_es_encabezado
     if primera_fila_es_encabezado is None and not es_encabezado:
         return Preparacion(
-            ResultadoDeAnalisis(ESTADO_REQUIERE_ENCABEZADO, tabla.hojas, tabla.hoja, _encabezados_genericos(columnas))
+            ResultadoDeAnalisis(ESTADO_REQUIERE_ENCABEZADO, tabla.hojas, tabla.hoja, _encabezados_genericos(columnas), filas_de_titulo=titulo)
         )
-    encabezados = tabla.filas[PRIMER_INDICE_DE_FILA] if es_encabezado else _encabezados_genericos(columnas)
-    registros = tabla.filas[INDICE_PRIMER_DATO:] if es_encabezado else tabla.filas
-    desplazamiento = DESPLAZAMIENTO_CON_ENCABEZADO if es_encabezado else DESPLAZAMIENTO_SIN_ENCABEZADO
+    encabezados = filas[PRIMER_INDICE_DE_FILA] if es_encabezado else _encabezados_genericos(columnas)
+    registros = filas[INDICE_PRIMER_DATO:] if es_encabezado else filas
+    desplazamiento = titulo + (DESPLAZAMIENTO_CON_ENCABEZADO if es_encabezado else DESPLAZAMIENTO_SIN_ENCABEZADO)
     if not registros:
         raise ArchivoInvalido(MENSAJE_SIN_FILAS)
-    # 4. Rules propose the mapping; the model, if on and within budget, only fills gaps; the person's edits win.
+    # 5. Rules propose the mapping; the model, if on and within budget, only fills gaps; the person's edits win.
     asistido = proponer_mapeo_asistido(encabezados, registros, modelo, control_de_costo)
     propuesta = asistido.propuesta.con_ediciones(ediciones_de_mapeo) if ediciones_de_mapeo else asistido.propuesta
     comun = {"origen_del_mapeo": asistido.estado, "aviso": asistido.aviso, "control": asistido.control}
     con_formula = frozenset(
         indice - desplazamiento for indice in tabla.filas_con_formula_sin_valor if indice - desplazamiento >= INDICE_BASE_DE_FILA_ARCHIVO
     )
-    # 5. Out of AI budget: stop at a resumable point, keeping the rules proposal (CA-14).
+    # 6. Out of AI budget: stop at a resumable point, keeping the rules proposal (CA-14).
     if asistido.estado == ESTADO_PAUSADO_POR_COSTO:
         estado = ESTADO_PAUSADA_POR_COSTO
-    # 6. Two columns on one field must be resolved before any row is normalized.
+    # 7. Two columns on one field must be resolved before any row is normalized.
     elif propuesta.conflictos:
         estado = ESTADO_REQUIERE_RESOLVER_MAPEO
     else:
         estado = ESTADO_LISTO
-    resultado = ResultadoDeAnalisis(estado, tabla.hojas, tabla.hoja, encabezados, propuesta, **comun)
+    resultado = ResultadoDeAnalisis(
+        estado, tabla.hojas, tabla.hoja, encabezados, propuesta, filas_de_titulo=titulo,
+        filas_leidas=len(registros), formas_de_muestra=_formas_de_muestra(registros), **comun
+    )
     return Preparacion(resultado, registros, con_formula)
 
 

@@ -536,3 +536,72 @@ def registrar(entrada: RegistroEntrada, claims: Claims = Depends(claims_actuales
             canal=entrada.canal,
         )
     return {**creado, "simulado": True}
+
+
+# ------------------------------------------------------------------ QR opaco y revocable (#24)
+
+# Valores iniciales del issue (CL-6): 20 resoluciones por minuto por sesión y 5 por IP sin sesión.
+_RESOLUCION_POR_SESION = seguridad.LimitadorFrecuencia(limite=20, ventana_segundos=60)
+_RESOLUCION_POR_IP = seguridad.LimitadorFrecuencia(limite=5, ventana_segundos=60)
+
+
+def _demasiadas(espera: int) -> HTTPException:
+    return HTTPException(status_code=429, detail="Demasiadas consultas. Intente más tarde.",
+                         headers={"Retry-After": str(espera)})
+
+
+@router.get("/mi-qr")
+def mi_qr(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """El QR del comerciante de la sesión: `codigo` (26 caracteres) y `estado`. Con `Cache-Control: no-store`.
+
+    Como toda lectura, a otro rol no le corresponde nada: `estado` "sin_registro" y ningún código (CA-8).
+    """
+    if claims.rol != ROL_COMERCIANTE:
+        return {"beneficiario_id": None, "codigo": None, "estado": "sin_registro", "svg": None}
+    with errores_http(), datos.sesion(claims) as s:
+        respuesta = contrato.qr_del_comerciante(s)
+    respuesta["svg"] = None if respuesta["codigo"] is None else imagen_qr.svg_del_codigo(respuesta["codigo"])
+    return respuesta
+
+
+class RevocacionQrEntrada(BaseModel):
+    motivo: str = Field(min_length=1, max_length=300)
+
+
+@router.post("/mi-qr/revocacion")
+def revocar_mi_qr(entrada: RevocacionQrEntrada, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
+    """Revoca el QR con motivo y emite uno nuevo en la misma acción (CA-11). Sin sesión, 401."""
+    with errores_http(), datos.sesion(claims) as s:
+        actual = contrato.qr_del_comerciante(s)
+        nuevo = contrato.revocar_qr(s, UUID(actual["beneficiario_id"]), entrada.motivo)
+    return {"beneficiario_id": actual["beneficiario_id"], "codigo": nuevo, "estado": "vigente"}
+
+
+class ResolucionQrEntrada(BaseModel):
+    codigo: str = Field(max_length=64)
+
+
+@router.post("/qr/resolucion")
+async def resolver_qr(entrada: ResolucionQrEntrada, request: Request, response: Response) -> dict[str, Any]:
+    """Si un código de QR está vigente, solo para el entregador autorizado; para cualquier otro, `vigente: false`.
+
+    Un código revocado, inexistente o mal formado recibe la misma respuesta que uno sin permiso
+    (CL-2). Nunca devuelve datos del beneficiario: la referencia mínima (negocio, apoyo y
+    entidad) la da el escaneo de una entrega concreta (#19). Límite de frecuencia por sesión y,
+    sin sesión, por IP: 429 con `Retry-After` (CL-6).
+    """
+    response.headers["cache-control"] = "no-store"
+    try:
+        claims = await claims_actuales(request, response)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            permitido, espera = _RESOLUCION_POR_IP.verificar(limite.ip_cliente(request))
+            if not permitido:
+                raise _demasiadas(espera) from None
+        raise
+    permitido, espera = _RESOLUCION_POR_SESION.verificar(f"{claims.usuario_id}|{claims.organizacion_id}")
+    if not permitido:
+        raise _demasiadas(espera)
+    with errores_http(), datos.sesion(claims) as s:
+        beneficiario = contrato.resolver_qr(s, entrada.codigo)
+    return {"vigente": beneficiario is not None}
