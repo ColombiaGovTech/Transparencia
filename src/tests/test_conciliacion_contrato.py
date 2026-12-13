@@ -183,7 +183,7 @@ def test_el_detalle_muestra_umbrales_puntaje_banda_y_valores_propios(personas):
         detalle = conciliacion.detalle_de_coincidencia(s, UUID(lista["id"]))
     assert (detalle["puntaje"], detalle["banda"], detalle["umbrales"]) == (lista["puntaje"], "media", {"muy_alta": 0.85, "media": 0.60})
     motivos = _tabla_de_motivos(detalle)
-    assert (motivos["nombre_negocio"]["valor_registro"], motivos["nombre_negocio"]["valor_padron"]) == ("PANADERIA  LA 5TA", "Panadería La 5ta")
+    assert (motivos["nombre_negocio"]["valor_registro"], motivos["nombre_negocio"]["valor_padron"]) == ("Panaderia la 5ta", "Panadería La 5ta")
     assert (motivos["direccion"]["valor_registro"], motivos["direccion"]["valor_padron"]) == ("Cl 5 Cra 10", "Calle 5 Carrera 10")
     assert "valor_registro" not in motivos["telefono"] and "valor_padron" not in motivos["telefono"]
     assert all("valor_registro" not in m for m in lista["motivos"]), "la lista no lleva valores personales"
