@@ -149,12 +149,22 @@ def test_los_parametros_de_acceso_tienen_valores_por_defecto(escribir_config):
     escribir_config(cfg)
     assert configuracion.acceso() == {
         "duracion_sesion_horas": 12, "intentos_maximos": 5, "bloqueo_minutos": 15,
-        "vigencia_enlace_horas": 24, "scrypt_n": 2**17,
+        "vigencia_enlace_horas": 24, "scrypt_n": 2**17, "verificaciones_simultaneas": 2,
+        "espera_verificacion_segundos": 10, "fallos_por_ip": 20, "fallos_globales": 500,
+        "ventana_limite_minutos": 15,
     }
 
 
-def test_con_datos_ficticios_las_llaves_de_ejemplo_solo_advierten(caplog):
+def test_en_production_las_llaves_de_ejemplo_se_rechazan_tambien_con_json():
     cfg = config_de_prueba(environment="production", datos__backend="json", seguridad__sesion_simulada=False)
+    cfg["seguridad"]["sesion"] = LLAVES_DE_EJEMPLO["sesion"]
+    with pytest.raises(ConfigInvalida) as err:
+        validar(cfg)
+    assert "seguridad.sesion.llaves.1 (llave de ejemplo)" in err.value.invalidas
+
+
+def test_con_datos_ficticios_las_llaves_de_ejemplo_solo_advierten(caplog):
+    cfg = config_de_prueba(environment="staging", datos__backend="json")
     cfg["seguridad"]["cifrado"] = LLAVES_DE_EJEMPLO["cifrado"]
     with caplog.at_level("WARNING", logger="traza.configuracion"):
         validar(cfg)

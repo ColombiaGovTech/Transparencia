@@ -33,7 +33,12 @@ ACCESO_POR_DEFECTO = {
     "intentos_maximos": 5,
     "bloqueo_minutos": 15,
     "vigencia_enlace_horas": 24,
-    "scrypt_n": 2**17,  # OWASP: scrypt N=2^17, r=8, p=1
+    "scrypt_n": 2**17,  # OWASP: scrypt N=2^17, r=8, p=1 (128 MiB por verificación)
+    "verificaciones_simultaneas": 2,  # tope de scrypt a la vez: 2 x 128 MiB
+    "espera_verificacion_segundos": 10,
+    "fallos_por_ip": 20,
+    "fallos_globales": 500,
+    "ventana_limite_minutos": 15,
 }
 _ACCESO_LIMITES = {
     "duracion_sesion_horas": (1, 24 * 30),
@@ -41,6 +46,11 @@ _ACCESO_LIMITES = {
     "bloqueo_minutos": (1, 24 * 60),
     "vigencia_enlace_horas": (1, 24 * 7),
     "scrypt_n": (2**10, 2**20),
+    "verificaciones_simultaneas": (1, 16),
+    "espera_verificacion_segundos": (1, 60),
+    "fallos_por_ip": (1, 10_000),
+    "fallos_globales": (1, 1_000_000),
+    "ventana_limite_minutos": (1, 24 * 60),
 }
 # Las llaves de ejemplo del repositorio llevan este prefijo al decodificarlas.
 PREFIJO_LLAVE_DE_EJEMPLO = b"EJEMPLO-INSEGURO"
@@ -157,12 +167,11 @@ def validar(config: dict[str, Any] | None = None) -> None:
                     or not limites[0] <= valor <= limites[1]:
                 invalidas.append(f"seguridad.acceso.{clave}")
 
-    # Con datos reales (PostgreSQL en producción) no se aceptan llaves de ejemplo.
-    # Con datos ficticios solo se advierte.
+    # En production no se aceptan llaves de ejemplo, con cualquier backend: son
+    # públicas (están en el repositorio). En los demás entornos solo se advierte.
     entorno_cfg = config.get("environment") or "local"
-    datos_reales = backend == "postgres" and entorno_cfg == "production"
     if ejemplos:
-        if datos_reales:
+        if entorno_cfg == "production":
             invalidas.extend(f"{ruta} (llave de ejemplo)" for ruta in ejemplos)
         else:
             log.warning("Se usan llaves de ejemplo en: %s", ", ".join(ejemplos))

@@ -42,13 +42,22 @@ class Ingreso(BaseModel):
 def iniciar_sesion(ingreso: Ingreso, request: Request, response: Response) -> dict[str, object]:
     # Un sitio ajeno no puede iniciar sesión por la persona (CSRF de ingreso): el
     # cuerpo es JSON, que un formulario de otro sitio no puede enviar, y además se
-    # rechaza lo que el navegador marca como de otro sitio.
+    # rechaza lo que el navegador marca como de otro sitio. hackathon.arkoiot.com y
+    # api.arkoiot.com son el mismo sitio ("same-site"). Staging en *.pages.dev sí es
+    # otro sitio: allí este inicio responde 403 y se usa la sesión simulada hasta que
+    # staging tenga un dominio bajo arkoiot.com (ADR 0012).
     if request.headers.get("sec-fetch-site") == "cross-site":
         raise HTTPException(status_code=403, detail="Inicio de sesión desde otro sitio.", headers=_SIN_CACHE)
+    ip = request.client.host if request.client else "desconocida"
     try:
-        sesion, valor_cookie = sesion_nucleo.iniciar(ingreso.tipo, ingreso.identificador, ingreso.clave)
+        sesion, valor_cookie = sesion_nucleo.iniciar(ingreso.tipo, ingreso.identificador, ingreso.clave, ip=ip)
     except sesion_nucleo.AccesoRechazado as exc:
         raise HTTPException(status_code=401, detail=str(exc), headers=_SIN_CACHE) from None
+    except sesion_nucleo.DemasiadosIntentos as exc:
+        raise HTTPException(status_code=429, detail=str(exc),
+                            headers={**_SIN_CACHE, "retry-after": str(exc.segundos)}) from None
+    except sesion_nucleo.Ocupado as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={**_SIN_CACHE, "retry-after": "5"}) from None
     response.headers["cache-control"] = "no-store"
     sesion_nucleo.poner_cookies(response, sesion, valor_cookie)
     return sesion.publica()

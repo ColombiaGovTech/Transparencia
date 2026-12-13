@@ -357,3 +357,112 @@ def test_un_origen_no_autorizado_no_recibe_permiso_cors(escribir_config):
     with TestClient(crear_app(), base_url="https://api.arkoiot.com") as api:
         r = api.post("/api/identidad/sesion", json=ingreso(ANALISTA_A), headers={"Origin": "https://otro.example"})
         assert "access-control-allow-origin" not in r.headers
+
+
+def test_la_sesion_se_consulta_con_la_cookie_y_sin_ella_es_401(entorno):
+    assert entorno.api.get("/api/identidad/sesion").status_code == 401
+    r = entrar(entorno.api, ENTREGADOR)
+    valor = entorno.api.cookies.get(COOKIE_SESION)
+    entorno.api.cookies.clear()
+    actual = entorno.api.get("/api/identidad/sesion", headers={"cookie": f"{COOKIE_SESION}={valor}"})
+    assert actual.status_code == 200 and actual.headers["cache-control"] == "no-store"
+    assert actual.json() == r.json()
+
+
+def test_el_preflight_desde_un_origen_no_autorizado_es_403(escribir_config):
+    escribir_config(cors__allowedOrigins=[INTERFAZ])
+    with TestClient(crear_app(), base_url="https://api.arkoiot.com") as api:
+        previa = api.options("/api/identidad/sesion", headers={
+            "Origin": "https://staging.transparencia-1ih.pages.dev.ataque.example",
+            "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"})
+        assert previa.status_code == 403
+        assert "access-control-allow-origin" not in previa.headers
+
+
+# ------------------------------------------------- límites por IP, global y cupo
+
+def test_los_fallos_desde_una_ip_se_limitan_sin_tocar_otras(escribir_config):
+    """Rociar claves sobre muchos teléfonos desde una IP se corta con 429."""
+    from app.nucleo import sesion as s
+
+    cfg = escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_por_ip": 3})
+    datos.reiniciar()
+    for n in range(3):
+        with pytest.raises(s.AccesoRechazado):
+            s.iniciar("telefono", f"39900000{n:02d}", "135790", ip="203.0.113.7")
+    with pytest.raises(s.DemasiadosIntentos):
+        s.iniciar("telefono", CUENTAS[COMERCIANTE]["identificador"], CUENTAS[COMERCIANTE]["clave"], ip="203.0.113.7")
+    sesion, _ = s.iniciar("telefono", CUENTAS[COMERCIANTE]["identificador"], CUENTAS[COMERCIANTE]["clave"], ip="198.51.100.2")
+    assert sesion.claims.rol == "comerciante"
+    assert cfg.exists()
+
+
+def test_el_tope_global_corta_aunque_cada_ip_falle_poco(escribir_config):
+    from app.nucleo import sesion as s
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_globales": 4})
+    datos.reiniciar()
+    for n in range(4):
+        with pytest.raises(s.AccesoRechazado):
+            s.iniciar("correo", f"nadie{n}@ficticio.test", "clave-equivocada", ip=f"203.0.113.{n}")
+    with pytest.raises(s.DemasiadosIntentos):
+        s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip="198.51.100.9")
+
+
+def test_los_aciertos_no_consumen_cupo(escribir_config):
+    from app.nucleo import sesion as s
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_por_ip": 1})
+    datos.reiniciar()
+    for _ in range(3):
+        s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip="198.51.100.3")
+
+
+def test_el_limite_responde_429_con_retry_after_por_la_api(escribir_config):
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_por_ip": 2})
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        for _ in range(2):
+            assert entrar(api, ANALISTA_A, "clave-equivocada").status_code == 401
+        r = entrar(api, ANALISTA_A)
+        assert r.status_code == 429 and r.headers["retry-after"] == "900"
+        assert "set-cookie" not in r.headers
+
+
+def test_sin_cupo_de_verificacion_responde_503_y_el_intento_no_cuenta(escribir_config):
+    from app.nucleo import limite
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "verificaciones_simultaneas": 1,
+                                       "espera_verificacion_segundos": 1})
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        semaforo = limite.semaforo_de_verificacion()
+        assert semaforo.acquire(timeout=1)
+        try:
+            r = entrar(api, ANALISTA_A, "clave-equivocada")
+        finally:
+            semaforo.release()
+        assert r.status_code == 503 and "set-cookie" not in r.headers
+        assert not any(f["accion"] == "acceso.fallido" for f in datos.almacen()._auditoria)
+        assert entrar(api, ANALISTA_A).status_code == 200
+
+
+def test_cuarenta_intentos_simultaneos_bloquean_tras_exactamente_cinco_fallos(entorno):
+    """Carrera de la revisión del PR #34: sin FOR UPDATE se contaban 8 fallos."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.nucleo import sesion as s
+
+    def intentar(n: int) -> str:
+        try:
+            s.iniciar("telefono", CUENTAS[COMERCIANTE]["identificador"], "975310", ip=f"203.0.113.{n % 250}")
+        except s.AccesoRechazado:
+            return "rechazado"
+        except s.Ocupado:
+            return "ocupado"
+        return "abierta"
+
+    with ThreadPoolExecutor(max_workers=40) as hilos:
+        resultados = list(hilos.map(intentar, range(40)))
+    assert "abierta" not in resultados
+    motivos = [f["detalle"].get("motivo") for f in entorno.auditoria() if f["accion"] == "acceso.fallido"]
+    assert motivos.count("clave") == 5, motivos
+    assert [f["accion"] for f in entorno.auditoria()].count("acceso.bloqueo") == 1

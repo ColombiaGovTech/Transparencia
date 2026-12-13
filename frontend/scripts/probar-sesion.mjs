@@ -1,0 +1,117 @@
+// Prueba del cliente de sesión real (issue #12) sin navegador: `node --test scripts/probar-sesion.mjs`.
+// Simula la interfaz en https://hackathon.arkoiot.com llamando a la API en otro origen.
+// Comprueba que toda llamada va con credentials "include" a la dirección absoluta, que el
+// token CSRF sale del cuerpo de la respuesta (nunca de document.cookie) y vive solo en
+// memoria, y que al recargar se recupera con GET /api/identidad/sesion.
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const SESION = pathToFileURL(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "comun", "sesion.js")).href;
+const API = "https://api.arkoiot.com";
+
+function almacen() {
+  const datos = new Map();
+  return {
+    getItem: (k) => (datos.has(k) ? datos.get(k) : null),
+    setItem: (k, v) => datos.set(k, String(v)),
+    removeItem: (k) => datos.delete(k),
+    datos,
+  };
+}
+
+const local = almacen();
+const llamadas = [];
+let respuestas = [];
+globalThis.localStorage = local;
+globalThis.sessionStorage = almacen();
+globalThis.window = { location: { hash: "" } };
+globalThis.document = {
+  get cookie() {
+    throw new Error("sesion.js no debe leer document.cookie: desde otro origen no ve las cookies de la API");
+  },
+};
+globalThis.fetch = async (url, opciones = {}) => {
+  llamadas.push({ url, ...opciones });
+  const [estado, cuerpo] = respuestas.shift() ?? [500, {}];
+  return { ok: estado >= 200 && estado < 300, status: estado, json: async () => cuerpo };
+};
+
+let recargas = 0;
+const cargar = () => import(`${SESION}?recarga=${recargas++}`); // cada import es una "recarga de página"
+const esperar = () => new Promise((r) => setTimeout(r, 0));
+const vence = new Date(Date.now() + 12 * 3600 * 1000).toISOString();
+const SESION_API = { rol: "entidad", usuario_id: "u1", organizacion_id: "o1", nombre: "Analista (FICTICIO)", vence_en: vence, csrf: "TOKEN-1" };
+
+test("entrar llama a la API absoluta con credenciales y guarda el CSRF solo en memoria", async () => {
+  const s = await cargar();
+  respuestas = [[200, SESION_API]];
+  assert.deepEqual(await s.entrar({ tipo: "correo", identificador: "a@b.test", clave: "doce-letras!!" }), { ok: true });
+  const [ingreso] = llamadas.splice(0);
+  assert.equal(ingreso.url, `${API}/api/identidad/sesion`);
+  assert.equal(ingreso.method, "POST");
+  assert.equal(ingreso.credentials, "include");
+  assert.deepEqual(s.cabecerasDeSesion(), { "X-CSRF-Token": "TOKEN-1" });
+  assert.deepEqual(s.sesionActual(), { nombre: "Analista (FICTICIO)", rol: "entidad", organizacion: null });
+  assert.ok(![...local.datos.values()].some((v) => v.includes("TOKEN-1")), "el CSRF no va a localStorage");
+});
+
+test("al recargar no pide la clave: confirma con GET /sesion y recupera el CSRF", async () => {
+  respuestas = [[200, { ...SESION_API, csrf: "TOKEN-1" }]];
+  const s = await cargar();
+  assert.deepEqual(s.sesionActual()?.rol, "entidad", "se muestra la sesión de inmediato, sin parpadear la entrada");
+  await esperar();
+  const [reanudar] = llamadas.splice(0);
+  assert.equal(reanudar.url, `${API}/api/identidad/sesion`);
+  assert.equal(reanudar.method ?? "GET", "GET");
+  assert.equal(reanudar.credentials, "include");
+  assert.deepEqual(s.cabecerasDeSesion(), { "X-CSRF-Token": "TOKEN-1" });
+});
+
+test("una caída de red al recargar no cierra la sesión", async () => {
+  const anterior = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError("sin red"); };
+  const s = await cargar();
+  await esperar();
+  globalThis.fetch = anterior;
+  assert.equal(s.sesionEsReal(), true);
+});
+
+test("Salir cierra en el servidor con el CSRF y olvida la sesión", async () => {
+  respuestas = [[200, SESION_API], [204, {}]];
+  const s = await cargar();
+  await esperar();
+  llamadas.splice(0);
+  s.cerrarSesion();
+  const [cierre] = llamadas.splice(0);
+  assert.equal(cierre.url, `${API}/api/identidad/sesion/cerrar`);
+  assert.equal(cierre.method, "POST");
+  assert.equal(cierre.credentials, "include");
+  assert.deepEqual(cierre.headers, { "X-CSRF-Token": "TOKEN-1" });
+  assert.equal(s.sesionActual(), null);
+  assert.deepEqual(s.cabecerasDeSesion(), {});
+});
+
+test("un 401 al recargar cierra la sesión y deja el aviso", async () => {
+  respuestas = [[200, SESION_API]];
+  let s = await cargar();
+  await s.entrar({ tipo: "telefono", identificador: "3990000001", clave: "246813" });
+  llamadas.splice(0);
+  respuestas = [[401, { detail: "No hay sesión." }]];
+  s = await cargar();
+  await esperar();
+  assert.equal(s.sesionActual(), null);
+  assert.match(s.tomarAviso(), /venció o se cerró/);
+  assert.equal(llamadas.filter((l) => l.method === "POST").length, 0, "no intenta cerrar lo que el servidor ya rechazó");
+  llamadas.splice(0);
+});
+
+test("datos incorrectos: devuelve el mensaje de la API y no guarda nada", async () => {
+  const s = await cargar();
+  respuestas = [[401, { detail: "Los datos de acceso no son correctos." }]];
+  const r = await s.entrar({ tipo: "telefono", identificador: "3990000001", clave: "000001" });
+  assert.deepEqual(r, { ok: false, mensaje: "Los datos de acceso no son correctos." });
+  assert.equal(s.sesionActual(), null);
+  llamadas.splice(0);
+});

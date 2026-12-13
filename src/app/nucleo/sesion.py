@@ -56,7 +56,7 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
 
-from . import configuracion, credenciales, datos, seudonimo
+from . import configuracion, credenciales, datos, limite, seudonimo
 from .claims import SIN_CLAIMS, Claims
 from .datos.protocolo import SesionAcceso
 
@@ -173,9 +173,48 @@ class AccesoRechazado(Exception):
         super().__init__(MENSAJE_RECHAZO)
 
 
+class DemasiadosIntentos(Exception):
+    """La IP o el total pasaron su tope de fallos (`nucleo.limite`): 429."""
+
+    def __init__(self, segundos: int) -> None:
+        self.segundos = segundos
+        super().__init__(
+            "Hay demasiados intentos fallidos desde esta conexión. Espera unos minutos y vuelve a intentarlo."
+        )
+
+
+class Ocupado(Exception):
+    """No hubo cupo para verificar la clave a tiempo: 503, el intento no cuenta."""
+
+    def __init__(self) -> None:
+        super().__init__("El servidor está ocupado verificando otros ingresos. Intenta de nuevo en un momento.")
+
+
 # ------------------------------------------------------------- iniciar y cerrar
 
-def iniciar(tipo: str, identificador: str, clave: str) -> tuple[SesionIniciada, str]:
+def iniciar(tipo: str, identificador: str, clave: str, *, ip: str = "desconocida") -> tuple[SesionIniciada, str]:
+    """Inicio de sesión con los límites por IP y global y el cupo de verificaciones.
+
+    Antes de tocar la base: si la IP o el total pasaron su tope de fallos, 429. Luego
+    espera un cupo de verificación; si no llega a tiempo, 503 sin contar el intento.
+    """
+    parametros = configuracion.acceso()
+    if limite.LIMITADOR.excedido(ip):
+        log.warning("Inicio de sesión limitado por exceso de fallos (por IP o global).")
+        raise DemasiadosIntentos(parametros["ventana_limite_minutos"] * 60)
+    semaforo = limite.semaforo_de_verificacion()
+    if not semaforo.acquire(timeout=parametros["espera_verificacion_segundos"]):
+        raise Ocupado()
+    try:
+        return _iniciar(tipo, identificador, clave)
+    except AccesoRechazado:
+        limite.LIMITADOR.registrar_fallo(ip)
+        raise
+    finally:
+        semaforo.release()
+
+
+def _iniciar(tipo: str, identificador: str, clave: str) -> tuple[SesionIniciada, str]:
     """Verifica la clave y abre una sesión. Devuelve la sesión y el valor de la cookie.
 
     La misma respuesta para cuenta inexistente, clave errónea, cuenta bloqueada y
