@@ -16,6 +16,9 @@ PY := $(VENV)/bin/python
 DB_PORT ?= 54340
 ADMIN_URL ?= postgresql://traza_admin:traza_admin_local@127.0.0.1:$(DB_PORT)/traza
 CONEXION_CLAVE ?= traza_conexion_local
+# Servidor donde las pruebas crean y sueltan bases traza_test_*. Cámbielo para usar un
+# contenedor propio: make test TEST_ADMIN_URL=postgresql://...:54355/postgres
+TEST_ADMIN_URL ?= postgresql://traza_admin:traza_admin_local@127.0.0.1:$(DB_PORT)/postgres
 # Con src/appsettings.json (ignorado por git) se usa ese; si no, el de ejemplo.
 SETTINGS := $(if $(wildcard src/appsettings.json),appsettings.json,appsettings.example.json)
 
@@ -50,7 +53,7 @@ sembrar: $(PY)
 	cd src && TRAZA_ADMIN_DATABASE_URL='$(ADMIN_URL)' $(PY) -m app.nucleo.datos.semilla
 
 test: $(PY)
-	cd src && $(PY) -m pytest
+	cd src && TRAZA_TEST_ADMIN_URL='$(TEST_ADMIN_URL)' $(PY) -m pytest
 
 datos-simulados: $(PY)
 	$(PY) scripts/generar_datos_simulados.py
