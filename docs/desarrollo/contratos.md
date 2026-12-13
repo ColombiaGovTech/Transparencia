@@ -16,6 +16,7 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 | Auditoría | `src/app/modulos/auditoria/` | `contrato.py` | núcleo, ya implementado | `auditoria` (por el repositorio) |
 | Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | #20 | `zona` |
 | Oferta | `src/app/modulos/oferta/` | `contrato.py` | #113 (ADR 0016) | `aviso_oferta` (`oferta` es un catálogo público que se carga con la semilla y nadie escribe desde la API) |
+| Asistente (Don Dato) | `src/app/modulos/asistente/` | `contrato.py` | #121 ([ADR 0015](../adr/0015-don-dato.md)) | ninguna: no guarda la conversación |
 
 Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Las de `conversacion` funcionan desde la Parte 1 del #23, con los borradores en memoria del proceso, y por eso llevan la marca de simulación hasta que la Parte 2 los lleve a tablas. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
 
@@ -186,6 +187,7 @@ El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de
 | `entregas.resolver_observacion` | la entidad que resuelve una entrega observada (CA-20) |
 | `entregas.reasignar_entrega`, `cancelar_entrega` | la entidad ante un entregador desactivado (CA-22) |
 | `observatorio.ultimo_corte` | la ruta pública y las pruebas |
+| `conversacion.voz_disponible`, `aviso_de_voz`, `retirar_sensibles`, `transcribir_nota` | Don Dato: la misma transcripción en memoria (ADR 0005) y el mismo filtro de documento, celular y clave |
 
 ### Cambios de comportamiento y de firma
 

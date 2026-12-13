@@ -16,4 +16,5 @@ MODULOS: tuple[str, ...] = (
     "auditoria",
     "observatorio",
     "oferta",
+    "asistente",
 )
