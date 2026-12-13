@@ -1,4 +1,4 @@
-// Formato colombiano de cifras y fechas (REGLAS-DISENO-ZENDA §2 y §11).
+// Formato colombiano de cifras y fechas.
 // No usa Intl a propósito: el resultado no depende del navegador ni del idioma
 // del celular, y los celulares de gama baja a veces traen datos de idioma parciales.
 

@@ -1,8 +1,8 @@
 /* Estilos base de la interfaz privada. Los mantiene el carril 1; las áreas no traen CSS propio
    salvo que haga falta (y entonces va en su carpeta, con prefijo del área).
 
-   Formato "señal" del sistema visual de Zenda (franja negra, página blanca, rojo solo para lo
-   anormal), con la letra del sistema: no baja ninguna fuente, para celulares de gama baja.
+   Estilo provisional hasta docs/diseno/lineamientos.md (franja oscura, página blanca, rojo solo
+   para lo anormal), con la letra del sistema: no baja ninguna fuente, para celulares de gama baja.
    Sin degradados, sin sombras, sin tarjetas redondeadas, sin barras de color a un lado.
    Contrastes sobre blanco: tinta 19,6:1, secundaria 9,0:1, terciaria 5,3:1 (4,8:1 sobre el fondo hundido), alarma 5,9:1. */
 

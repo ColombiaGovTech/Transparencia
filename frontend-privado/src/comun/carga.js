@@ -1,4 +1,4 @@
-// Mensaje de carga con elemento en movimiento (REGLAS-DISENO-ZENDA §7 y §11.5).
+// Mensaje de carga con elemento en movimiento.
 // Aparece si la espera pasa de 300 ms. A los 8 s el mensaje dice que sigue cargando.
 // Con prefers-reduced-motion la barra no se mueve y el mensaje cuenta los segundos.
 import { el } from "./dom.js";

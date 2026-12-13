@@ -1,4 +1,4 @@
-// Panel de detalle de un registro (REGLAS-DISENO-ZENDA §11.3): muestra TODOS los
+// Panel de detalle de un registro: muestra TODOS los
 // campos del registro, un campo vacío como "sin dato", y es el mismo desde cualquier
 // tabla. No bloquea la pantalla: se cierra con Esc, con su botón o con un clic fuera.
 // En celular sube desde abajo como una hoja.

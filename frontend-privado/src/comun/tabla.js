@@ -12,7 +12,7 @@
 //     senal,                                  // AbortSignal que entrega el enrutador
 //   })
 //
-// Reglas aplicadas (REGLAS-DISENO-ZENDA §11.2, §11.3 y §11.5): regla fina entre filas,
+// Reglas aplicadas: regla fina entre filas,
 // sin franjas ni caja; encabezado fijo en versalitas con flecha de orden; números a la
 // derecha y tabulares; "sin dato" en las celdas vacías; clic en la fila o "Ver →" abre el
 // detalle; total arriba; procedencia abajo; anulados tachados pero visibles.
