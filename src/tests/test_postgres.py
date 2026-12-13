@@ -151,7 +151,7 @@ def test_las_funciones_con_privilegios_del_dueno_estan_endurecidas(base_pg):
     with base_pg.admin() as conn:
         definer = conn.execute(
             "SELECT p.proname, p.proconfig, has_function_privilege('traza_publico', p.oid, 'EXECUTE'),"
-            " has_function_privilege('traza_conexion', p.oid, 'EXECUTE')"
+            " has_function_privilege('traza_conexion', p.oid, 'EXECUTE'), pg_get_userbyid(p.proowner)"
             " FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
             " WHERE n.nspname = 'traza' AND p.prosecdef"
         ).fetchall()
@@ -159,11 +159,16 @@ def test_las_funciones_con_privilegios_del_dueno_estan_endurecidas(base_pg):
             "SELECT has_function_privilege('traza_aplicacion', 'traza.proteger_tabla(regclass, text)', 'EXECUTE'),"
             " has_function_privilege('traza_publico', 'traza.proteger_tabla(regclass, text)', 'EXECUTE')"
         ).fetchone()
+        hay_funciones = conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'traza_funciones')"
+        ).fetchone()[0]
     assert {f[0] for f in definer} == FUNCIONES_DEL_DUENO
-    for nombre, config, publico, conexion in definer:
+    for nombre, config, publico, _conexion, dueno in definer:
         busqueda = next(c for c in config if c.startswith("search_path="))
         assert busqueda.endswith("pg_temp"), f"{nombre}: pg_temp debe ir al final del search_path"
         assert publico is False, f"{nombre}: PUBLIC no ejecuta funciones del dueño"
+        if hay_funciones:
+            assert dueno == "traza_funciones", f"{nombre}: debe ser propiedad de traza_funciones"
     assert proteger == (False, False)
 
 

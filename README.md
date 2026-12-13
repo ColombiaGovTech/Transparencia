@@ -32,17 +32,19 @@ deploy/vps/
   bootstrap-vps.sh            # Aprovisionamiento inicial del VPS (root)
   transparencia-deploy.sh     # Wrapper instalado en /usr/local/sbin
 deploy/postgres/
-  instalar.sh                 # PostgreSQL 18 + PostGIS 3.7 (root)
-  roles.sql                   # Cinco roles del clúster
-  provision.sh                # Bases, extensiones, permisos y contraseñas
-  migrar-remoto.sh            # Respaldo previo + migraciones desde el CD
+  instalar.sh                 # PostgreSQL 18 + PostGIS 3.7 + age y verificador de restauración (root)
+  roles.sql                   # Roles compartidos del clúster (sin login)
+  provision.sh                # Bases, roles por entorno, extensiones, permisos y contraseñas
+  migrar-remoto.sh            # Respaldo cifrado, restauración de prueba y migraciones desde el CD
+  restaurar-prueba.sh         # Restaura un volcado en una base temporal (root)
+  preparar-ci.sh              # PostgreSQL del CI con dueño NOSUPERUSER
 .github/workflows/
   ci-frontend.yml             # Build + artefacto frontend-build
   cd-frontend.yml             # Deploy manual a Cloudflare Pages (staging / production)
-  ci-api.yml                  # Build de validación + artefacto api-source
-  cd-api.yml                  # Deploy manual de la API a la VPS (staging / production)
+  ci-api.yml                  # Pruebas, lint, tipos, auditoría, gitleaks + artefacto api-source
+  cd-api.yml                  # Staging automático; production manual de la API
   ci-db.yml                   # Migraciones y pruebas sobre PostGIS desechable
-  cd-db.yml                   # Respaldo + migraciones en la VPS (staging / production)
+  cd-db.yml                   # Respaldo cifrado + restauración + migraciones en la VPS
 ```
 
 ## Cómo funcionan los entornos

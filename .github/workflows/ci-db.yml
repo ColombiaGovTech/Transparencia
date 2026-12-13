@@ -35,22 +35,24 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GIT_DEFAULT_HASH: sha256
-      PGPASSWORD: traza_admin_ci
-      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin:traza_admin_ci@127.0.0.1:5432/traza
-      TRAZA_TEST_ADMIN_URL: postgresql://traza_admin:traza_admin_ci@127.0.0.1:5432/postgres
+      PGPASSWORD: postgres_ci
+      CI_SUPERUSER_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
+      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
+      TRAZA_TEST_ADMIN_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
+      TRAZA_TEST_OWNER_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
       TRAZA_CONEXION_CLAVE: traza_conexion_ci
       TRAZA_TEST_CONEXION_CLAVE: traza_conexion_ci
     services:
       db:
         image: postgis/postgis:18-3.7
         env:
-          POSTGRES_USER: traza_admin
-          POSTGRES_PASSWORD: traza_admin_ci
-          POSTGRES_DB: traza
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci
+          POSTGRES_DB: postgres
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U traza_admin -d traza"
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30
@@ -71,6 +73,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements-dev.txt
 
+      - name: Install PostgreSQL client
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          fi
+
       - name: Validar JSON contra el esquema
         run: python scripts/verificar_esquema_json.py
 
@@ -81,7 +90,7 @@ jobs:
           import psycopg
           for intento in range(1, 31):
               try:
-                  psycopg.connect("postgresql://traza_admin:traza_admin_ci@127.0.0.1:5432/traza", connect_timeout=3).close()
+                  psycopg.connect("postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres", connect_timeout=3).close()
                   print("PostgreSQL listo")
                   break
               except psycopg.OperationalError as exc:
@@ -89,6 +98,9 @@ jobs:
                       raise
                   time.sleep(2)
           PY
+
+      - name: Preparar roles y dueño no superusuario
+        run: bash deploy/postgres/preparar-ci.sh
 
       - name: Aplicar migraciones (primera vez)
         working-directory: ./src

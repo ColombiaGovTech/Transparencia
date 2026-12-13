@@ -198,6 +198,7 @@ def llaves_de_ejemplo(monkeypatch):
 # ------------------------------------------------------------------ PostgreSQL
 
 URL_SERVIDOR = os.environ.get("TRAZA_TEST_ADMIN_URL", "postgresql://traza_admin:traza_admin_local@127.0.0.1:54340/postgres")
+URL_PROPIETARIO = os.environ.get("TRAZA_TEST_OWNER_URL", URL_SERVIDOR)
 CLAVE_CONEXION = os.environ.get("TRAZA_TEST_CONEXION_CLAVE", "traza_conexion_local")
 PREFIJO_BASES = "traza_test_"
 
@@ -209,7 +210,9 @@ class BasePg:
         from psycopg.conninfo import make_conninfo
 
         self.nombre = nombre
-        self.conninfo_admin = make_conninfo(url_servidor, dbname=nombre)
+        # Las migraciones y las inspecciones usan el dueño NOSUPERUSER; crear y
+        # soltar bases usa el superusuario del servidor de pruebas.
+        self.conninfo_admin = make_conninfo(URL_PROPIETARIO, dbname=nombre)
         self.conninfo_conexion = make_conninfo(url_servidor, dbname=nombre, user="traza_conexion", password=CLAVE_CONEXION)
 
     def admin(self):
@@ -226,6 +229,7 @@ class BasePg:
 def _crear_base(servidor: str, nombre: str, plantilla: str | None = None) -> None:
     import psycopg
     from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict
 
     assert nombre.startswith(PREFIJO_BASES)
     with psycopg.connect(servidor, autocommit=True) as conn:
@@ -233,6 +237,24 @@ def _crear_base(servidor: str, nombre: str, plantilla: str | None = None) -> Non
         if plantilla:
             consulta += sql.SQL(" TEMPLATE {}").format(sql.Identifier(plantilla))
         conn.execute(consulta)
+        # El dueño de las migraciones debe poder crear el esquema y las tablas.
+        propietario = conninfo_to_dict(URL_PROPIETARIO).get("user")
+        if propietario:
+            conn.execute(
+                sql.SQL("ALTER DATABASE {} OWNER TO {}").format(
+                    sql.Identifier(nombre), sql.Identifier(propietario)
+                )
+            )
+
+
+def _instalar_extensiones(servidor: str, nombre: str) -> None:
+    """Deja pgcrypto y PostGIS en una base nueva; el dueño no es superusuario."""
+    import psycopg
+    from psycopg.conninfo import make_conninfo
+
+    with psycopg.connect(make_conninfo(servidor, dbname=nombre), autocommit=True) as conn:
+        conn.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        conn.execute("CREATE EXTENSION IF NOT EXISTS postgis")
 
 
 def _soltar_base(servidor: str, nombre: str) -> None:
@@ -267,6 +289,7 @@ def plantilla_pg(servidor_pg, semilla):
 
     nombre = f"{PREFIJO_BASES}tpl_{uuid.uuid4().hex[:8]}"
     _crear_base(servidor_pg, nombre)
+    _instalar_extensiones(servidor_pg, nombre)
     try:
         base = BasePg(nombre, servidor_pg)
         with base.admin() as conn:
@@ -298,6 +321,7 @@ def base_vacia_pg(servidor_pg):
     """Base sin migrar, para probar el migrador."""
     nombre = f"{PREFIJO_BASES}{uuid.uuid4().hex[:10]}"
     _crear_base(servidor_pg, nombre)
+    _instalar_extensiones(servidor_pg, nombre)
     try:
         yield BasePg(nombre, servidor_pg)
     finally:
