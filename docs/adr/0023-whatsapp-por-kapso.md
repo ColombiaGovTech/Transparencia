@@ -19,7 +19,7 @@ Datos de Kapso que fija este ADR (documentación consultada el 2026-12-13):
 ## Decisión
 
 1. **Un adaptador más, el mismo motor.** `src/app/modulos/conversacion/kapso.py` cumple `AdaptadorMensajeria` como Telegram y WhatsApp de Meta. Verifica la firma en tiempo constante, acepta `whatsapp.message.received` suelto o en lote, ignora los eventos de estado y los mensajes salientes, extrae texto o nota de voz con clave de idempotencia `message.id` y responde por `POST /messages`.
-2. **El canal se elige con una variable.** `kapso` es el cuarto valor del selector, junto a `telegram`, `whatsapp` y `ninguno`. La variable de entorno `TRAZA_CANAL_MENSAJERIA` manda sobre `conversacion.canal_mensajeria` de appsettings.json; en el CD lo fija la variable `CANAL_MENSAJERIA` del Environment, como hasta hoy.
+2. **Los canales se eligen con una variable.** El canal es `whatsapp` (Kapso es el proveedor) o `telegram`; `ninguno` los apaga. Para usar varios a la vez se separan con coma (`telegram,whatsapp`). `kapso` se conserva como alias técnico. La variable de entorno `TRAZA_CANAL_MENSAJERIA` manda sobre `conversacion.canal_mensajeria` de appsettings.json; en el CD lo fija la variable `CANAL_MENSAJERIA` del Environment.
 3. **Kapso es el proveedor; el medio es WhatsApp.** Las conversaciones y los registros quedan con canal `whatsapp`, el mismo que usa la Cloud API directa. No cambia el contrato de registro ni la base.
 4. **Respuesta inmediata.** `POST /api/conversacion/kapso/webhook` verifica la firma, responde 200 y procesa el mensaje en segundo plano, porque la extracción con IA puede pasar de los 10 segundos de Kapso. Los errores se registran por tipo, sin teléfono ni texto.
 5. **Credenciales como secrets.** `KAPSO_API_KEY`, `KAPSO_PHONE_NUMBER_ID` y `KAPSO_WEBHOOK_SECRET` van como secrets del Environment y entran a `conversacion.kapso` ([ADR 0003](./0003-configuracion-y-secretos.md)); en local se leen de `.env.local`. Sin llave, número o secreto, el canal queda apagado.
@@ -42,5 +42,5 @@ Datos de Kapso que fija este ADR (documentación consultada el 2026-12-13):
 - La idempotencia y las sesiones de chat siguen en memoria del proceso, como en Telegram; un reinicio de la API las pierde.
 
 ### Riesgos o acciones de seguimiento
-- Para encender el canal en un Environment hay que cargar los tres secrets, fijar `CANAL_MENSAJERIA=kapso` y registrar el webhook con `python -m app.modulos.conversacion.kapso_webhook --url` seguido de la URL HTTPS de la API. Kapso admite varios webhooks por número; el que ya exista debe revisarse antes.
+- Para encender el canal en un Environment hay que cargar los tres secrets, incluir `whatsapp` en `CANAL_MENSAJERIA` (solo o con `telegram`) y registrar el webhook con `python -m app.modulos.conversacion.kapso_webhook --url` seguido de la URL HTTPS de la API. Kapso admite varios webhooks por número; el que ya exista debe revisarse antes.
 - Para escribirle primero a una persona, fuera de la ventana de 24 horas, se necesita una plantilla aprobada; este ADR solo cubre responder a quien escribe.

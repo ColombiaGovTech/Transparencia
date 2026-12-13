@@ -156,7 +156,7 @@ Secrets que la arquitectura necesita, por propósito. El nombre de cada uno se f
 
 ### Webhook de Telegram
 
-Telegram se habilita **solo en production**. La variable `CANAL_MENSAJERIA` del Environment decide el canal: `telegram` en production y `ninguno` en staging. Así el bot no recibe actualizaciones en staging aunque el token exista.
+Los canales se habilitan **solo en production**. La variable `CANAL_MENSAJERIA` del Environment acepta uno o varios canales separados por coma: por ejemplo `telegram,whatsapp` en production y `ninguno` en staging. Así ningún bot recibe actualizaciones en staging aunque tenga credenciales.
 
 El workflow manual `telegram-webhook.yml` registra, consulta o elimina el webhook del bot contra la API pública:
 
@@ -172,7 +172,7 @@ Las llaves versionadas conservan las versiones anteriores que hagan falta para l
 
 ### WhatsApp por Kapso
 
-Con `CANAL_MENSAJERIA=kapso` el canal externo es WhatsApp a través de Kapso ([ADR 0023](../adr/0023-whatsapp-por-kapso.md)); Telegram queda apagado. El webhook se registra una vez por número:
+Con `CANAL_MENSAJERIA=whatsapp` el canal externo es WhatsApp a través de Kapso ([ADR 0023](../adr/0023-whatsapp-por-kapso.md)). Con `telegram,whatsapp` los dos canales reciben actualizaciones al mismo tiempo. `kapso` sigue aceptándose como alias técnico. El webhook de Kapso se registra una vez por número:
 
 ```text
 python -m app.modulos.conversacion.kapso_webhook --url https://api.arkoiot.com

@@ -159,8 +159,10 @@ def test_audio_en_memoria_verifica_tamano_y_huella():
 
 
 def test_canal_por_variable_de_entorno(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("KAPSO_API_KEY", "llave-env")
+    monkeypatch.setenv("KAPSO_PHONE_NUMBER_ID", "2000000000")
     monkeypatch.setenv("TRAZA_CANAL_MENSAJERIA", "kapso")
-    assert canal_mensajeria.canal_activo() == "kapso"
+    assert canal_mensajeria.canal_activo() == "whatsapp"
     assert isinstance(canal_mensajeria.adaptador_activo(), kapso.AdaptadorKapso)
     monkeypatch.setenv("TRAZA_CANAL_MENSAJERIA", "ninguno")
     assert canal_mensajeria.adaptador_activo() is None

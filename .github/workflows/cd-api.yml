@@ -144,8 +144,9 @@ jobs:
       - name: Build appsettings.json from template, variables and secrets
         env:
           SETTINGS_VARS: ${{ toJSON(vars) }}
-          # Canal de mensajería externo por entorno (`telegram`, `kapso`, `whatsapp` o `ninguno`): production usa `telegram`;
-          # staging usa `ninguno` y no recibe actualizaciones del bot.
+          # Canales externos por entorno (`telegram`, `kapso`, `whatsapp` o `ninguno`),
+          # separados por coma si se usan varios: production puede usar `telegram,kapso`;
+          # staging usa `ninguno` y no recibe actualizaciones.
           CANAL_MENSAJERIA: ${{ vars.CANAL_MENSAJERIA }}
           SECRET_DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SECRET_SEUDONIMO_LLAVE_V1: ${{ secrets.TRAZA_SEUDONIMO_LLAVE_V1 }}

@@ -86,13 +86,23 @@ class AdaptadorWhatsApp:
         return self._config_fija if self._config_fija is not None else configuracion_whatsapp()
 
     def activo_para_webhook(self) -> bool:
-        return canal_mensajeria.canal_activo() == self.canal and _es_valor_real(
-            self._cfg().get("app_secret", "")
+        # Si Kapso está configurado, él es el proveedor de WhatsApp; la Cloud API directa no
+        # debe procesar el mismo mensaje.
+        from . import kapso
+
+        return (
+            canal_mensajeria.canal_habilitado(self.canal)
+            and not kapso.configuracion_kapso().activo
+            and _es_valor_real(self._cfg().get("app_secret", ""))
         )
 
     def activo_para_verificacion(self) -> bool:
-        return canal_mensajeria.canal_activo() == self.canal and _es_valor_real(
-            self._cfg().get("verify_token", "")
+        from . import kapso
+
+        return (
+            canal_mensajeria.canal_habilitado(self.canal)
+            and not kapso.configuracion_kapso().activo
+            and _es_valor_real(self._cfg().get("verify_token", ""))
         )
 
     def secreto_sesion(self) -> str:
