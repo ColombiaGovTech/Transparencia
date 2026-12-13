@@ -39,8 +39,8 @@ export function Portada() {
           <a href="#/registro/seguir" className="text-sm underline underline-offset-4 sm:ml-2">Ya me registré: seguir mi apoyo</a>
         </div>
       )}
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
-        <Boton asChild variante="secundario">
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row-reverse sm:items-center sm:justify-start sm:gap-4">
+        <Boton asChild variante="alarma">
           <a href="#/observatorio/denuncia">Denunciar una irregularidad</a>
         </Boton>
         <span className="text-sm text-secundario">Si vio algo irregular en la entrega de un apoyo. Es anónima.</span>
