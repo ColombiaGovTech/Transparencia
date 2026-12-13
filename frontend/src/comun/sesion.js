@@ -37,6 +37,17 @@
 //   entrar({ tipo, identificador, clave }) -> Promise<{ ok: true } | { ok: false, mensaje }>
 //   reanudarSesion()                       -> Promise<void>; confirma la sesión y trae el CSRF
 //   sesionEsReal()                         -> true si hay sesión real guardada
+//
+// Enlace de un solo uso (CA-25), para el comerciante que se registró por WhatsApp. El
+// enlace llega en el FRAGMENTO de la URL de la interfaz (/acceso#v1.xxxx), que el
+// navegador no envía a ningún servidor. La pantalla NO lo usa al cargar: muestra un
+// botón y solo al pulsarlo llama a entrarConEnlace(), que hace POST. Así la vista
+// previa de WhatsApp, que abre el enlace, no lo gasta.
+//
+//   tomarEnlaceDeLaUrl()          -> el valor del fragmento, o null; lo quita de la barra
+//   entrarConEnlace(valor)        -> Promise<{ ok: true, debeCrearClave } | { ok: false, mensaje }>
+//   debeCrearClave()              -> true si la sesión real todavía no tiene clave
+//   crearClave(clave)             -> Promise<{ ok: true } | { ok: false, mensaje }>; seis dígitos
 import { API_BASE_URL } from "./entorno.js";
 import { PERSONAS } from "./personas-ficticias.js";
 
@@ -45,6 +56,9 @@ export const ROTULO = "Sesión simulada, datos ficticios";
 const LLAVE = "traza.sesion-simulada";
 const LLAVE_REAL = "traza.sesion";
 const RUTA_SESION = "/api/identidad/sesion";
+const RUTA_ENLACE = "/api/identidad/enlace";
+const RUTA_CLAVE = "/api/identidad/clave";
+const SIN_CONEXION = "No hay conexión con el servidor. Tus datos no se enviaron; intenta de nuevo.";
 let enMemoria = null; // respaldo si el navegador no deja usar sessionStorage
 let realEnMemoria = null; // respaldo si el navegador no deja usar localStorage
 let csrf = null; // token CSRF de la sesión real: solo en memoria, nunca en almacenamiento
@@ -90,7 +104,13 @@ function leerReal() {
 function guardarReal(sesion) {
   csrf = sesion?.csrf ?? null;
   const texto = sesion
-    ? JSON.stringify({ nombre: sesion.nombre, rol: sesion.rol, organizacion_id: sesion.organizacion_id, vence_en: sesion.vence_en })
+    ? JSON.stringify({
+        nombre: sesion.nombre,
+        rol: sesion.rol,
+        organizacion_id: sesion.organizacion_id,
+        vence_en: sesion.vence_en,
+        debe_crear_clave: sesion.debe_crear_clave === true,
+      })
     : null;
   realEnMemoria = texto;
   try {
@@ -134,31 +154,82 @@ export function sesionEsReal() {
   return leerReal() !== null;
 }
 
-export async function entrar({ tipo, identificador, clave }) {
+async function enviar(ruta, cuerpoJson, cabeceras = {}) {
+  // POST con credenciales a la API. Devuelve { respuesta, cuerpo } o null si no hubo red.
   let respuesta;
   try {
-    respuesta = await fetch(API_BASE_URL + RUTA_SESION, {
+    respuesta = await fetch(API_BASE_URL + ruta, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json", Accept: "application/json", ...cabeceras },
       credentials: "include",
-      body: JSON.stringify({ tipo, identificador, clave }),
+      body: JSON.stringify(cuerpoJson),
     });
   } catch {
-    return { ok: false, mensaje: "No hay conexión con el servidor. Tus datos no se enviaron; intenta de nuevo." };
+    return null;
   }
   let cuerpo = null;
   try {
     cuerpo = await respuesta.json();
   } catch {
-    /* respuesta sin JSON */
+    /* respuesta sin JSON (204, por ejemplo) */
   }
-  if (!respuesta.ok) {
-    const detalle = typeof cuerpo?.detail === "string" ? cuerpo.detail : null;
-    return { ok: false, mensaje: detalle ?? "El servidor no pudo iniciar la sesión." };
-  }
+  return { respuesta, cuerpo };
+}
+
+function mensajeDe(cuerpo, porDefecto) {
+  return typeof cuerpo?.detail === "string" ? cuerpo.detail : porDefecto;
+}
+
+export async function entrar({ tipo, identificador, clave }) {
+  const r = await enviar(RUTA_SESION, { tipo, identificador, clave });
+  if (r === null) return { ok: false, mensaje: SIN_CONEXION };
+  if (!r.respuesta.ok) return { ok: false, mensaje: mensajeDe(r.cuerpo, "El servidor no pudo iniciar la sesión.") };
   aviso = null;
   guardar(null);
-  guardarReal(cuerpo);
+  guardarReal(r.cuerpo);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------- enlace de un solo uso
+
+export function tomarEnlaceDeLaUrl() {
+  if (typeof window === "undefined") return null;
+  const valor = (window.location?.hash ?? "").replace(/^#/, "").trim();
+  if (!valor) return null;
+  try {
+    // Fuera de la barra y del historial: el enlace no queda a la vista ni se comparte copiando la URL.
+    window.history?.replaceState?.(null, "", window.location.pathname + window.location.search);
+  } catch {
+    /* sin history: no pasa nada */
+  }
+  return valor;
+}
+
+export async function entrarConEnlace(valor) {
+  const r = await enviar(RUTA_ENLACE, { enlace: String(valor ?? "") });
+  if (r === null) return { ok: false, mensaje: SIN_CONEXION };
+  if (!r.respuesta.ok) return { ok: false, mensaje: mensajeDe(r.cuerpo, "El servidor no pudo usar el enlace.") };
+  aviso = null;
+  guardar(null);
+  guardarReal(r.cuerpo);
+  return { ok: true, debeCrearClave: r.cuerpo?.debe_crear_clave === true };
+}
+
+export function debeCrearClave() {
+  return leerReal()?.debe_crear_clave === true;
+}
+
+export async function crearClave(clave) {
+  if (!sesionEsReal()) return { ok: false, mensaje: "No hay sesión. Abre de nuevo el enlace que te llegó." };
+  const r = await enviar(RUTA_CLAVE, { clave: String(clave ?? "") }, csrf ? { "X-CSRF-Token": csrf } : {});
+  if (r === null) return { ok: false, mensaje: SIN_CONEXION };
+  if (r.respuesta.status === 401) {
+    cerrarSesion("La sesión venció. Pide un enlace nuevo.");
+    return { ok: false, mensaje: "La sesión venció. Pide un enlace nuevo." };
+  }
+  if (!r.respuesta.ok) return { ok: false, mensaje: mensajeDe(r.cuerpo, "El servidor no pudo crear la clave.") };
+  const actual = leerReal();
+  if (actual) guardarReal({ ...actual, csrf, debe_crear_clave: false });
   return { ok: true };
 }
 

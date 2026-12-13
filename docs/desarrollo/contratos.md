@@ -17,6 +17,8 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 
 Las funciones de cada contrato llevan tipos y docstring. Las que no son del núcleo lanzan `NotImplementedError` con el número del issue que las implementa. Ya están implementadas las de auditoría, `obtener_organizacion` de identidad y `listar_zonas` y `obtener_zona` de observatorio, porque solo leen tablas del núcleo.
 
+También está implementada `emitir_enlace_de_acceso` de identidad (issue #12, CA-25): el canal conversacional la llama al terminar el registro por WhatsApp, con la sesión de un administrador u operador de la organización del comerciante, y entrega a la persona `EnlaceEmitido.valor` en el fragmento de la URL de la interfaz (`/acceso#<valor>`). El valor es secreto: no se guarda ni se registra. Vale 24 horas y una sola vez, y se consume con POST `/api/identidad/enlace`, nunca con GET, porque la vista previa de WhatsApp abriría el enlace. Si la persona no es comerciante vigente de esa organización, ya tiene clave o el teléfono es la cuenta de otra persona, lanza `EnlaceNoEmitido`.
+
 Reglas de frontera:
 
 - Un módulo solo escribe y lee sus tablas. Las de otro las pide por el `contrato` de ese módulo; el repositorio lo exige y lanza `TablaAjena`.

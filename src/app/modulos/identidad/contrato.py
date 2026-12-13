@@ -10,7 +10,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from uuid import UUID
 
+from ...nucleo import sesion as sesion_nucleo
 from ...nucleo.datos.protocolo import Fila, Sesion
+from ...nucleo.sesion import EnlaceEmitido, EnlaceNoEmitido
+
+__all__ = ["EnlaceEmitido", "EnlaceNoEmitido"]
 
 ISSUE = 3
 
@@ -18,6 +22,23 @@ ISSUE = 3
 def obtener_organizacion(sesion: Sesion, organizacion_id: UUID | str) -> Fila | None:
     """La organización, o None si no existe o la sesión no puede verla."""
     return sesion.repo("identidad").obtener("organizacion", organizacion_id)
+
+
+def emitir_enlace_de_acceso(sesion: Sesion, *, usuario_id: UUID, telefono: str) -> EnlaceEmitido:
+    """Enlace de un solo uso para que un comerciante registrado por WhatsApp cree su clave (CA-25).
+
+    Lo llama el canal conversacional al terminar el registro, con la sesión de un
+    administrador u operador de la organización del comerciante, que ya debe tener
+    su membresía de comerciante. Vale 24 horas (`seguridad.acceso.vigencia_enlace_horas`)
+    y una sola vez; uno nuevo anula los anteriores sin usar.
+
+    `EnlaceEmitido.valor` es secreto: se entrega a la persona en el fragmento de la URL
+    de la interfaz (`.../acceso#<valor>`) y no se guarda ni se registra en ninguna
+    parte. Lanza `EnlaceNoEmitido` si la persona no es comerciante vigente de la
+    organización de la sesión, si ya tiene clave o si el teléfono es la cuenta de otra
+    persona. Queda en la auditoría en la misma transacción.
+    """
+    return sesion_nucleo.emitir_enlace(sesion, usuario_id, telefono)
 
 
 def crear_beneficiario(

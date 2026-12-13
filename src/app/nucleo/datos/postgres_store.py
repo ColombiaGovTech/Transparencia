@@ -27,7 +27,7 @@ from . import esquema
 from .base import SesionBase, reloj_utc
 from .esquema import Tabla
 from .protocolo import (
-    Conflicto, CuentaAcceso, ErrorDeDatos, Fila, Prohibido, RegistroAnulado, SesionAcceso,
+    Conflicto, CuentaAcceso, EnlaceAcceso, ErrorDeDatos, Fila, Prohibido, RegistroAnulado, SesionAcceso,
     ValorInvalido,
 )
 
@@ -136,7 +136,8 @@ def cargar_semilla(conn: psycopg.Connection, datos: dict[str, list[Fila]]) -> di
 
 
 def crear_cuenta_acceso(
-    conn: psycopg.Connection, *, usuario_id: str, tipo: str, indice: bytes, version_indice: int, hash_clave: str,
+    conn: psycopg.Connection, *, usuario_id: str, tipo: str, indice: bytes, version_indice: int,
+    hash_clave: str | None,
 ) -> str | None:
     """Crea una cuenta con una conexión del administrador (semilla y pruebas). Idempotente por usuario.
 
@@ -203,6 +204,38 @@ class AccesoPostgres:
     def cerrar_sesion(self, token_hmac: bytes, motivo: str) -> str | None:
         fila = self._s._ejecutar(
             sql.SQL("SELECT traza.acceso_cerrar_sesion(%s, %s) AS id"), (token_hmac, motivo)
+        ).fetchone()
+        return None if fila is None or fila["id"] is None else str(fila["id"])
+
+    def emitir_enlace(
+        self, usuario_id: str, indice: bytes, version_indice: int, token_hmac: bytes, version: int,
+        duracion: timedelta,
+    ) -> EnlaceAcceso | None:
+        fila = self._s._ejecutar(
+            sql.SQL("SELECT * FROM traza.acceso_emitir_enlace(%s::uuid, %s, %s::smallint, %s, %s::smallint, %s)"),
+            (usuario_id, indice, version_indice, token_hmac, version, duracion),
+        ).fetchone()
+        if fila is None:
+            return None
+        return EnlaceAcceso(id=str(fila["enlace_id"]), vence_en=fila["vence_en"].astimezone(timezone.utc))
+
+    def consumir_enlace(
+        self, token_hmac: bytes, token_sesion: bytes, version: int, duracion: timedelta
+    ) -> SesionAcceso | None:
+        return _sesion_acceso(self._s._ejecutar(
+            sql.SQL("SELECT * FROM traza.acceso_consumir_enlace(%s, %s, %s::smallint, %s)"),
+            (token_hmac, token_sesion, version, duracion),
+        ).fetchone())
+
+    def sesion_sin_clave(self, token_hmac: bytes) -> bool:
+        fila = self._s._ejecutar(
+            sql.SQL("SELECT traza.acceso_sesion_sin_clave(%s) AS sin_clave"), (token_hmac,)
+        ).fetchone()
+        return bool(fila and fila["sin_clave"])
+
+    def crear_clave(self, token_hmac: bytes, hash_clave: str) -> str | None:
+        fila = self._s._ejecutar(
+            sql.SQL("SELECT traza.acceso_crear_clave(%s, %s) AS id"), (token_hmac, hash_clave)
         ).fetchone()
         return None if fila is None or fila["id"] is None else str(fila["id"])
 
