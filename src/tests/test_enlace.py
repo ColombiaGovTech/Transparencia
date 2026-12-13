@@ -20,7 +20,11 @@ from app.nucleo import datos, seudonimo
 from app.nucleo import sesion as sesion_nucleo
 from app.nucleo.sesion import MENSAJE_ENLACE_INVALIDO, MENSAJE_RECHAZO
 
-from .test_sesion import COMERCIANTE, cookies_puestas, entorno  # noqa: F401  (fixture)
+from . import test_sesion
+from .test_sesion import COMERCIANTE, cookies_puestas
+
+# La API sobre JSON y sobre PostgreSQL: la misma fixture de test_sesion.
+entorno = test_sesion.entorno
 
 TELEFONO = "3990000077"
 OTRO_TELEFONO = "3990000078"
