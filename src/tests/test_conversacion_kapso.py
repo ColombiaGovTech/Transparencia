@@ -287,3 +287,112 @@ def test_lote_un_fallo_no_deja_sin_respuesta_a_los_demas(monkeypatch: pytest.Mon
     )
     assert r.status_code == 200 and r.json() == {"recibidos": 2}
     assert enviados == [TELEFONO]
+
+
+# ------------------------------------------------------------------ Don Dato por WhatsApp
+
+class _Canal:
+    """Doble de AdaptadorKapso que guarda lo enviado en memoria."""
+
+    def __init__(self, audios_entrantes: dict[str, bytes] | None = None) -> None:
+        self.real = kapso.AdaptadorKapso(config=CFG)
+        self.canal = self.real.canal
+        self.textos: list[str] = []
+        self.audios: list[bytes] = []
+        self._entrantes = audios_entrantes or {}
+
+    def secreto_sesion(self) -> str:
+        return self.real.secreto_sesion()
+
+    def extraer_entrantes(self, payload: dict[str, Any]) -> list[Any]:
+        return self.real.extraer_entrantes(payload)
+
+    def descargar_audio(self, audio_id: str) -> bytes:
+        return self._entrantes[audio_id]
+
+    def enviar_respuesta(self, remitente: str, texto: str) -> bool:
+        self.textos.append(texto)
+        return True
+
+    def enviar_audio(self, remitente: str, audio: bytes, tipo_mime: str = "audio/mpeg") -> bool:
+        self.audios.append(audio)
+        return True
+
+
+@pytest.fixture
+def limpio():
+    from app.modulos.conversacion import capacidades
+
+    rutas._SESIONES_MENSAJERIA.clear()
+    rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
+    rutas._MODO_KAPSO.clear()
+    rutas._VISTOS_ASISTENTE.clear()
+    capacidades.fijar()
+    yield capacidades
+    capacidades.fijar()
+
+
+def test_whatsapp_saluda_responde_con_la_pagina_y_pasa_al_registro(limpio):
+    canal = _Canal()
+    rutas.atender_kapso(canal, _evento_texto("wamid.d1", "Hola"))
+    assert "Don Dato" in canal.textos[-1] and "REGISTRARME" in canal.textos[-1]
+
+    rutas.atender_kapso(canal, _evento_texto("wamid.d1", "Hola"))  # reintento: no repite
+    assert len(canal.textos) == 1
+
+    rutas.atender_kapso(canal, _evento_texto("wamid.d2", "¿Qué ofertas de apoyo hay?"))
+    assert len(canal.textos) == 2 and "REGISTRARME" in canal.textos[-1]
+    assert canal.audios == []  # preguntó por escrito: se responde por escrito
+
+    rutas.atender_kapso(canal, _evento_texto("wamid.d3", "Quiero registrarme"))
+    assert rutas.PIE_REGISTRO in canal.textos[-1]
+    assert list(rutas._MODO_KAPSO.values()) == ["registro"]
+
+    rutas.atender_kapso(canal, _evento_texto("wamid.d4", "Ana Ficticia"))
+    assert rutas.PIE_REGISTRO in canal.textos[-1]
+
+    rutas.atender_kapso(canal, _evento_texto("wamid.d5", "Salir"))
+    assert canal.textos[-1].startswith(rutas.SALIO_DEL_REGISTRO)
+    assert rutas._MODO_KAPSO == {}
+
+
+def test_whatsapp_nota_de_voz_se_responde_por_escrito_y_en_voz(limpio):
+    audio = b"OggS" + b"\x02" * 80
+    limpio.fijar(
+        transcriptor=limpio.TranscriptorDePrueba(textos={audio: "qué ofertas de apoyo hay"}),
+        sintetizador=limpio.SintetizadorDePrueba(),
+    )
+    canal = _Canal({"media_1": audio})
+    evento = {
+        "message": {"id": "wamid.v1", "type": "audio", "from": TELEFONO, "audio": {"id": "media_1", "mime_type": "audio/ogg; codecs=opus"}},
+        "conversation": {"id": "conv_ficticia"},
+    }
+    rutas.atender_kapso(canal, evento)
+    assert len(canal.textos) == 1 and "REGISTRARME" in canal.textos[0]
+    assert len(canal.audios) == 1 and canal.audios[0]
+
+
+def test_whatsapp_voz_ilegible_pide_escribir(limpio):
+    canal = _Canal({"media_2": b""})
+    evento = {"message": {"id": "wamid.v2", "type": "audio", "from": TELEFONO, "audio": {"id": "media_2"}}}
+    rutas.atender_kapso(canal, evento)
+    assert canal.textos == [rutas.NO_ESCUCHE] and canal.audios == []
+
+
+def test_enviar_audio_sube_multipart_y_envia_por_id():
+    llamadas: list[dict[str, Any]] = []
+
+    def transporte(url: str, cuerpo: bytes | None, cabeceras: dict[str, str], timeout: float) -> tuple[int, bytes]:
+        llamadas.append({"url": url, "cuerpo": cuerpo or b"", "cabeceras": cabeceras})
+        if url.endswith("/media"):
+            return 200, b'{"id":"media_subido"}'
+        return 200, b'{"messages":[{"id":"wamid.audio"}]}'
+
+    mp3 = b"ID3" + b"\x00" * 40
+    assert kapso.enviar_audio(TELEFONO, mp3, config=CFG, transporte=transporte) == "wamid.audio"
+    subida, envio = llamadas
+    assert subida["url"].endswith("/1000000000/media")
+    assert subida["cabeceras"]["Content-Type"].startswith("multipart/form-data; boundary=")
+    assert b'name="messaging_product"\r\n\r\nwhatsapp' in subida["cuerpo"] and mp3 in subida["cuerpo"]
+    assert json.loads(envio["cuerpo"])["audio"] == {"id": "media_subido"}
+    assert json.loads(envio["cuerpo"])["to"] == TELEFONO

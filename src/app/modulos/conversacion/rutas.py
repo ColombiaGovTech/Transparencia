@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 
 from ...nucleo import datos, limite
 from ...nucleo.claims import ROL_COMERCIANTE, Claims
-from ...nucleo.datos.protocolo import Sesion
+from ...nucleo.datos.protocolo import Sesion, ValorInvalido
 from ...nucleo.lectura import errores_http
 from . import canal_mensajeria, contrato, kapso, telegram, whatsapp
 from .capacidades import MAXIMO_BYTES_AUDIO
@@ -394,6 +394,133 @@ async def whatsapp_recibir(request: Request, response: Response) -> dict[str, An
     return {"procesados": len(procesados), "respuestas": procesados}
 
 
+# ------------------------------------------------------------------ WhatsApp por Kapso con Don Dato
+# Por WhatsApp atiende Don Dato con la información de la página (ADR 0015). La persona pasa al
+# registro cuando escribe REGISTRARME y vuelve a las preguntas con SALIR. Si escribe, se le
+# responde por escrito; si manda una nota de voz, por escrito y con la voz de Don Dato.
+
+PALABRAS_REGISTRO = ("registrarme", "registrar", "registrarse", "inscribir", "inscribirme", "quiero registrarme")
+PALABRAS_SALIR = ("salir", "cancelar", "menu", "volver", "preguntas")
+SALUDOS = ("hola", "buenas", "buenos dias", "buenas tardes", "buenas noches", "buen dia", "hi", "hello", "inicio", "empezar")
+PIE_WHATSAPP = (
+    "Para inscribir su negocio escriba REGISTRARME. Puede escribir o mandar una nota de voz."
+)
+PIE_REGISTRO = "Está en el registro. Escriba SALIR para volver a las preguntas."
+SALIO_DEL_REGISTRO = "Salió del registro. Lo que ya respondió no se guardó como inscripción. ¿En qué más le ayudo?"
+NO_ESCUCHE = "No pude escuchar su nota de voz. Escríbame su pregunta, por favor."
+_MODO_KAPSO: dict[str, str] = {}
+_VISTOS_ASISTENTE: deque[str] = deque(maxlen=5000)
+
+
+def _normal(texto: str) -> str:
+    import unicodedata
+
+    sin_tildes = "".join(
+        c for c in unicodedata.normalize("NFD", (texto or "").lower()) if unicodedata.category(c) != "Mn"
+    )
+    return " ".join("".join(c if c.isalnum() else " " for c in sin_tildes).split())
+
+
+def _pide_registro(texto: str) -> bool:
+    t = _normal(texto)
+    return any(t == p or t.startswith(p + " ") or f" {p}" in f" {t}" for p in PALABRAS_REGISTRO)
+
+
+def _es_saludo(texto: str) -> bool:
+    t = _normal(texto)
+    return not t or t in SALUDOS or any(t.startswith(s + " ") and len(t.split()) <= 4 for s in SALUDOS)
+
+
+def _texto_whatsapp(parrafos: list[str], sugerencias: list[str], ofertas: list[dict[str, Any]]) -> str:
+    partes = [p.strip() for p in parrafos if str(p or "").strip()]
+    for o in ofertas[:5]:
+        nombre = str(o.get("nombre") or "").strip()
+        if nombre:
+            entidad = str(o.get("entidad") or "").strip()
+            partes.append(f"• {nombre}" + (f" ({entidad})" if entidad else ""))
+    if sugerencias:
+        partes.append("También me puede preguntar:\n" + "\n".join(f"• {q}" for q in sugerencias[:4]))
+    partes.append(PIE_WHATSAPP)
+    return "\n\n".join(partes)
+
+
+def _voz_de(adaptador: kapso.AdaptadorKapso, remitente: str, texto: str) -> None:
+    """Envía `texto` con la voz de Don Dato. Si la voz está apagada o falla, la respuesta ya va escrita."""
+    if not contrato.voz_de_salida_disponible():
+        return
+    try:
+        audio = contrato.sintetizar_voz(contrato.retirar_sensibles(texto)[:1500])
+        adaptador.enviar_audio(remitente, audio)
+    except (ValorInvalido, kapso.ErrorKapso) as exc:
+        log.warning("Kapso: no se pudo enviar la respuesta en voz (%s).", type(exc).__name__)
+
+
+def atender_kapso(adaptador: kapso.AdaptadorKapso, evento: dict[str, Any]) -> None:
+    """Atiende un evento de Kapso con un solo mensaje: Don Dato responde o pasa al registro."""
+    from ..asistente import contrato as asistente
+
+    entrantes = adaptador.extraer_entrantes(evento)
+    if not entrantes:
+        return
+    msg = entrantes[0]
+    clave = _clave_remitente(msg.remitente, adaptador.secreto_sesion())
+
+    if _MODO_KAPSO.get(clave) == "registro":
+        if msg.texto and _normal(msg.texto) in PALABRAS_SALIR:
+            _MODO_KAPSO.pop(clave, None)
+            with _MENSAJERIA_LOCK:
+                _SESIONES_MENSAJERIA.pop((adaptador.canal, clave), None)
+            adaptador.enviar_respuesta(msg.remitente, SALIO_DEL_REGISTRO + "\n\n" + PIE_WHATSAPP)
+            return
+        resultados = procesar_evento_de_adaptador(adaptador, evento, enviar=False)
+        for r in resultados:
+            if r.get("procesado") and r.get("respuesta"):
+                adaptador.enviar_respuesta(msg.remitente, f"{r['respuesta']}\n\n{PIE_REGISTRO}")
+        return
+
+    with _MENSAJERIA_LOCK:
+        if msg.id_evento in _VISTOS_ASISTENTE:
+            return
+        _VISTOS_ASISTENTE.append(msg.id_evento)
+
+    por_voz = bool(msg.audio_id)
+    claims = Claims(usuario_id=uuid4(), organizacion_id=None, rol=ROL_COMERCIANTE)
+    with datos.sesion(claims) as s:
+        texto = msg.texto
+        if por_voz:
+            try:
+                audio = adaptador.descargar_audio(msg.audio_id)
+                texto = asistente.transcribir_pregunta(s, audio=audio, tipo_mime=msg.audio_mime, publico=True)["texto"]
+            except (kapso.ErrorKapso, ValorInvalido):
+                adaptador.enviar_respuesta(msg.remitente, NO_ESCUCHE)
+                return
+
+        if _pide_registro(texto):
+            _MODO_KAPSO[clave] = "registro"
+            with _MENSAJERIA_LOCK:
+                _SESIONES_MENSAJERIA.pop((adaptador.canal, clave), None)
+            resultados = procesar_evento_de_adaptador(adaptador, evento, enviar=False)
+            for r in resultados:
+                if r.get("respuesta"):
+                    adaptador.enviar_respuesta(msg.remitente, f"{r['respuesta']}\n\n{PIE_REGISTRO}")
+            return
+
+        if _es_saludo(texto):
+            b = asistente.bienvenida(s, pantalla=None, publico=True)
+            parrafos = [str(b.get("saludo") or "")]
+            sugerencias = list(b.get("sugerencias") or [])
+            ofertas: list[dict[str, Any]] = []
+        else:
+            r = asistente.responder_en_canal(s, texto=texto[: asistente.MAXIMO_CARACTERES])
+            parrafos = [str(p) for p in r.get("parrafos") or []]
+            sugerencias = [] if r.get("entendida") else list(r.get("sugerencias") or [])
+            ofertas = list(r.get("ofertas") or [])
+
+    adaptador.enviar_respuesta(msg.remitente, _texto_whatsapp(parrafos, sugerencias, ofertas))
+    if por_voz:
+        _voz_de(adaptador, msg.remitente, " ".join(parrafos))
+
+
 _KAPSO_EN_ORDEN = threading.Lock()
 
 
@@ -412,7 +539,7 @@ def _procesar_kapso_en_segundo_plano(adaptador: kapso.AdaptadorKapso, payload: d
     with _KAPSO_EN_ORDEN:
         for evento in eventos:
             try:
-                procesar_evento_de_adaptador(adaptador, evento, enviar=True)
+                atender_kapso(adaptador, evento)
             except RegistroNoDisponible:
                 log.warning("Kapso: el registro por chat no está disponible; el mensaje no se procesó.")
             except kapso.ErrorKapso as exc:

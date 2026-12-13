@@ -28,6 +28,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -278,15 +279,92 @@ def enviar_texto(
         "type": "text",
         "text": {"body": limpio, "preview_url": False},
     }
-    # Un teléfono va en `to`; un identificador de usuario (BSUID, p. ej. "US.123…") en `recipient`.
-    if destino.lstrip("+").isdigit():
-        payload["to"] = destino.lstrip("+")
-    else:
-        payload["recipient"] = destino
+    _destino(payload, destino)
     datos = _llamar(f"{cfg.phone_number_id}/messages", payload=payload, config=cfg, transporte=transporte)
     mensajes = datos.get("messages") if isinstance(datos, dict) else None
     if not isinstance(mensajes, list) or not mensajes or not isinstance(mensajes[0], dict):
         raise ErrorKapso("Kapso no devolvió el identificador del mensaje enviado.")
+    return str(mensajes[0].get("id") or "")
+
+
+def _destino(payload: dict[str, Any], destino: str) -> None:
+    """Un teléfono va en `to`; un identificador de usuario (BSUID, p. ej. "US.123…") en `recipient`."""
+    if destino.lstrip("+").isdigit():
+        payload["to"] = destino.lstrip("+")
+    else:
+        payload["recipient"] = destino
+
+
+def subir_medio(
+    contenido: bytes,
+    tipo_mime: str,
+    nombre: str,
+    *,
+    config: ConfiguracionKapso | None = None,
+    transporte: TransporteHttp = _transporte_urllib,
+) -> str:
+    """Sube un archivo a WhatsApp (`POST /{phone_number_id}/media`, multipart) y devuelve su id."""
+    cfg = config or configuracion_kapso()
+    if not cfg.activo:
+        raise KapsoNoConfigurado("Canal Kapso no configurado.")
+    if not contenido:
+        raise ValueError("No hay contenido para subir.")
+    limite = "traza" + uuid.uuid4().hex
+    partes = [
+        f'--{limite}\r\nContent-Disposition: form-data; name="messaging_product"\r\n\r\nwhatsapp\r\n'.encode(),
+        f'--{limite}\r\nContent-Disposition: form-data; name="type"\r\n\r\n{tipo_mime}\r\n'.encode(),
+        (
+            f'--{limite}\r\nContent-Disposition: form-data; name="file"; filename="{nombre}"\r\n'
+            f"Content-Type: {tipo_mime}\r\n\r\n"
+        ).encode(),
+        contenido,
+        f"\r\n--{limite}--\r\n".encode(),
+    ]
+    cabeceras = {
+        "X-API-Key": cfg.api_key,
+        "Accept": "application/json",
+        "Content-Type": f"multipart/form-data; boundary={limite}",
+    }
+    url = f"{URL_BASE}/{cfg.phone_number_id}/media"
+    estado, crudo = transporte(url, b"".join(partes), cabeceras, TIMEOUT_SEGUNDOS)
+    if estado < 200 or estado >= 300:
+        raise ErrorKapso(f"Kapso respondió HTTP {estado} al subir el audio.")
+    try:
+        datos = json.loads(crudo.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ErrorKapso("Respuesta ilegible de Kapso al subir el audio.") from None
+    media_id = str(datos.get("id") or "").strip() if isinstance(datos, dict) else ""
+    if not media_id:
+        raise ErrorKapso("Kapso no devolvió el id del audio subido.")
+    return media_id
+
+
+def enviar_audio(
+    destino: str,
+    contenido: bytes,
+    *,
+    tipo_mime: str = "audio/mpeg",
+    config: ConfiguracionKapso | None = None,
+    transporte: TransporteHttp = _transporte_urllib,
+) -> str:
+    """Sube un audio y lo envía por WhatsApp; devuelve el `wamid`. El audio no se guarda en TRAZA."""
+    cfg = config or configuracion_kapso()
+    destino = (destino or "").strip()
+    if not destino:
+        raise ValueError("Falta el destinatario del audio de WhatsApp.")
+    extension = "mp3" if "mpeg" in tipo_mime else "ogg"
+    media_id = subir_medio(contenido, tipo_mime, f"don-dato.{extension}", config=cfg, transporte=transporte)
+    payload: dict[str, Any] = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "type": "audio",
+        "audio": {"id": media_id},
+    }
+    _destino(payload, destino)
+    datos = _llamar(f"{cfg.phone_number_id}/messages", payload=payload, config=cfg, transporte=transporte)
+    mensajes = datos.get("messages") if isinstance(datos, dict) else None
+    if not isinstance(mensajes, list) or not mensajes or not isinstance(mensajes[0], dict):
+        raise ErrorKapso("Kapso no devolvió el identificador del audio enviado.")
     return str(mensajes[0].get("id") or "")
 
 
@@ -461,4 +539,8 @@ class AdaptadorKapso:
 
     def enviar_respuesta(self, remitente: str, texto: str) -> bool:
         enviar_texto(remitente, texto, config=self._cfg())
+        return True
+
+    def enviar_audio(self, remitente: str, audio: bytes, tipo_mime: str = "audio/mpeg") -> bool:
+        enviar_audio(remitente, audio, tipo_mime=tipo_mime, config=self._cfg())
         return True
