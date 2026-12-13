@@ -45,7 +45,7 @@ Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `c8
 
 | Componente | Versión | Nota |
 |---|---|---|
-| Python | 3.14.4 en la VPS; 3.13 en CI | Requiere 3.11 o superior |
+| Python | 3.14.4 en la VPS; 3.14 en CI | Requiere 3.11 o superior |
 | FastAPI | `0.168.0` | `src/requirements.txt` |
 | Uvicorn | `0.56.0` | Servidor ASGI |
 | Pydantic | `2.14.4` | Validación |
@@ -179,7 +179,7 @@ map $http_origin $transparencia_api_upstream {
 |---|---|---|
 | `ci-frontend.yml` | push/PR a `main`, cambios en `frontend/**` | `npm ci`, build de Vite y artefacto `frontend-build` |
 | `cd-frontend.yml` | `workflow_dispatch` (staging/production) | Descarga el build y publica en Cloudflare Pages |
-| `ci-api.yml` | push/PR/merge_group a `main` | Matriz Python 3.11/3.13, PostGIS, pruebas, `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
+| `ci-api.yml` | push/PR/merge_group a `main` | Python 3.14, PostGIS, pruebas, `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
 | `cd-api.yml` | `workflow_run` del CI y `workflow_dispatch` | Staging automático; production manual con aprobación; genera `appsettings.json`, sube fuente, crea/actualiza el venv y verifica `/api/health` |
 | `ci-db.yml` | push/PR/merge_group con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de RLS |
 | `cd-db.yml` | `workflow_dispatch` (staging/production) | Artefacto de `ci-api.yml` en `main`; respaldo cifrado, restauración de prueba y migraciones sin tocar el código en ejecución |
