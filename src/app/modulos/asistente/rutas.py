@@ -30,6 +30,7 @@ from . import contrato
 router = APIRouter(tags=["asistente"])
 
 PREGUNTAS_POR_HORA = 60
+NOTAS_DE_VOZ_POR_HORA = 20  # cada nota activa el proveedor de transcripción, que se paga
 MAXIMO_BYTES_AUDIO = 2 * 1024 * 1024
 _SIN_CACHE = {"cache-control": "no-store"}
 
@@ -58,12 +59,21 @@ class _Tope:
 
 
 TOPE = _Tope()
+TOPE_VOZ = _Tope()
 
 
-async def _claims(request: Request, response: Response) -> Claims | None:
-    """Claims de la sesión si la petición trae una; None para el visitante sin sesión."""
+async def _claims(request: Request, response: Response, *, publica: bool = True) -> Claims | None:
+    """Claims de la sesión si la petición trae una; None para el visitante sin sesión.
+
+    Una cookie vencida en una consulta pública no corta la ayuda: se atiende como visitante.
+    """
     if COOKIE_SESION in request.cookies or request.headers.get("x-traza-rol"):
-        return await claims_actuales(request, response)
+        try:
+            return await claims_actuales(request, response)
+        except HTTPException as exc:
+            if publica and exc.status_code == 401:
+                return None
+            raise
     return None
 
 
@@ -109,6 +119,12 @@ async def voz(request: Request, response: Response) -> dict[str, Any]:
     """Nota de voz (Content-Type: audio/...) a texto; la interfaz la envía luego como pregunta (CA-8)."""
     response.headers.update(_SIN_CACHE)
     claims = await _claims(request, response)
+    # El tope de voz se cuenta antes de leer el cuerpo: una nota rechazada no consume ancho de banda.
+    if not TOPE_VOZ.permitir(limite.agrupar_cliente(limite.ip_cliente(request)), NOTAS_DE_VOZ_POR_HORA):
+        raise HTTPException(
+            status_code=429, detail="Envió muchas notas de voz seguidas. Escriba su pregunta o espere un momento.",
+            headers={**_SIN_CACHE, "retry-after": "60"},
+        )
     partes: list[bytes] = []
     total = 0
     async for parte in request.stream():

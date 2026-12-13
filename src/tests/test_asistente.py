@@ -23,6 +23,7 @@ from app.nucleo.datos.protocolo import Prohibido, ValorInvalido
 @pytest.fixture(autouse=True)
 def limpio():
     rutas.TOPE.reiniciar()
+    rutas.TOPE_VOZ.reiniciar()
     doble = ofertas.OfertasDePrueba()
     ofertas.fijar(doble)
     capacidades.fijar()
@@ -183,3 +184,17 @@ def test_tope_de_preguntas_por_hora(cliente):
         assert cliente.post("/api/asistente/preguntar", json={"texto": "ayuda"}).status_code == 200
     r = cliente.post("/api/asistente/preguntar", json={"texto": "ayuda"})
     assert r.status_code == 429 and r.headers["retry-after"] == "60"
+
+
+def test_tope_de_notas_de_voz_antes_de_leer(cliente):
+    capacidades.fijar(transcriptor=capacidades.TranscriptorDePrueba(textos={b"n": "como me registro"}))
+    for _ in range(rutas.NOTAS_DE_VOZ_POR_HORA):
+        assert cliente.post("/api/asistente/voz", content=b"n", headers={"content-type": "audio/webm"}).status_code == 200
+    r = cliente.post("/api/asistente/voz", content=b"n", headers={"content-type": "audio/webm"})
+    assert r.status_code == 429
+
+
+def test_oferta_con_nombres_cortos_y_varias_fuentes():
+    o = ofertas.publica({"codigo": "X", "nombre": "N", "entidad": "E", "foco_etiqueta": "F", "lugar": "L",
+                         "fuente": "https://a.gov.co/1 | https://b.gov.co/2", "fecha": "2026-12-12"})
+    assert o == {"codigo": "X", "nombre": "N", "entidad": "E", "lugar": "L", "foco": "F", "fuente": "https://a.gov.co/1", "fecha": "2026-12-12"}

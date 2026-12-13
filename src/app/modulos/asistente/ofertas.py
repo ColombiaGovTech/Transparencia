@@ -77,9 +77,10 @@ def publica(o: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "codigo": str(o.get("codigo") or o.get("oferta_codigo") or ""),
         "nombre": str(o.get("nombre") or o.get("titulo") or ""),
-        "entidad": str(o.get("oferente") or ""),
+        "entidad": str(o.get("entidad") or o.get("oferente") or ""),
         "lugar": str(o.get("lugar") or ""),
         "foco": str(o.get("foco_etiqueta") or o.get("foco") or ""),
-        "fuente": str(o.get("url_fuente") or ""),
-        "fecha": str(o.get("fecha_consulta") or o.get("fecha_corte_fuente") or ""),
+        # Varias fuentes llegan separadas por " | ": se muestra la primera.
+        "fuente": str(o.get("fuente") or o.get("url_fuente") or "").split(" | ")[0].strip(),
+        "fecha": str(o.get("fecha") or o.get("fecha_consulta") or ""),
     }

@@ -91,7 +91,7 @@ COMUNES = (T_OFERTAS, T_DATOS, T_DON_DATO)
 PANTALLAS: tuple[Pantalla, ...] = (
     Pantalla(
         "comerciante/mi-registro", "Mi registro", (ROL_COMERCIANTE,),
-        "Hola, soy Don Dato. Aquí están su QR y sus entregas. Le puedo contar cómo va su entrega o ayudarle a reportar un problema.",
+        "Hola, soy Don Dato. Aquí están su QR y sus apoyos. Le puedo contar cómo va su entrega o ayudarle a reportar un problema.",
         (
             Tema(
                 ESTADO_ENTREGA, "¿Cómo va mi entrega?",
@@ -104,7 +104,7 @@ PANTALLAS: tuple[Pantalla, ...] = (
                 ("reporto", "reportar", "problema", "no me llego", "me falto", "incompleta", "queja", "me cobraron", "me piden plata"),
                 "Reportar un problema",
                 (
-                    "En esta misma pantalla, junto a cada entrega, está Reportar un problema. Escriba una nota breve de lo que pasó: la entrega queda observada y una persona de la entidad la revisa.",
+                    "En esta misma pantalla, en Mis apoyos, las entregas que se pueden reportar tienen el botón Reportar un problema. Elija No recibí esta entrega u Otro problema con la entrega y cuéntelo brevemente: la entrega queda observada y una persona de la entidad la revisa.",
                     "Recibir un apoyo de TRAZA no cuesta nada. Si alguien le pide plata por una entrega, repórtelo así.",
                 ),
             ),
@@ -114,7 +114,7 @@ PANTALLAS: tuple[Pantalla, ...] = (
                 "Su QR",
                 (
                     "Su QR identifica su registro sin mostrar su nombre ni su documento. El entregador lo escanea para saber que la entrega es para usted.",
-                    "Muéstrelo solo en el momento de recibir. Si cree que alguien lo copió, use Revocar y emitir uno nuevo: el anterior deja de servir.",
+                    "Muéstrelo solo en el momento de recibir. Si cree que alguien lo copió, toque Perdí mi celular o creo que copiaron mi QR: el actual deja de servir y recibe uno nuevo de inmediato.",
                 ),
             ),
             Tema(
@@ -122,15 +122,15 @@ PANTALLAS: tuple[Pantalla, ...] = (
                 ("confirmo", "confirmar", "recibi", "me llego", "llego"),
                 "Confirmar una entrega",
                 (
-                    "En Confirmaciones pendientes aparece cada entrega que el entregador marcó. Si la recibió completa, confírmela desde su celular.",
-                    "Si llegó incompleta o no llegó, repórtelo con una nota breve: queda para revisión de una persona de la entidad.",
+                    "Cuando el entregador escanea su QR, la entrega aparece en Entregas por confirmar. Toque Sí, la recibí solo si de verdad recibió el apoyo.",
+                    "Si no llegó o llegó con problemas, use Reportar un problema en Mis apoyos: lo revisa una persona de la entidad.",
                 ),
             ),
             Tema(
                 "revocar", "¿Cuándo debo revocar mi QR?",
                 ("revocar", "revoco", "perdi", "robaron", "copiaron", "nuevo qr"),
                 "Revocar su QR",
-                ("Revóquelo si perdió el celular, si alguien le tomó foto al código o si duda de su uso. Al revocarlo se emite uno nuevo y el anterior queda anulado, con constancia.",),
+                ("Revóquelo si perdió el celular, si alguien le tomó foto al código o si duda de su uso. Toque Perdí mi celular o creo que copiaron mi QR, escriba el motivo y confirme: recibe uno nuevo de inmediato y el anterior queda anulado, con constancia.",),
             ),
             T_POSIBLES,
         ),
@@ -152,7 +152,7 @@ PANTALLAS: tuple[Pantalla, ...] = (
                 "El mapa",
                 (
                     "Cada zona del mapa muestra su cifra agregada, sin señalar a ninguna persona ni dirección. Pase el cursor o toque una zona para ver su cifra.",
-                    "La misma cifra está en la tabla de abajo, por si el mapa no carga.",
+                    "La misma cifra está en la tabla de abajo, por si el mapa no carga. El botón de capas, arriba a la derecha, cambia el fondo de calles.",
                 ),
             ),
             Tema(

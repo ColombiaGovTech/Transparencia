@@ -95,25 +95,31 @@ export function DonDato({ pantalla, publico }) {
   const final = useRef(null);
   const sintesis = vozDisponible();
 
+  // alTerminar solo llega cuando la grabación se detiene sola a los 60 s; al detenerla con el
+  // botón, la nota llega por la promesa de detener() (ver registro/grabadora.js).
   const grabadora = usarGrabadora({
     alTerminar: (nota) => {
       setEstado("reposo");
       if (nota) void enviarVoz(nota);
     },
   });
+  const detenerGrabadora = useRef(grabadora.detener);
+  detenerGrabadora.current = grabadora.detener;
 
-  // Al cambiar de pantalla, Don Dato vuelve a saludar con la ayuda de la nueva.
+  // Al cambiar de pantalla, Don Dato vuelve a saludar con la ayuda de la nueva. Se conserva el
+  // saludo anterior hasta que llegue el nuevo, y una grabación en curso se corta sin enviarse.
   useEffect(() => {
     let vigente = true;
-    setSaludo(null);
     setMensajes([]);
     setError(null);
+    setPidiendoAviso(false);
     bienvenida(pantalla, publico)
       .then((b) => vigente && setSaludo(b))
       .catch(() => vigente && setSaludo({ disponible: false }));
     return () => {
       vigente = false;
       callar();
+      void detenerGrabadora.current(); // la nota que devuelve se descarta: no se envía nada
     };
   }, [pantalla, publico]);
 
@@ -125,11 +131,15 @@ export function DonDato({ pantalla, publico }) {
     if (!abierto) return;
     campo.current?.focus();
     const alTeclear = (e) => {
-      if (e.key === "Escape") cerrar();
+      if (e.key !== "Escape") return;
+      if (pidiendoAviso) {
+        setPidiendoAviso(false); // primero se cierra el aviso de voz; el panel sigue abierto
+        campo.current?.focus();
+      } else cerrar();
     };
     document.addEventListener("keydown", alTeclear);
     return () => document.removeEventListener("keydown", alTeclear);
-  }, [abierto]);
+  }, [abierto, pidiendoAviso]);
 
   if (!saludo?.disponible) return null;
 
@@ -185,7 +195,10 @@ export function DonDato({ pantalla, publico }) {
 
   function tocarMicrofono() {
     if (grabadora.grabando) {
-      void grabadora.detener();
+      void grabadora.detener().then((nota) => {
+        setEstado("reposo");
+        if (nota) void enviarVoz(nota);
+      });
       return;
     }
     if (!avisoDeVozAceptado) {

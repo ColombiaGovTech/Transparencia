@@ -33,10 +33,9 @@ AVISO_RETIRADO = "Retiré de su mensaje un número que parecía un documento, un
 
 
 NO_ATIENDE = "Don Dato atiende al negocio afectado y a la ciudadanía. En las pantallas de trabajo no está disponible."
-ESTADOS_LEGIBLES = {
-    "programada": "programada", "asignada": "asignada a un entregador", "en_camino": "en camino",
-    "reportada": "reportada por el entregador, en revisión", "confirmada": "confirmada por usted",
-    "observada": "observada, en revisión de la entidad",
+ESTADOS_LEGIBLES = {  # los mismos nombres de la interfaz (frontend/src/comun/estados-entrega.js)
+    "programada": "Programada", "asignada": "Asignada", "en_camino": "En camino",
+    "reportada": "Reportada como entregada", "confirmada": "Confirmada por beneficiario", "observada": "Observada",
 }
 
 
@@ -118,7 +117,7 @@ def _mi_entrega(sesion: Sesion) -> tuple[list[str], list[dict[str, Any]]]:
     """Las entregas del comerciante, tal como ya las ve en Mis apoyos (solo las suyas, sin puntajes)."""
     apoyos = entregas.mis_apoyos(sesion)
     if not apoyos:
-        return ["Todavía no tiene entregas registradas. Cuando una entidad le programe una, aparecerá aquí y en Mis apoyos."], []
+        return ["Todavía no tiene entregas registradas en Mis apoyos. Cuando reciba un apoyo, aparecerá allí con su estado."], []
     filas = [
         {
             "apoyo": str(a.get("apoyo") or "Sin dato"), "entidad": str(a.get("entidad") or "Sin dato"),
@@ -128,7 +127,7 @@ def _mi_entrega(sesion: Sesion) -> tuple[list[str], list[dict[str, Any]]]:
         for a in apoyos[:MAXIMO_OFERTAS]
     ]
     ultima = filas[0]
-    return [f"Su entrega más reciente, {ultima['apoyo']} de {ultima['entidad']}, está {ultima['estado']}."], filas
+    return [f"Su entrega más reciente es {ultima['apoyo']}, de {ultima['entidad']}. Estado: {ultima['estado']}."], filas
 
 
 def responder(sesion: Sesion, *, pantalla: str | None, texto: str, publico: bool = False) -> Fila:
