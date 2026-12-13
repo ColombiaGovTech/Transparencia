@@ -11,6 +11,12 @@ on:
 permissions:
   contents: read
 
+# Un push nuevo a main (o a la misma PR) cancela el CI anterior y deja el más
+# reciente. En la cola de merge no se cancela: la cola valida cada entrada.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.merge_group.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+
 env:
   GIT_DEFAULT_HASH: sha256
 

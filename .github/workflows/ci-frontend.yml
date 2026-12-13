@@ -9,7 +9,13 @@ on:
     branches: [ "main" ]
     paths:
       - 'frontend/**'
+  merge_group:
   workflow_dispatch:
+
+# Un cambio nuevo en la misma PR o en main cancela el build anterior.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.event.merge_group.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
 
 jobs:
   build-and-package:

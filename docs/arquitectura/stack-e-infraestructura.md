@@ -203,6 +203,7 @@ server {
 - Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DATABASE_URL`, `TRAZA_SEUDONIMO_LLAVE_V1`, `TRAZA_CIFRADO_LLAVE_V1`, `TRAZA_INDICE_CIEGO_LLAVE_V1`, `TRAZA_SESION_LLAVE_V1`, `TRAZA_ADMIN_DATABASE_URL`, `TRAZA_RESPALDO_DATABASE_URL`, `TRAZA_RESPALDO_PUBLICA`, `TRAZA_RESPALDO_PRIVADA` y, si se usa, `TRAZA_RESPALDO_DESTINO` (según el entorno).
 - `main` exige PR y usa **merge queue**; las ramas se borran al fusionar.
 - Staging de la API es automático al terminar el CI; production es manual y exige aprobación del Environment ([despliegue](./despliegue.md#ramas-entornos-y-aprobaciones)).
+- **Concurrencia:** el CI y el CD de staging cancelan el run anterior cuando llega un cambio nuevo a la misma rama o PR. `merge_group`, production y `cd-db` usan `cancel-in-progress: false` para no interrumpir una validación de la cola, un despliegue aprobado o una migración con respaldo y restauración en curso.
 
 ## Flujo de una petición
 

@@ -83,7 +83,8 @@ jobs:
       name: ${{ needs.resolve.outputs.environment }}
     concurrency:
       group: cd-api-${{ needs.resolve.outputs.environment }}
-      cancel-in-progress: false
+      # Staging sigue al merge más reciente; production no se interrumpe.
+      cancel-in-progress: ${{ needs.resolve.outputs.environment != 'production' }}
     env:
       TARGET_ENV: ${{ needs.resolve.outputs.environment }}
       # Prioridad: variable del environment -> secret -> valor por defecto.

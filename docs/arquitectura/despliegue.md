@@ -33,7 +33,7 @@ Los workflows actuales ya aplican el flujo:
 | Staging del frontend | `cd-frontend.yml` sigue siendo manual; Cloudflare Pages publica por rama |
 | Production | Manual (`workflow_dispatch`) y el Environment `production` tiene revisores requeridos: el job no accede a los secrets hasta que alguien aprueba |
 | Cola de merge | `ci-api.yml`, `ci-frontend.yml` y `ci-db.yml` escuchan `merge_group`; sin ese evento el check requerido no se reporta |
-| Concurrencia | Cada CD define un grupo por entorno sin cancelar los despliegues en curso |
+| Concurrencia | El CI y el CD de staging usan un grupo por workflow y rama/PR: un cambio nuevo cancela el run anterior. En `merge_group`, production y `cd-db` no se cancela nada |
 
 ## Lo que existe hoy
 
