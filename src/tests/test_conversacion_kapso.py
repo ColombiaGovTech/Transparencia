@@ -327,7 +327,7 @@ def limpio():
     rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
     rutas._MODO_KAPSO.clear()
     rutas._VISTOS_ASISTENTE.clear()
-    rutas._AVISADOS_VOZ.clear()
+    rutas._AVISADOS.clear()
     rutas.TOPE_WHATSAPP.reiniciar()
     rutas.TOPE_VOZ_WHATSAPP.reiniciar()
     capacidades.fijar()
@@ -366,20 +366,41 @@ def _nota(mid: str, media: str) -> dict[str, Any]:
     }
 
 
-def test_whatsapp_nota_de_voz_avisa_y_luego_responde_en_voz(limpio):
+def test_whatsapp_nota_de_voz_se_responde_de_una_vez_en_voz(limpio):
     audio = b"OggS" + b"\x02" * 80
     limpio.fijar(
         transcriptor=limpio.TranscriptorDePrueba(textos={audio: "qué ofertas de apoyo hay"}),
         sintetizador=limpio.SintetizadorDePrueba(),
     )
     canal = _Canal({"media_1": audio})
-    rutas.atender_kapso(canal, _nota("wamid.v0", "media_1"))
-    assert "no la conserva" in canal.textos[0] and "micrófono" not in canal.textos[0]
-    assert canal.audios == []  # sin aviso no se transcribe
-
     rutas.atender_kapso(canal, _nota("wamid.v1", "media_1"))
-    assert len(canal.textos) == 2 and "REGISTRARME" in canal.textos[1]
+    assert len(canal.textos) == 1 and canal.textos[0].startswith(rutas.ACEPTACION_WHATSAPP)
+    assert "REGISTRARME" in canal.textos[0] and "Microsoft" not in canal.textos[0]
     assert len(canal.audios) == 1 and canal.audios[0]
+
+
+def test_whatsapp_linea_de_aceptacion_solo_la_primera_vez(limpio):
+    canal = _Canal()
+    rutas.atender_kapso(canal, _evento_texto("wamid.a1", "Hola"))
+    rutas.atender_kapso(canal, _evento_texto("wamid.a2", "¿Qué hacen con mis datos?"))
+    assert canal.textos[0].startswith(rutas.ACEPTACION_WHATSAPP)
+    assert rutas.ACEPTACION_WHATSAPP not in canal.textos[1]
+
+
+def test_whatsapp_registro_con_asistentes_no_muestra_el_aviso_largo(limpio):
+    class Extractor:
+        proveedor = "Proveedor de prueba"
+
+        def extraer(self, texto: str, catalogo: Any) -> Any:
+            return limpio.Extraccion(campos={}, inference_geo="us")
+
+    limpio.fijar(extractor=Extractor())
+    canal = _Canal()
+    rutas.atender_kapso(canal, _evento_texto("wamid.r1", "REGISTRARME"))
+    texto = canal.textos[-1]
+    assert "Proveedor de prueba" not in texto and "«sí» o «no»" not in texto
+    assert "Cuéntenos con sus palabras" in texto and rutas.PIE_REGISTRO in texto
+    assert texto.startswith(rutas.ACEPTACION_WHATSAPP)
 
 
 def test_whatsapp_respuesta_libre_no_va_a_la_voz(limpio):
@@ -404,7 +425,6 @@ def test_whatsapp_respuesta_libre_no_va_a_la_voz(limpio):
         extractor=Extractor(),
     )
     canal = _Canal({"media_1": audio})
-    rutas._AVISADOS_VOZ.add(rutas._clave_remitente(TELEFONO, SECRETO))
     rutas.atender_kapso(canal, _nota("wamid.v3", "media_1"))
     assert "Ana Ficticia" in canal.textos[0]  # por escrito, solo a la persona
     assert hablado == [rutas.VOZ_RESPUESTA_LIBRE]  # nada de la persona sale hacia la voz

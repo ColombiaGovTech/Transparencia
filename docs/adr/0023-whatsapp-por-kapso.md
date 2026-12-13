@@ -28,6 +28,8 @@ Datos de Kapso que fija este ADR (documentación consultada el 2026-12-13):
 7. **Por WhatsApp atiende Don Dato.** Cada mensaje se responde con las ayudas curadas públicas de todas las pantallas ([ADR 0015](./0015-don-dato.md)); si ninguna aplica, el modelo de lenguaje responde con esas ayudas como único contexto, trata de usted, escribe texto plano y dice que no sabe cuando la información no está. Con REGISTRARME la persona pasa al registro por chat y con SALIR vuelve a las preguntas.
 8. **Se responde como se pregunta.** Un texto se contesta por escrito. Una nota de voz se transcribe ([ADR 0005](./0005-transcripcion-de-audio.md)) y se contesta por escrito y con la voz de Don Dato (MP3 de Azure AI Speech, subido a WhatsApp por `POST /{phone_number_id}/media`). En el registro las respuestas van solo por escrito, porque pueden llevar datos de la persona. El audio no se guarda en TRAZA.
 
+9. **Aceptación en una línea.** La primera respuesta a cada persona dice: "Al escribir o mandar notas de voz por este chat, usted acepta los términos y el tratamiento de datos de TRAZA." No se muestra el aviso largo de voz, y al entrar al registro por WhatsApp el aviso previo de proveedores se da por aceptado. La aceptación del aviso de tratamiento antes de guardar el registro ([ADR 0019](./0019-aviso-de-tratamiento-antes-del-primer-dato.md)) sigue igual.
+
 ## Alternativas consideradas
 
 - **Esperar la aprobación del número propio en Meta:** deja el registro por WhatsApp sin fecha.
