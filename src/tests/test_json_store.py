@@ -127,6 +127,6 @@ def test_sesiones_concurrentes_no_se_pisan(personas, ids):
     [h.join() for h in hilos]
     assert errores == []
     with almacen.sesion(personas["admin_a"]) as s:
-        assert len(s.repo("identidad").listar("beneficiario")) == 2 + 50
+        assert len(s.repo("identidad").listar("beneficiario")) == 35 + 50
         assert len(s.repo("auditoria").listar_auditoria()) == 50
         assert s.repo("auditoria").verificar_auditoria() is None

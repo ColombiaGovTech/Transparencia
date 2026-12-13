@@ -13,8 +13,8 @@
       "ubicacion": {
         "type": "Point",
         "coordinates": [
-          -76.5312,
-          3.451
+          -76.5324,
+          3.4501
         ]
       },
       "creado_en": "2026-12-12T12:00:00+00:00",
@@ -33,7 +33,7 @@
         "type": "Point",
         "coordinates": [
           -76.523406,
-          3.451
+          3.4519
         ]
       },
       "creado_en": "2026-12-12T12:00:00+00:00",
@@ -51,8 +51,806 @@
       "ubicacion": {
         "type": "Point",
         "coordinates": [
+          -76.526103,
+          3.45835
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "3b399a4b-2d52-548d-9f14-a32a7c71bb6e",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "c0ab529f-a2ed-5737-b1aa-c902c3338058",
+      "nombre": "Peluquería z1-01 (FICTICIO)",
+      "actividad": "peluquería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5316,
+          3.4513
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "4bba21ab-810a-5645-a7a7-65a0d10314cc",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "6178e32c-70e2-5d9d-a8c6-af6a3110ec82",
+      "nombre": "Miscelánea z1-02 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5304,
+          3.451
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "55e03506-ffde-51a9-894b-f7aa8b738ea8",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "a1e27429-8b0d-5021-a8ea-3eea06c4256f",
+      "nombre": "Frutería z1-03 (FICTICIO)",
+      "actividad": "venta de frutas",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.532,
+          3.4507
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "c8ce95c0-8f72-5b21-a2a1-34ff5b7e2718",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "57d63e5c-c5c3-5cb0-9136-a548a217af5e",
+      "nombre": "Taller de calzado z1-04 (FICTICIO)",
+      "actividad": "reparación de calzado",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5308,
+          3.4504
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "94ef50fe-e196-5ae3-9179-a97126edc675",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "8623f7f3-28ae-5316-a074-3b80d7ceb02c",
+      "nombre": "Cafetería z1-05 (FICTICIO)",
+      "actividad": "cafetería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5324,
+          3.4501
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "655adfe7-3236-58c3-8586-222ac5c2aa6a",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "d928c861-ef76-55f0-8df3-86c9cd1e9c8e",
+      "nombre": "Lavandería z1-06 (FICTICIO)",
+      "actividad": "lavandería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5312,
+          3.4519
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "5f77bb82-e2a9-5587-a72f-dbfc92f80d34",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "76d2e717-2a2b-5725-8adb-2259b97d9df9",
+      "nombre": "Tienda de barrio z1-07 (FICTICIO)",
+      "actividad": "tienda de barrio",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.53,
+          3.4516
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "b00889bb-220c-50b6-a364-e836e5cb4aa1",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "d4995713-b124-5a86-88ff-9ae2e731d1af",
+      "nombre": "Panadería z1-08 (FICTICIO)",
+      "actividad": "panadería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5316,
+          3.4513
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "a013abad-b82f-5413-b995-5c8911b734b7",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "25f4baeb-62fb-53a1-999b-f1c40c6c7c96",
+      "nombre": "Papelería z1-09 (FICTICIO)",
+      "actividad": "papelería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5304,
+          3.451
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "8eac9c71-9b6d-55d8-a5ad-2f8950ae98bc",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "48a55dfa-6ffd-5583-ae5e-aff89fbc2ef2",
+      "nombre": "Ferretería z1-10 (FICTICIO)",
+      "actividad": "ferretería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.532,
+          3.4507
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "6daf1e39-3b43-5600-8b73-1aa551cd533d",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "0e30fe8c-d2ec-5eeb-b86b-ae6aefff4abc",
+      "nombre": "Peluquería z1-11 (FICTICIO)",
+      "actividad": "peluquería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.5308,
+          3.4504
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "2fec87f5-07e9-5607-a946-31ab1741a850",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "9810e5c4-0a6f-5717-a1d1-63e50a32a45e",
+      "nombre": "Miscelánea z2-01 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-002",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.524606,
+          3.4501
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "217dce3c-9174-5402-a2cf-ee76ab176772",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "57ed6d15-c2a1-5a16-a256-e83a45ddd704",
+      "nombre": "Frutería z2-02 (FICTICIO)",
+      "actividad": "venta de frutas",
+      "zona_codigo": "CALI-002",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.523406,
+          3.4519
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "f3c4f3d2-b1b5-5d77-a480-2518eb683521",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "a00d5cbf-1770-5cb1-af1f-398f9580be17",
+      "nombre": "Taller de calzado z2-03 (FICTICIO)",
+      "actividad": "reparación de calzado",
+      "zona_codigo": "CALI-002",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.522206,
+          3.4516
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "a0ed213f-6729-5389-8df8-941cf5268815",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "f65e8164-d0da-5f8b-ba32-78c88692936b",
+      "nombre": "Cafetería z2-04 (FICTICIO)",
+      "actividad": "cafetería",
+      "zona_codigo": "CALI-002",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.523806,
+          3.4513
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "db2f25a5-4a08-5023-a1a3-635ced3c265c",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "d15d8046-ff83-57a1-a5c5-bf1b73908108",
+      "nombre": "Lavandería z2-05 (FICTICIO)",
+      "actividad": "lavandería",
+      "zona_codigo": "CALI-002",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.522606,
+          3.451
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "14ca1f60-9705-5e1f-ace5-a7d5e4555f6a",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "2cacaac9-8300-56a5-a60e-3e9b45fc069d",
+      "nombre": "Tienda de barrio z2-06 (FICTICIO)",
+      "actividad": "tienda de barrio",
+      "zona_codigo": "CALI-002",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.524206,
+          3.4507
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "749aaea5-9427-5811-968d-46ffa182ba5f",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "09730b9f-f820-5d2e-82b4-ec0ada4e1d61",
+      "nombre": "Panadería z3-01 (FICTICIO)",
+      "actividad": "panadería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.526903,
+          3.45715
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "c75e4735-186b-5fde-9cb7-0278d077d12e",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "0f7cb6f9-3cae-5f1b-b8c6-8de9edc288c7",
+      "nombre": "Papelería z3-02 (FICTICIO)",
+      "actividad": "papelería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.528503,
+          3.45685
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "4e502ee4-2e24-5951-b82d-50ab7682f13a",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "48852bf7-8581-5ac1-92fa-a2e7555ed1c2",
+      "nombre": "Ferretería z3-03 (FICTICIO)",
+      "actividad": "ferretería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
           -76.527303,
+          3.45865
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "0e0b7183-f219-5825-b4b0-edaf01e58fcd",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "aecbf49b-b512-581c-a208-2430aea6f73e",
+      "nombre": "Peluquería z3-04 (FICTICIO)",
+      "actividad": "peluquería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.526103,
+          3.45835
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "ba7c0874-ece6-59d3-8e5a-d8d3c84345b8",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "9535a865-6d22-5d3f-95b4-744429990a53",
+      "nombre": "Miscelánea z3-05 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.527703,
+          3.45805
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "d53ad77d-d493-5161-b01c-a861a8f73c0c",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "fed95ad4-bda1-5d1d-af95-ae24de3d27a4",
+      "nombre": "Frutería z3-06 (FICTICIO)",
+      "actividad": "venta de frutas",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.526503,
           3.45775
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "3a423f91-fda9-506a-9140-304067d60db0",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "6b612f80-aaac-5f9b-ad9c-fe656964675a",
+      "nombre": "Taller de calzado z3-07 (FICTICIO)",
+      "actividad": "reparación de calzado",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.528103,
+          3.45745
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "094742d9-4a59-5cc3-aed5-431268fc6632",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "4a9b93eb-8331-5a26-b7bf-7294097145a5",
+      "nombre": "Cafetería z3-08 (FICTICIO)",
+      "actividad": "cafetería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.526903,
+          3.45715
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "17b3fbec-1f03-5e7d-abce-1b9b8358aa99",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "818ea289-e7ae-58da-a13a-fd5757aed1d0",
+      "nombre": "Lavandería z3-09 (FICTICIO)",
+      "actividad": "lavandería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.528503,
+          3.45685
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "bc17a876-c871-5585-8557-b5bb4c8b4644",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "e800d246-fdae-5582-87cf-73fad53bd147",
+      "nombre": "Tienda de barrio z3-10 (FICTICIO)",
+      "actividad": "tienda de barrio",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.527303,
+          3.45865
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "fa07e3aa-b855-5d2e-8d73-6ded6b1c9b62",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "cdf9b30b-bce4-55ee-b9f2-55c0f7cc3242",
+      "nombre": "Panadería z3-11 (FICTICIO)",
+      "actividad": "panadería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.526103,
+          3.45835
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "77fa8ba8-e1ed-5984-8f12-21920a0af2f9",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "b413434a-5ae6-5f41-8bcd-776285b396af",
+      "nombre": "Papelería z4-01 (FICTICIO)",
+      "actividad": "papelería",
+      "zona_codigo": "CALI-004",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.535497,
+          3.45805
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "f7fb2134-9503-533e-9cf2-9f1b24eb78fd",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "e93da6f7-69f8-5617-ab06-aab07550ab5b",
+      "nombre": "Ferretería z4-02 (FICTICIO)",
+      "actividad": "ferretería",
+      "zona_codigo": "CALI-004",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.534297,
+          3.45775
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "80934a2f-67eb-5a9a-8537-85bb53393edd",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "cdc42762-a8ed-5985-aac0-02c4c8a7e741",
+      "nombre": "Peluquería z4-03 (FICTICIO)",
+      "actividad": "peluquería",
+      "zona_codigo": "CALI-004",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.535897,
+          3.45745
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "fc664d40-d12b-5133-bbb7-43f313bd9e49",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "7ea0e222-bed5-5342-9e67-a665d4ff80f7",
+      "nombre": "Miscelánea z5-01 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-005",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.538594,
+          3.4504
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "37677c56-4109-55bf-b32f-dd24643d9b24",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "7ea0e222-bed5-5342-9e67-a665d4ff80f7",
+      "nombre": "Miscelánea z5-01 sucursal 2 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-005",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.537794,
+          3.4516
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "74345a9f-492d-5951-a9b1-88e5e0489f06",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "7ea0e222-bed5-5342-9e67-a665d4ff80f7",
+      "nombre": "Miscelánea z5-01 sucursal 3 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-005",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.539794,
+          3.4507
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "a306a899-3061-5c98-b471-706094b4c567",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "7ea0e222-bed5-5342-9e67-a665d4ff80f7",
+      "nombre": "Miscelánea z5-01 sucursal 4 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-005",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.538994,
+          3.4519
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "d30dee69-fae7-5a4c-b717-8ff65bf02198",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "7ea0e222-bed5-5342-9e67-a665d4ff80f7",
+      "nombre": "Miscelánea z5-01 sucursal 5 (FICTICIO)",
+      "actividad": "miscelánea",
+      "zona_codigo": "CALI-005",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.538194,
+          3.451
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "670e0825-7043-55e0-aa4f-d4294597021e",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "beneficiario_id": "3c2c3ec5-bb8d-596e-8961-a15a810c0a4c",
+      "nombre": "Frutería z5-02 (FICTICIO)",
+      "actividad": "venta de frutas",
+      "zona_codigo": "CALI-005",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.540194,
+          3.4501
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "3310156d-0225-5aa7-9704-e5a9fe7153ab",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "beneficiario_id": "f90e2267-afae-53ff-9b05-561119994454",
+      "nombre": "Taller de calzado lucia (FICTICIO)",
+      "actividad": "reparación de calzado",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.527303,
+          3.45865
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "b28f5d8a-3379-5816-97d4-0fbb109e8e5e",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "beneficiario_id": "3d002ce6-6591-5d88-ba8d-ad0281a6b998",
+      "nombre": "Cafetería diego_b (FICTICIO)",
+      "actividad": "cafetería",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.526103,
+          3.45835
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "374a80af-43c1-5fbf-b031-35d0812279ad",
+      "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",
+      "beneficiario_id": "0bfd3b3a-d0c4-52ca-9774-d10bf1aaf097",
+      "nombre": "Lavandería ciudadano1 (FICTICIO)",
+      "actividad": "lavandería",
+      "zona_codigo": "CALI-002",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.523806,
+          3.4513
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "2540593f-e584-51d1-8e1c-522729e017ef",
+      "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",
+      "beneficiario_id": "ab8107d1-4e12-5c11-8ac9-c2f8b99a35f1",
+      "nombre": "Tienda de barrio ciudadano2 (FICTICIO)",
+      "actividad": "tienda de barrio",
+      "zona_codigo": "CALI-003",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.526503,
+          3.45775
+        ]
+      },
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "c3ed2114-88ea-5bb5-b145-f87d8c048ea4",
+      "organizacion_id": "9f64296c-f040-5317-aa36-357b968712f8",
+      "beneficiario_id": "6bea8c8a-a7e3-574a-a10f-12c8259a9e8d",
+      "nombre": "Panadería ciudadano3 (FICTICIO)",
+      "actividad": "panadería",
+      "zona_codigo": "CALI-001",
+      "ubicacion": {
+        "type": "Point",
+        "coordinates": [
+          -76.532,
+          3.4507
         ]
       },
       "creado_en": "2026-12-12T12:00:00+00:00",

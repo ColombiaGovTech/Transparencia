@@ -1,0 +1,18 @@
+{
+  "ficticio": true,
+  "aviso": "DATOS FICTICIOS para desarrollo y pruebas de TRAZA. Ninguna persona, documento, teléfono, negocio ni organización de este archivo es real.",
+  "tabla": "toma_registro",
+  "filas": [
+    {
+      "id": "a56df5a4-1dd5-5a5b-8dab-7506c14ba786",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "beneficiario_id": "0bfd3b3a-d0c4-52ca-9774-d10bf1aaf097",
+      "tomado_por": "b50b8d70-8574-5439-8ac8-191b34215405",
+      "motivo": "Figura en nuestro archivo de diciembre con un bono de arriendo (FICTICIO)",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    }
+  ]
+}

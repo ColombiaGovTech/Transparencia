@@ -26,12 +26,24 @@ Esta matriz es una inferencia del equipo a partir de la tabla anterior y de las 
 
 | Dato | Comerciante | Entidad | Entregador | Ciudadanía |
 |---|---|---|---|---|
-| Datos personales del beneficiario | Solo los suyos | Los de su padrón o con permiso | Lo necesario para la entrega asignada (negocio, apoyo) | No |
+| Datos personales del beneficiario | Solo los suyos | Los de su padrón y los registros ciudadanos que tomó | Lo necesario para la entrega asignada (negocio, apoyo) | No |
+| Registro que el comerciante hizo por su cuenta (registro ciudadano) | Los suyos | Ninguno por defecto. Si ya conoce a la persona, solo la señal "posible duplicado" o "posible complemento", sin teléfono, documento ni negocio. Completo únicamente mientras tenga una toma vigente | No | No |
 | QR | El suyo | No | Lo escanea; no lo almacena | No |
 | Puntaje de recepción previa | No | Sí. Los motivos de su propia entidad, con detalle; los de otra entidad, como una sola línea "evidencia de otra entidad" (ADR [0007](../adr/0007-calculo-del-puntaje-de-recepcion-previa.md)) | No | No |
-| Coincidencias entre registros | No | Las de sus registros; con registros de otra entidad, solo "posible duplicado" o "posible complemento" (ADR [0006](../adr/0006-conciliacion-de-registros.md)) | No | No |
+| Coincidencias entre registros | No | Las de sus registros; con registros de otra entidad o del registro ciudadano, solo "posible duplicado" o "posible complemento" (ADR [0006](../adr/0006-conciliacion-de-registros.md)) | No | No |
 | Jornadas y entregas | Las suyas | Las de su entidad | Las asignadas a él | Solo agregados por zona |
 | Ubicación del entregador | No | Durante la jornada, en su mapa operativo | La propia | No |
 | Cifras por zona | Sí | Sí | Sí | Sí, con umbral de anonimización (ADR [0008](../adr/0008-umbral-de-anonimizacion-en-agregados-publicos.md)) |
 
 Cada fila de esta matriz se convierte en una política de acceso en la base de datos (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)) y en una prueba automática que intenta romperla.
+
+## Toma de un registro ciudadano
+
+Lo que un comerciante registra por su cuenta, por la web o por el chat, queda en una organización propia, el registro ciudadano, y no en el padrón de ninguna entidad. Ninguna entidad lo ve por defecto. Una entidad que ya conoce a esa persona recibe del módulo de conciliación una señal, sin datos personales, de que existe un registro que podría ser el mismo. Si quiere verlo completo, una persona de la entidad con rol entidad o admin lo toma e indica por qué.
+
+- La toma queda registrada con quién la hizo, cuándo y por qué, y se audita. Desde ese momento solo esa entidad ve el beneficiario y su negocio, sin poder modificarlos.
+- Anular la toma devuelve el registro a la reserva: la entidad deja de verlo y la fila de la toma queda con `anulado_en`, `anulado_por` y `anulado_motivo`. Nada se borra.
+- La cuenta del comerciante pasa a la entidad: su membresía en el registro ciudadano se anula con el motivo "tomado por" y el nombre de la entidad, y se crea una vigente en la entidad, que así puede emitirle el enlace de acceso. Si otra entidad toma el mismo registro después, solo gana la vista.
+- La política vive en la base, con una prueba que intenta romperla: una entidad que no tomó el registro no puede leer sus datos personales, y nadie toma un registro a nombre de otra persona ni de otra entidad.
+
+Las funciones, las tablas y las pruebas están en [contratos.md](../desarrollo/contratos.md).

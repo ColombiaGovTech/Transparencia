@@ -14,6 +14,90 @@
       "anulado_en": null,
       "anulado_por": null,
       "anulado_motivo": null
+    },
+    {
+      "id": "e7dc4db3-f14d-5a05-89a9-2f4082d7cdb2",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "programa_id": "f5bfea75-3d4d-5e84-bd39-21cf3c1610a5",
+      "zona_codigo": "CALI-001",
+      "nombre": "Jornada ficticia 2, una entrega en cada estado",
+      "fecha": "2026-12-08",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "715e8928-418f-553b-abdd-88b23c656d3e",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "programa_id": "3df2ef9a-2af9-5d1e-9a0e-b4e1f785985f",
+      "zona_codigo": "CALI-002",
+      "nombre": "Jornada ficticia 3",
+      "fecha": "2026-12-09",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "0425e05e-17b1-51cc-ba7f-d6594d90b0c5",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "programa_id": "5fcc75ca-4036-5118-8289-1e1fda5e522d",
+      "zona_codigo": "CALI-003",
+      "nombre": "Jornada ficticia 4",
+      "fecha": "2026-12-06",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "08048954-e60d-5697-9d3e-a219471c53f4",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "programa_id": "3df2ef9a-2af9-5d1e-9a0e-b4e1f785985f",
+      "zona_codigo": "CALI-004",
+      "nombre": "Jornada ficticia 5",
+      "fecha": "2026-12-10",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "ed3c87e2-6d71-5425-ac22-56e875b3a18e",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "programa_id": "3df2ef9a-2af9-5d1e-9a0e-b4e1f785985f",
+      "zona_codigo": "CALI-005",
+      "nombre": "Jornada ficticia 6",
+      "fecha": "2026-12-10",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "ba04f6b4-cc40-55ee-96a4-3eb294972418",
+      "organizacion_id": "b595d26b-c236-58b1-baf0-af13cb3b461a",
+      "programa_id": "5fcc75ca-4036-5118-8289-1e1fda5e522d",
+      "zona_codigo": "CALI-003",
+      "nombre": "Jornada ficticia 7, candidatos por puntaje",
+      "fecha": "2026-12-28",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
+    },
+    {
+      "id": "069eb2a1-541a-5115-8f63-deb117d8ab56",
+      "organizacion_id": "8437789b-be36-5c2e-8f74-1974fa1e3deb",
+      "programa_id": "69c5bf99-377b-5f7f-83da-0cef68d032a7",
+      "zona_codigo": "CALI-003",
+      "nombre": "Jornada ficticia de la Fundación",
+      "fecha": "2026-11-22",
+      "creado_en": "2026-12-12T12:00:00+00:00",
+      "anulado_en": null,
+      "anulado_por": null,
+      "anulado_motivo": null
     }
   ]
 }

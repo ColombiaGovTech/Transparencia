@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from ..claims import Claims
 from . import esquema
-from .esquema import INMUTABLES, Tabla
+from .esquema import INMUTABLES, INMUTABLES_POR_TABLA, Tabla
 from .protocolo import Acceso, Fila, NoEncontrado, Prohibido, RegistroAnulado, TablaAjena, ValorInvalido
 
 MODULO_AUDITORIA = "auditoria"
@@ -57,6 +57,10 @@ class SesionBase(ABC):
     @abstractmethod
     def acceso(self) -> Acceso:
         """Cuentas y sesiones de inicio de sesión (solo `nucleo.sesion`)."""
+
+    @abstractmethod
+    def organizacion_ciudadana(self) -> str | None:
+        """Id de la organización de tipo 'ciudadania', o None si la semilla no la trae."""
 
     # -- primitivas de lectura (las políticas de acceso ya aplicadas)
     @abstractmethod
@@ -152,7 +156,7 @@ class RepositorioBase:
         t = self._propia(tabla)
         if not cambios:
             raise ValorInvalido("No hay cambios que aplicar.")
-        bloqueadas = sorted(set(cambios) & {t.pk, *INMUTABLES})
+        bloqueadas = sorted(set(cambios) & {t.pk, *INMUTABLES, *INMUTABLES_POR_TABLA.get(t.nombre, ())})
         if bloqueadas:
             raise ValorInvalido(
                 f"{t.nombre}: {', '.join(bloqueadas)} no se modifica "

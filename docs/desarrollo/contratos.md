@@ -6,18 +6,18 @@ La API es un monolito modular. Cada módulo vive en `src/app/modulos/MODULO/` co
 
 | Módulo | Carpeta | Contrato | Issue dueño | Tablas que escribe |
 | --- | --- | --- | --- | --- |
-| Identidad y acceso | `src/app/modulos/identidad/` | `contrato.py` | 3 | `organizacion`, `usuario_organizacion`, `entregador`, `beneficiario` |
-| Registro y canales | `src/app/modulos/registro/` | `contrato.py` | 5 a 7 | `negocio` |
-| Ingesta | `src/app/modulos/ingesta/` | `contrato.py` | 9 | `registro_ayuda` |
-| Conciliación | `src/app/modulos/conciliacion/` | `contrato.py` | 10 | ninguna todavía |
-| Puntaje | `src/app/modulos/puntaje/` | `contrato.py` | 11 | ninguna todavía |
-| Jornadas y entregas | `src/app/modulos/entregas/` | `contrato.py` | 12 y 13 | `programa`, `jornada`, `entrega` |
+| Identidad y acceso | `src/app/modulos/identidad/` | `contrato.py` | #12 y #24 | `organizacion`, `usuario_organizacion`, `entregador`, `beneficiario`, `toma_registro` |
+| Registro y canales | `src/app/modulos/registro/` | `contrato.py` | #13 y #23 | `negocio` |
+| Ingesta | `src/app/modulos/ingesta/` | `contrato.py` | #15 | `registro_ayuda` |
+| Conciliación | `src/app/modulos/conciliacion/` | `contrato.py` | #16 | ninguna todavía |
+| Puntaje | `src/app/modulos/puntaje/` | `contrato.py` | #17 | ninguna todavía |
+| Jornadas y entregas | `src/app/modulos/entregas/` | `contrato.py` | #18, #19 y #25 | `programa`, `jornada`, `entrega` |
 | Auditoría | `src/app/modulos/auditoria/` | `contrato.py` | núcleo, ya implementado | `auditoria` (por el repositorio) |
-| Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | 14 | `zona` |
+| Observatorio | `src/app/modulos/observatorio/` | `contrato.py` | #20 | `zona` |
 
-Las funciones de cada contrato llevan tipos y docstring. Las que no son del núcleo lanzan `NotImplementedError` con el número del issue que las implementa. Ya están implementadas las de auditoría, `obtener_organizacion` de identidad y `listar_zonas` y `obtener_zona` de observatorio, porque solo leen tablas del núcleo.
+Las funciones de cada contrato llevan tipos y docstring. Son reales las de auditoría, `obtener_organizacion` y `emitir_enlace_de_acceso` de identidad, `registrar_negocio`, `listar_negocios` y `conteos_por_zona` de registro (#39) y `listar_zonas` y `obtener_zona` de observatorio. Todas las demás tienen una implementación simulada que devuelve datos coherentes y deterministas por el repositorio de `nucleo/datos`, nunca por archivos, y lleva encima la marca `# SIMULADO: lo reemplaza el issue #N`. Una prueba de `test_fronteras.py` falla si una función pública no es real, no lanza `NotImplementedError` con su issue o no trae esa marca con un issue del módulo. Los issues se citan con su número de GitHub; las versiones anteriores de este documento usaban los números de la especificación (03, 05 a 07, 09 a 14).
 
-También está implementada `emitir_enlace_de_acceso` de identidad (issue #12, CA-25): el canal conversacional la llama al terminar el registro por WhatsApp, con la sesión de un administrador u operador de la organización del comerciante. Quien llama no escoge el teléfono: el enlace queda atado al que está cifrado en el registro del beneficiario, y el canal lo envía solo a `EnlaceEmitido.telefono`, con `EnlaceEmitido.valor` en el fragmento de la URL de la interfaz (`/acceso#<valor>`). El valor es secreto: no se guarda ni se registra. Vale 24 horas y una sola vez, y se consume con POST `/api/identidad/enlace`, nunca con GET, porque la vista previa de WhatsApp abriría el enlace. Si la persona no es comerciante vigente de esa organización, no tiene un beneficiario con teléfono, ya tiene clave o el teléfono es la cuenta de otra persona, lanza `EnlaceNoEmitido`.
+También está implementada `emitir_enlace_de_acceso` de identidad (issue #12, CA-25): el canal conversacional la llama al terminar el registro por WhatsApp, con la sesión de un administrador u operador de la organización del comerciante. Quien llama no escoge el teléfono: el enlace queda atado al que está cifrado en el registro del beneficiario, y el canal lo envía solo a `EnlaceEmitido.telefono`, con `EnlaceEmitido.valor` en el fragmento de la URL de la interfaz (`/acceso#` seguido del valor). El valor es secreto: no se guarda ni se registra. Vale 24 horas y una sola vez, y se consume con POST `/api/identidad/enlace`, nunca con GET, porque la vista previa de WhatsApp abriría el enlace. Si la persona no es comerciante vigente de esa organización, no tiene un beneficiario con teléfono, ya tiene clave o el teléfono es la cuenta de otra persona, lanza `EnlaceNoEmitido`.
 
 Reglas de frontera:
 
@@ -67,6 +67,198 @@ El esquema de una tabla vive en cuatro sitios que deben coincidir. Las pruebas c
 4. Las políticas en Python, `src/app/nucleo/datos/politicas.py`, que emulan en el backend JSON las políticas de SQL.
 
 Una tabla nueva usa los cuatro; una columna nueva, los tres primeros. Una migración ya aplicada no se edita: se escribe otra con el número siguiente.
+
+## Funciones simuladas
+
+Los carriles 3 y 4 construyen contra estas funciones sin esperar al carril dueño ni al núcleo. Cada una conserva la firma que dejó el esqueleto. Las funciones que el esqueleto no traía y que otro módulo necesitaba están en la sección siguiente.
+
+**La regla de oro.** El carril dueño reemplaza la simulación sin cambiar la firma, y las pruebas de `tests/test_simulacion_*.py`, `tests/test_cruce.py`, `tests/test_politicas_registro_y_entrega.py` y `tests/test_guion_demo.py` deben seguir en verde. Si una prueba falla porque la simulación decía algo que el diseño real corrige, se acuerda el cambio de contrato en el issue de identidad y se actualiza la prueba en el mismo PR. No se cambia una firma sin dejarlo escrito aquí.
+
+| Módulo | Función | Estado | La reemplaza |
+| --- | --- | --- | --- |
+| identidad | `obtener_organizacion`, `emitir_enlace_de_acceso` | real | |
+| identidad | `crear_beneficiario`, `buscar_beneficiario_por_documento`, `rol_en_organizacion` | simulada | #12 |
+| identidad | `listar_beneficiarios`, `obtener_beneficiario`, `obtener_entregador` (agregadas) | simulada | #12 |
+| identidad | `emitir_qr`, `revocar_qr`, `resolver_qr` | simulada | #24 |
+| identidad | `qr_vigente`, `estado_del_qr` (agregadas) | simulada | #24 |
+| identidad | `tomar_registro`, `anular_toma`, `listar_tomas` (agregadas) | simulada | #12 |
+| registro | `registrar_negocio`, `listar_negocios`, `conteos_por_zona` | real (#39) | |
+| registro | `negocios_de_zona` (agregada) | simulada | #13 |
+| registro | `registrar_comerciante` (agregada) | simulada | #23 |
+| ingesta | `importar_archivo`, `registros_de_ayuda_de` | simulada | #15 |
+| ingesta | `previsualizar_archivo`, `resumen_importacion`, `registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` (agregadas) | simulada | #15 |
+| conciliacion | `buscar_coincidencias`, `resolver_coincidencia`, `clasificar_cruce` | simulada | #16 |
+| conciliacion | `coincidencias_de`, `senales_de_registro_ciudadano` (agregadas) | simulada | #16 |
+| puntaje | `recalcular`, `puntaje_de`, `ordenar_por_puntaje` | simulada | #17 |
+| puntaje | `puntajes_ordenados` (agregada) | simulada | #17 |
+| entregas | `crear_jornada`, `asignar_entregador` | simulada | #18 |
+| entregas | `cambiar_estado`, `confirmar_con_qr` | simulada | #19 y #25 |
+| entregas | `lista_de_jornada`, `candidatos_de_jornada`, `incluir_en_jornada`, `conteos_confirmadas_por_zona`, `listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` (agregadas) | simulada | #18 |
+| entregas | `historial_de_entrega` (agregada) | simulada | #19 |
+| auditoria | `registrar`, `consultar`, `verificar_cadena` | real | |
+| observatorio | `listar_zonas`, `obtener_zona` | real | |
+| observatorio | `publicar_corte`, `cifras_por_zona` | simulada | #20 |
+| observatorio | `ultimo_corte` (agregada) | simulada | #20 |
+
+El mapa operativo (#21) y el portal de la entidad (#14) no son funciones de contrato: son pantallas que consumen estas rutas.
+
+### Qué hace cada simulación
+
+| Módulo | Qué hace la simulación | Regla que las pruebas fijan |
+| --- | --- | --- |
+| identidad | Guarda el seudónimo del documento y el contacto cifrado. El QR sale de un identificador y una versión, con una etiqueta que impide inventarlo, y emitir uno nuevo invalida el anterior. Quien se registra por su cuenta recibe su membresía de comerciante en el registro ciudadano; tomar un registro la pasa a la entidad. | El QR de otra organización no resuelve; un QR alterado o inventado no resuelve. El QR simulado trae el identificador dentro del código (en minúsculas, para que el azar no forme un tipo de documento); el real es opaco (regla 2). Una entidad no ve un registro ciudadano que no tomó. |
+| registro | `registrar_comerciante` hace el registro propio en una transacción; `negocios_de_zona` lista los negocios que la sesión ve. La zona la asigna `registrar_negocio`, que ya es real (#39). | Un punto fuera de la malla queda sin zona; cinco negocios de una persona cuentan una. |
+| ingesta | Lee CSV (coma o punto y coma, UTF-8 o Windows-1252) y XLSX con título antes de los encabezados, propone el mapeo por nombre de columna y valida fila por fila. | Una columna dudosa queda sin mapear; una fila con problema no se guarda y sale con su motivo; repetir la importación no duplica; la certeza de la fuente se topa en 0,90. |
+| conciliacion | Propone por igualdad exacta del seudónimo: banda muy alta, puntaje 1. Señala los registros ciudadanos que podrían ser los de personas que la entidad ya conoce. | Ninguna vinculación se crea sin que una persona identificada la confirme; el cruce entre entidades devuelve solo "posible duplicado" o "posible complemento"; la señal del registro ciudadano no lleva datos personales. |
+| puntaje | Aplica la fórmula del ADR 0007 (`1 - producto de (1 - peso x certeza)`) sobre entregas, ayudas vinculadas y coincidencias sin resolver, más lo que suman otras entidades. | Repetir el cálculo da lo mismo; una evidencia nueva no baja el valor; la evidencia ajena es una sola línea sin detalle; un entregador o un comerciante recibe `Prohibido`. |
+| entregas | Valida las transiciones del diagrama de estados, guarda el historial en memoria y confirma solo con un QR vigente de esa entrega. | Ningún estado salta a confirmada sin QR; repetir con la misma clave de idempotencia no agrega un evento. |
+| observatorio | Calcula cifras por zona y ciudad con k de 5 personas distintas, supresión secundaria y la prueba de reidentificación por diferencia. | Una cifra de 1 a 4 sale como "menos de 5"; el cero se publica; si la prueba falla, no se publica. |
+
+Lo que no tiene tabla vive en memoria del proceso (`nucleo/simulacion.py`): QR emitidos y revocados, coincidencias rechazadas, historial de entregas, resumen de importaciones, claves de idempotencia y el último corte. Se pierde al reiniciar y las pruebas lo limpian en cada caso. Los registros, las entregas y los demás datos sí pasan por el repositorio, así que respetan las políticas, la anulación y la auditoría.
+
+### Funciones agregadas a los contratos
+
+El esqueleto no traía funciones para que un módulo leyera lo que necesitaba de otro. Se agregaron sin tocar ninguna firma existente, todas con tipos y docstring. Si el carril dueño prefiere otro nombre, lo cambia y deja aquí la equivalencia.
+
+| Función | La necesita |
+| --- | --- |
+| `identidad.listar_beneficiarios`, `obtener_beneficiario`, `obtener_entregador` | conciliación, puntaje, entregas, observatorio |
+| `identidad.qr_vigente`, `estado_del_qr` | las rutas de QR y el error correcto de `confirmar_con_qr` |
+| `identidad.tomar_registro`, `anular_toma`, `listar_tomas` | la entidad que ve un registro ciudadano |
+| `registro.negocios_de_zona` | los candidatos de una jornada |
+| `registro.registrar_comerciante` | el registro propio del comerciante, en una transacción |
+| `ingesta.previsualizar_archivo`, `resumen_importacion` | la pantalla de mapeo y revisión |
+| `ingesta.registros_de_importacion`, `listar_registros_de_ayuda`, `vincular_registro` | conciliación y puntaje |
+| `conciliacion.coincidencias_de` | puntaje |
+| `conciliacion.senales_de_registro_ciudadano` | la entidad que debe saber que hay un registro por tomar |
+| `puntaje.puntajes_ordenados` | la lista de candidatos con su probabilidad |
+| `entregas.listar_programas`, `obtener_programa`, `obtener_jornada`, `listar_entregas` | puntaje, conciliación, observatorio |
+| `entregas.lista_de_jornada`, `candidatos_de_jornada`, `incluir_en_jornada` | flujo C, paso 1 |
+| `entregas.conteos_confirmadas_por_zona`, `historial_de_entrega` | observatorio y auditoría de la entrega |
+| `observatorio.ultimo_corte` | la ruta pública y las pruebas |
+
+### Cambios de comportamiento y de firma
+
+| Función | Cambio |
+| --- | --- |
+| `entregas.confirmar_con_qr` | Dos parámetros opcionales: `clave_idempotencia` y `aceptacion_beneficiario` (por omisión True). Un segundo intento con otra clave o sin clave es `Conflicto`. |
+| `identidad.crear_beneficiario` | Si lo llama un comerciante, el registro queda a su nombre en el registro ciudadano y, si no tenía otra, recibe su membresía de comerciante allí. Pedir a nombre de otro es `Prohibido`. |
+| `identidad.listar_beneficiarios`, `obtener_beneficiario` | Para una entidad incluyen los registros ciudadanos que tiene tomados, y ningún otro. |
+| `registro.registrar_negocio` | Es real (#39). Esta rama le agregó una línea: si lo llama un comerciante, el negocio queda en el registro ciudadano, junto a su beneficiario. El carril de registro la conserva al tocar la función. |
+| `puntaje.puntaje_de`, `recalcular` | Las columnas quedan fijadas en `puntaje.contrato.COLUMNAS`. El valor se llama `probabilidad`. |
+| `observatorio.cifras_por_zona` | Una fila por zona con una cifra por métrica: el número, "menos de 5" o "reservado". |
+| `conciliacion` | La banda se llama "muy alta", "media" o "baja", como en el ADR 0006. |
+
+### Errores de `confirmar_con_qr`
+
+| Situación | Error | HTTP |
+| --- | --- | --- |
+| Entrega inexistente o ajena al entregador | `NoEncontrado` | 404 |
+| Entrega anulada, cancelada o que aún no va en camino | `Conflicto` | 409 |
+| QR que no existe o no se reconoce | `ValorInvalido` | 422 |
+| QR revocado o reemplazado por uno nuevo | `Prohibido` | 403 |
+| QR de otro beneficiario | `Conflicto` | 409 |
+| Entrega ya confirmada, con otra clave o sin clave | `Conflicto` | 409 |
+| Misma clave de idempotencia que la primera petición | resultado de la primera, sin evento nuevo | 200 |
+| `aceptacion_beneficiario=False` | la entrega pasa a observada y no se confirma | 200 |
+
+### Registro ciudadano, toma y permisos nuevos
+
+Lo que un comerciante registra por su cuenta (web o chat) pertenece a una organización de tipo `ciudadania`, "Registro ciudadano (FICTICIO)" en la semilla. Ninguna entidad lo trae en su padrón y ninguna lo ve por defecto: es una decisión de Efraín sobre la matriz de [actores-y-permisos.md](../producto/actores-y-permisos.md). Una entidad llega a ese registro en tres pasos.
+
+Primero recibe una señal. `conciliacion.senales_de_registro_ciudadano` le avisa solo de los registros que podrían ser los de personas que ya conoce, y devuelve `registro_ciudadano_id`, `clase` y `senal`. La clase es "posible duplicado" si la persona ya está en su padrón y "posible complemento" si solo está en un registro de ayuda de sus archivos; la señal es siempre el documento exacto. No lleva teléfono, documento, nombre ni negocio. Parte de lo que la entidad ya tiene: si no conoce a la persona no hay señal, así que nadie recorre el registro ciudadano adivinando documentos. Es una lectura de las clases del [ADR 0006](../adr/0006-conciliacion-de-registros.md), que las define para ayudas entre entidades; el issue #16 la confirma o la corrige.
+
+Luego lo toma. Una persona de la entidad (rol entidad o admin), identificada y con un motivo, llama `identidad.tomar_registro(sesion, beneficiario_id, motivo)`. Queda una fila de `toma_registro` con quién (`tomado_por`), cuándo (`creado_en`) y por qué (`motivo`), y el asiento de auditoría `registro.tomar`. Desde ahí esa entidad, y ninguna otra, ve el beneficiario y su negocio completos y sin poder escribirlos. Si el registro no existe o no es ciudadano responde `NoEncontrado`, sin distinguir los dos casos; si la entidad ya lo tiene tomado, `Conflicto`.
+
+Si deja de necesitarlo, anula la toma. `identidad.anular_toma(sesion, toma_id, motivo)` marca `anulado_en`, `anulado_por` y `anulado_motivo` y la entidad deja de verlo. Nada se borra: la toma anulada sigue en la tabla y en la auditoría (`registro.soltar`), y la entidad puede tomarlo de nuevo con otra toma.
+
+La cuenta pasa a la entidad. El enlace de acceso de un solo uso (`identidad.emitir_enlace_de_acceso`, #45) exige que el comerciante tenga una única membresía vigente de rol comerciante en la organización de quien lo emite y que su beneficiario, con el teléfono en `contacto_cifrado`, sea visible para esa entidad. Por eso `tomar_registro` también anula la membresía de comerciante que la persona tenía en el registro ciudadano (`anulado_motivo` es "tomado por" seguido del nombre de la organización, y `anulado_por` es la persona de la entidad) y crea una vigente en la entidad, con el mismo nombre visible. Lo hace la función SQL `traza.acceso_tomar_membresia` (SECURITY DEFINER), que `nucleo.sesion.tomar_membresia` llama en la misma transacción, y la emula el backend JSON. Solo mueve la membresía de quien tiene una sola, de comerciante, en el registro ciudadano: si otra entidad lo tomó antes, la cuenta es de la primera y las demás solo ganan la vista. Anular la toma no devuelve la membresía, porque la cuenta ya es de la entidad. `identidad.crear_beneficiario` da esa membresía a quien se registra por su cuenta, con un nombre genérico: el nombre de la persona va solo en su contacto cifrado. `tests/test_enlace.py` prueba el recorrido completo en los dos backends: el comerciante se registra, la entidad no puede emitir el enlace, toma el registro, emite el enlace sin `EnlaceNoEmitido` y el comerciante entra con él.
+
+Las mismas políticas están en `nucleo/datos/politicas.py` (backend JSON) y en SQL (`db/migraciones/0005_registro_ciudadano.sql` (la organización, la toma y el paso de la membresía; el núcleo, porque identidad tiene reservada su numeración), `modulos/registro/migraciones/0002_negocio_propio_y_ciudadano.sql` y `modulos/entregas/migraciones/0002_entregador_actualiza.sql`). `tests/test_politicas_registro_y_entrega.py` corre contra los dos backends y trata de romperlas; `tests/test_postgres.py` lo hace con SQL directo.
+
+| Tabla | Quién | Qué puede |
+| --- | --- | --- |
+| beneficiario | comerciante | Crear el suyo en el registro ciudadano, con su propio `usuario_id`. No lo modifica ni lo anula. |
+| beneficiario | entidad | Ver los del registro ciudadano solo mientras tenga una toma vigente sobre cada uno. No los escribe. |
+| negocio | comerciante | Leer y crear los suyos, en el registro ciudadano. |
+| negocio | entidad | Ver los del registro ciudadano que tomó. No los escribe. |
+| usuario_organizacion | comerciante | Crear su membresía de comerciante en el registro ciudadano, para sí mismo. |
+| toma_registro | entidad (rol entidad o admin) | Ver las de su organización (consulta también las lee) y anularlas. Crear una solo a su nombre (`tomado_por` es quien llama), con su organización y sobre un beneficiario que existe y es ciudadano; sobre cualquier otro no deja nada. Una entidad no ve las tomas de otra. |
+| toma_registro | todos | Nadie edita `beneficiario_id`, `tomado_por` ni `motivo` (disparador en SQL, repositorio en JSON). Una entidad tiene a lo sumo una toma vigente por registro (índice único parcial). |
+| entrega | entregador | Pasar la suya de asignada a en camino y de en camino a reportada. No cambia otra columna ni la anula. |
+
+Una política no distingue columnas, así que en SQL un disparador acota al entregador a la columna `estado` y a esas dos transiciones, y otro deja en la toma solo las marcas de anulación. A confirmada se llega solo con el QR, por una función con permisos propios que define el issue #19; la simulación la imita con una sesión de entidad dentro de `confirmar_con_qr` y la deja marcada. Las funciones SQL `traza.es_registro_ciudadano`, `traza.organizacion_ciudadana`, `traza.es_beneficiario_ciudadano` y `traza.acceso_tomar_membresia` son SECURITY DEFINER con `search_path` fijo y sin permiso para PUBLIC; la sesión pide la organización ciudadana con `sesion.organizacion_ciudadana()`.
+
+Puntos que quedan abiertos, para Efraín y para los issues dueños:
+
+- Una entidad que no conoce a la persona no recibe señal y no puede descubrir su registro. Es la consecuencia de la regla (nadie recorre el registro ciudadano), pero deja sin candidatos de jornada a quienes solo se registraron por su cuenta. El guion de demo lo resuelve dándole a la Alcaldía el identificador de Juan; hace falta decidir una vía real (por ejemplo, que la persona comparta su QR con la entidad).
+- Con PostgreSQL la señal no devuelve nada hasta que el issue #16 la entregue como función SECURITY DEFINER (como `nucleo/cruce.py`); la toma y sus políticas ya son reales en los dos backends.
+- El comerciante crea su propia membresía en el registro ciudadano al registrarse (política nueva, solo para él mismo y solo allí). Si la regla de que solo el admin crea cuentas (#47, CA-27) debe cubrir también esta membresía, la crearía una función con permisos propios al registrar, en vez de la política.
+- `registro.registrar_negocio` (real, #39) no comprueba que el beneficiario sea visible para quien registra.** Una entidad que conozca el identificador de un beneficiario ajeno puede crear un negocio apuntando a él. No se cambió por ser una función real de otro carril.
+
+### Cruce entre entidades sin exponer la fila ajena
+
+El puntaje de una entidad suma evidencia de otra, y el cruce clasifica duplicados, pero ninguna entidad lee filas de otra. `nucleo/cruce.py` es la vía: lee las demás organizaciones por dentro y devuelve un número (`factor_de_otras_entidades`) o un conjunto de tipos de apoyo (`tipos_de_apoyo_en_otras_entidades`). Nunca devuelve una fila, un archivo, una fecha ni el nombre de la entidad. El puntaje muestra esa evidencia como una sola línea, "evidencia de otra entidad".
+
+Con PostgreSQL esas dos funciones devuelven 0 y el conjunto vacío, que es lo seguro. Su versión real es una función SECURITY DEFINER que devuelve el mismo agregado. La entregan los issues #16 y #17, porque su forma depende de cómo guarden esos módulos las coincidencias y las evidencias; aquí no se escribió. `tests/test_cruce.py` fija lo que debe conservar.
+
+El observatorio recorre las organizaciones con una sesión de entidad por organización (`nucleo/simulacion.py`) y lee cada módulo por su contrato. Solo publica agregados, pero ahí las filas pasan por el módulo: en la versión real el corte lo calcula una función SQL (issue #20).
+
+### Los huecos del guion de demo
+
+El guion de demo (`docs/desarrollo/guion-demo.md`, `src/tests/test_guion_demo.py`) encontró nueve puntos que no alcanzaban. Así quedaron.
+
+| # | Hueco | Estado |
+| --- | --- | --- |
+| 1 | El comerciante no podía escribir su beneficiario ni su negocio | Cerrado: política en los dos backends y organización de registro ciudadano. Queda abierto si el registro de quien no tiene ninguna organización en su sesión debe pasar por un canal sin sesión (hoy exige la sesión de un comerciante). |
+| 2 | El comerciante no leía su propio negocio | Cerrado: política de `negocio`. |
+| 3 | `puntaje_de` no fijaba columnas | Cerrado: `puntaje.contrato.COLUMNAS`, con `probabilidad`, los motivos propios y la línea agregada. |
+| 4 | El puntaje usa evidencia de otra entidad sin exponer su fila | Cerrado en el backend JSON con `nucleo/cruce.py`. En PostgreSQL la entregan #16 y #17. |
+| 5 | No había candidatos de jornada ni forma de incluir beneficiarios | Cerrado: `candidatos_de_jornada` e `incluir_en_jornada`; `asignar_entregador` ya tiene entregas sobre qué operar. |
+| 6 | El entregador no podía actualizar su entrega | Cerrado: política de `entrega` con disparador, en los dos backends. |
+| 7 | `confirmar_con_qr` sin clave de idempotencia, sin aceptación y sin errores definidos | Cerrado: parámetros opcionales y tabla de errores, con pruebas. |
+| 8 | Sin conteos de confirmadas por zona ni ruta pública | Cerrado: `conteos_confirmadas_por_zona` y `GET /api/observatorio/cifras` sin sesión. |
+| 9 | Menos de 5 personas en la zona de Juan | Cerrado: CALI-001 tiene 12 personas registradas y 5 atendidas. |
+
+La prueba del guion corre ahora sobre las rutas HTTP que propone `guion-demo.md`, `ETAPAS_SIMULADAS` quedó vacía y pasa también con `TRAZA_GUION_ESTRICTO=1`. Dos ajustes de la propia prueba salieron de este trabajo: `Guion.montada` consulta el esquema OpenAPI, porque `app.routes` ya no aplana los routers incluidos, y el puntaje de alimentos se pide con el programa de la Alcaldía, porque un programa de la Fundación no es visible para otra entidad. Que ninguna etapa corra simulada por la prueba no significa que los contratos sean reales: cada función de la tabla de arriba sigue marcada con el issue que la reemplaza.
+
+### Rutas montadas
+
+| Método y ruta | Quién | Contrato |
+| --- | --- | --- |
+| `POST /api/registro/registros` | comerciante | `registro.registrar_comerciante` |
+| `POST /api/identidad/tomas`, `POST /api/identidad/tomas/{id}/anulacion`, `GET /api/identidad/tomas` | entidad | `identidad.tomar_registro`, `anular_toma`, `listar_tomas` |
+| `GET /api/conciliacion/senales-registro-ciudadano` | entidad | `conciliacion.senales_de_registro_ciudadano` |
+| `POST /api/identidad/beneficiarios/{id}/qr`, `GET .../qr`, `GET /api/identidad/qr/{codigo}`, `GET /api/identidad/usuarios/{id}/rol` | según el caso | `identidad` |
+| `GET /api/registro/negocios/de-beneficiario/{id}`, `GET /api/registro/conteos-por-zona` | entidad | `registro` |
+| `POST /api/ingesta/previsualizaciones`, `POST /api/ingesta/importaciones` (multipart, hasta 10 MiB) | entidad | `ingesta.previsualizar_archivo`, `importar_archivo` |
+| `GET /api/conciliacion/importaciones/{id}/coincidencias`, `POST /api/conciliacion/coincidencias/{id}/resolucion` | entidad | `conciliacion` |
+| `GET /api/puntaje/beneficiarios/{id}?tipo_apoyo=&programa_id=` | entidad | `puntaje.puntaje_de` |
+| `POST /api/entregas/jornadas`, `GET .../jornadas/{id}/candidatos`, `POST .../jornadas/{id}/entregas` | entidad | `entregas` |
+| `POST /api/entregas/entregas/{id}/entregador`, `.../estado`, `.../confirmacion` (cabecera `Idempotency-Key`) | entidad o entregador | `entregas` |
+| `GET /api/observatorio/cifras` | cualquiera, sin sesión | `observatorio.cifras_por_zona` |
+| `POST /api/observatorio/cortes` | entidad | `observatorio.publicar_corte` |
+
+Las rutas de importación reciben el archivo con `python-multipart` (versión fijada en `requirements.txt`) y rechazan lo que pasa de 10 MiB con 413.
+
+## Datos simulados de la semilla
+
+`scripts/generar_datos_simulados.py` genera todo (`make datos-simulados`); los JSON no se editan a mano. Cali tiene siete zonas.
+
+| Zona | Personas registradas | Atendidas | En el corte público |
+| --- | --- | --- | --- |
+| CALI-001 | 13 | 5 | las cifras se publican |
+| CALI-002 | 7 | 7 | se publican |
+| CALI-003 | 14 | 8 | se publican |
+| CALI-004 | 3 | 3 | "menos de 5" |
+| CALI-005 | 2, una con cinco negocios | 2 | "menos de 5": seis negocios de dos personas no son cinco personas |
+| CALI-006 y CALI-007 | 0 | 0 | 0 |
+
+Tres comerciantes se registraron por su cuenta (registro ciudadano) y cada uno tiene su membresía de comerciante allí. El primero es Camila: señal "posible duplicado" para la Alcaldía (ya está en su padrón) y, para la Fundación, que ya lo tomó, la cuenta pasó a la Fundación (su membresía en el registro ciudadano está anulada con "tomado por Fundación Esperanza Ficticia (FICTICIO)" y tiene una vigente en la Fundación). El segundo figura como registro de ayuda sin vincular de la Alcaldía ("posible complemento" para ella) y el tercero no coincide con nadie. Ninguna entidad ve a los dos últimos.
+
+La Alcaldía y la Fundación comparten personas, para probar el cruce: Juan (kit de alimentos de la Fundación, sin vincular), Camila (bono de arriendo) y Diego (entrega confirmada de la Fundación, que para la Alcaldía es evidencia de otra entidad). La jornada 2 de la Alcaldía trae una entrega en cada estado. "Entregada" es el estado `reportada` y "cancelada" es una entrega anulada con motivo, porque el esquema no tiene un estado propio; las fallidas del observatorio operativo son las observadas y las canceladas. La jornada 7 trae cinco candidatos con puntajes de 0, 0,60, 0,70, 0,90 y 0,95 para probar el orden.
+
+Tres archivos de ejemplo para la ingesta, en `src/app/datos_simulados/archivos/`, con encabezados distintos y errores típicos (fecha imposible, monto con letras o con centavos, ciudad o tipo de apoyo vacíos, documento inválido, teléfono corto, fila duplicada, fila en blanco): un CSV con coma (`fundacion_esperanza_diciembre_ficticio.csv`), uno con punto y coma en Windows-1252 (`alcaldia_historico_ficticio.csv`) y un XLSX con título antes de los encabezados (`gremio_comerciantes_ficticio.xlsx`). El XLSX lo escribe `openpyxl` con fechas fijas, así que sus bytes no cambian. Para que sus documentos coincidan con la semilla hay que usar las llaves de `appsettings.example.json`.
 
 ## Pruebas que protegen a los demás
 

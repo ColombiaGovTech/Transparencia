@@ -32,7 +32,7 @@ Mientras la base de PostgreSQL se monta en la VPS, la aplicación funciona con d
 
 ## Reglas que no se negocian
 
-1. Un módulo no importa los internos de otro: usa su `contrato.py` o `nucleo`. Un cambio de contrato lo pide el carril interesado en el issue 03 y lo hace el carril 1. Una prueba de CI lo verifica.
+1. Un módulo no importa los internos de otro: usa su `contrato.py` o `nucleo`. Un cambio de contrato lo pide el carril interesado en el issue #12 y lo hace el carril 1. Una prueba de CI lo verifica.
 2. Nada se borra. Los registros se anulan con `anulado_en`, `anulado_por` y `anulado_motivo`. Ninguna migración contiene DELETE, TRUNCATE ni DROP sobre tablas o columnas con datos; las migraciones solo avanzan.
 3. Los permisos viven en la base: RLS forzado en toda tabla nueva, con su política y su prueba que intenta romperla. La aplicación nunca se conecta con un rol que salte las políticas.
 4. Nada público es personal. El observatorio solo lee cortes agregados con k mayor o igual a 5.

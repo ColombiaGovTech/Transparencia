@@ -38,6 +38,8 @@ FUNCIONES_DEL_DUENO = {
     "acceso_buscar_cuenta", "acceso_registrar_fallo", "acceso_resolver_sesion",
     "acceso_abrir_sesion", "acceso_cerrar_sesion",
     "acceso_emitir_enlace", "acceso_consumir_enlace", "acceso_sesion_sin_clave", "acceso_crear_clave",
+    "acceso_tomar_membresia",
+    "es_registro_ciudadano", "organizacion_ciudadana", "es_beneficiario_ciudadano",
 }
 
 
@@ -345,6 +347,103 @@ def test_cada_tabla_tiene_su_politica_de_lectura_para_la_aplicacion_y_ninguna_pa
         assert "SELECT" in por_tabla[nombre], nombre
 
 
+# ------------------------------------------- el registro ciudadano y su toma, en la base
+
+def test_en_la_base_una_entidad_no_lee_un_registro_ciudadano_que_no_tomo(base_pg, personas, ids):
+    # El beneficiario del registro ciudadano que la Fundación tomó: ella lo lee, ninguna otra persona.
+    esperado = {"entidad_b": 1, "entidad_a": 0, "admin_a": 0, "comerciante_a": 0, "entregador_a": 0}
+    for persona, n in esperado.items():
+        with db.transaccion(personas[persona], pool=base_pg.pool) as conn:
+            vistos = conn.execute("SELECT contacto_cifrado FROM traza.beneficiario WHERE id = %s", (ids.ciudadano1,)).fetchall()
+            negocios = conn.execute("SELECT nombre FROM traza.negocio WHERE beneficiario_id = %s", (ids.ciudadano1,)).fetchall()
+            assert (len(vistos), len(negocios)) == (n, n), persona
+    # Los que nadie tomó, ni la Fundación ni la Alcaldía.
+    for persona in ("entidad_a", "entidad_b"):
+        with db.transaccion(personas[persona], pool=base_pg.pool) as conn:
+            assert conn.execute(
+                "SELECT count(*) AS n FROM traza.beneficiario WHERE id = ANY(%s)", ([ids.ciudadano2, ids.ciudadano3],)
+            ).fetchone()["n"] == 0, persona
+            assert conn.execute(
+                "SELECT count(*) AS n FROM traza.negocio WHERE beneficiario_id = ANY(%s)", ([ids.ciudadano2, ids.ciudadano3],)
+            ).fetchone()["n"] == 0, persona
+
+
+class _Deshacer(Exception):
+    """Para ver un efecto dentro de una transacción y revertirla."""
+
+
+def test_en_la_base_anular_la_toma_quita_la_vista_y_no_borra_nada(base_pg, personas, ids):
+    b = personas["entidad_b"]
+    with pytest.raises(_Deshacer):
+        with db.transaccion(b, pool=base_pg.pool) as conn:
+            anuladas = conn.execute(
+                "UPDATE traza.toma_registro SET anulado_en = now(), anulado_por = %s, anulado_motivo = 'ya no hace falta'"
+                " WHERE id = %s", (str(b.usuario_id), ids.toma_fundacion)).rowcount
+            assert anuladas == 1
+            assert conn.execute("SELECT count(*) AS n FROM traza.beneficiario WHERE id = %s", (ids.ciudadano1,)).fetchone()["n"] == 0
+            assert conn.execute("SELECT count(*) AS n FROM traza.negocio WHERE beneficiario_id = %s", (ids.ciudadano1,)).fetchone()["n"] == 0
+            assert conn.execute("SELECT count(*) AS n FROM traza.toma_registro WHERE id = %s", (ids.toma_fundacion,)).fetchone()["n"] == 1
+            raise _Deshacer
+    with base_pg.admin() as admin:
+        assert admin.execute("SELECT anulado_en FROM traza.toma_registro WHERE id = %s", (ids.toma_fundacion,)).fetchone()[0] is None
+
+
+@pytest.mark.parametrize("ataque", [
+    "cambiar el motivo",
+    "pasar la toma a otro registro",
+    "cambiar quién la hizo",
+    "anular a nombre de otra persona",
+    "tomar a nombre de otra entidad",
+    "tomar a nombre de otra persona",
+    "tomar un registro del padrón propio",
+    "tomar un registro que no existe",
+    "tomar sin ser entidad",
+    "borrar la toma",
+])
+def test_en_la_base_las_tomas_no_se_falsean_ni_se_editan(base_pg, personas, ids, ataque):
+    a, b, comerciante = personas["entidad_a"], personas["entidad_b"], personas["comerciante_a"]
+    otro = str(uuid.uuid4())
+    insertar = (
+        "INSERT INTO traza.toma_registro (organizacion_id, beneficiario_id, tomado_por, motivo)"
+        " VALUES (%s, %s, %s, 'intento (FICTICIO)')"
+    )
+    por_ataque = {
+        "cambiar el motivo": (b, "UPDATE traza.toma_registro SET motivo = 'otro' WHERE id = %s", (ids.toma_fundacion,)),
+        "pasar la toma a otro registro": (b, "UPDATE traza.toma_registro SET beneficiario_id = %s WHERE id = %s", (ids.ciudadano2, ids.toma_fundacion)),
+        "cambiar quién la hizo": (b, "UPDATE traza.toma_registro SET tomado_por = %s WHERE id = %s", (otro, ids.toma_fundacion)),
+        "anular a nombre de otra persona": (
+            b, "UPDATE traza.toma_registro SET anulado_en = now(), anulado_por = %s, anulado_motivo = 'x' WHERE id = %s",
+            (otro, ids.toma_fundacion)),
+        "tomar a nombre de otra entidad": (a, insertar, (ids.org_b, ids.ciudadano2, str(a.usuario_id))),
+        "tomar a nombre de otra persona": (a, insertar, (ids.org_a, ids.ciudadano2, otro)),
+        "tomar un registro del padrón propio": (a, insertar, (ids.org_a, ids.juan, str(a.usuario_id))),
+        "tomar un registro que no existe": (a, insertar, (ids.org_a, otro, str(a.usuario_id))),
+        "tomar sin ser entidad": (comerciante, insertar, (ids.org_a, ids.ciudadano2, str(comerciante.usuario_id))),
+        "borrar la toma": (b, "DELETE FROM traza.toma_registro WHERE id = %s", (ids.toma_fundacion,)),
+    }
+    claims, consulta, parametros = por_ataque[ataque]
+    with pytest.raises(errors.InsufficientPrivilege):
+        with db.transaccion(claims, pool=base_pg.pool) as conn:
+            conn.execute(consulta, parametros)
+    with base_pg.admin() as admin:  # la toma quedó como estaba
+        fila = admin.execute(
+            "SELECT organizacion_id::text, beneficiario_id::text, tomado_por::text, motivo, anulado_en"
+            " FROM traza.toma_registro WHERE id = %s", (ids.toma_fundacion,)).fetchone()
+    assert fila[0] == ids.org_b and fila[1] == ids.ciudadano1 and fila[3].startswith("Figura") and fila[4] is None
+
+
+def test_en_la_base_una_entidad_ajena_no_anula_ni_ve_la_toma_de_otra(base_pg, personas, ids):
+    a = personas["entidad_a"]
+    with db.transaccion(a, pool=base_pg.pool) as conn:
+        assert conn.execute("SELECT count(*) AS n FROM traza.toma_registro").fetchone()["n"] == 0
+        anuladas = conn.execute(
+            "UPDATE traza.toma_registro SET anulado_en = now(), anulado_por = %s, anulado_motivo = 'x' WHERE id = %s",
+            (str(a.usuario_id), ids.toma_fundacion)).rowcount
+    assert anuladas == 0
+    with base_pg.admin() as admin:
+        assert admin.execute("SELECT anulado_en FROM traza.toma_registro WHERE id = %s", (ids.toma_fundacion,)).fetchone()[0] is None
+
+
 # -------------------------------------------------------------- la semilla en la base
 
 def test_la_semilla_se_carga_igual_que_los_json_y_la_carga_es_idempotente(base_pg, semilla):
@@ -352,7 +451,7 @@ def test_la_semilla_se_carga_igual_que_los_json_y_la_carga_es_idempotente(base_p
         for nombre, filas in semilla.items():
             assert conn.execute(sql.SQL("SELECT count(*) FROM {}").format(ident(nombre))).fetchone()[0] == len(filas), nombre
         assert set(cargar_semilla(conn, semilla).values()) == {0}, "segunda carga: nada nuevo"
-        assert conn.execute("SELECT count(*) FROM traza.beneficiario").fetchone()[0] == 3
+        assert conn.execute("SELECT count(*) FROM traza.beneficiario").fetchone()[0] == len(semilla["beneficiario"])
 
 
 def test_los_dos_backends_devuelven_exactamente_lo_mismo(base_pg, personas):
@@ -371,11 +470,13 @@ def test_los_dos_backends_devuelven_exactamente_lo_mismo(base_pg, personas):
                     assert a.repo(modulo).obtener(tabla, pk) == b.repo(modulo).obtener(tabla, pk)
 
 
-def test_el_cifrado_no_se_puede_mover_de_una_fila_a_otra_en_la_base(base_pg, monkeypatch):
+def test_el_cifrado_no_se_puede_mover_de_una_fila_a_otra_en_la_base(base_pg, semilla, monkeypatch):
     monkeypatch.setenv("APPSETTINGS_PATH", str(SRC / "appsettings.example.json"))  # con ellas se cifró la semilla
     with base_pg.admin() as conn:
-        filas = conn.execute("SELECT id, contacto_cifrado FROM traza.beneficiario ORDER BY id").fetchall()
-        assert len(filas) == 3
+        filas = conn.execute(
+            "SELECT id, contacto_cifrado FROM traza.beneficiario WHERE contacto_cifrado IS NOT NULL ORDER BY id"
+        ).fetchall()
+        assert len(filas) == sum(1 for f in semilla["beneficiario"] if f["contacto_cifrado"])
         for (id_fila, blob) in filas:
             assert json.loads(seudonimo.descifrar_campo(blob, tabla="beneficiario", campo="contacto_cifrado", id_fila=id_fila))["telefono"]
         (_, blob_a), (id_b, _blob_b) = filas[0], filas[1]
@@ -501,5 +602,5 @@ def test_la_api_sirve_lo_mismo_con_postgres_que_con_json(base_pg, personas, escr
                     assert respuesta.status_code == 200, (backend, persona, ruta, respuesta.text)
                     respuestas.setdefault(backend, {})[(persona, ruta)] = respuesta.json()
     assert respuestas["json"] == respuestas["postgres"]
-    assert respuestas["postgres"][("entidad_a", "/api/identidad/beneficiarios")]["total"] == 2
+    assert respuestas["postgres"][("entidad_a", "/api/identidad/beneficiarios")]["total"] == 35
     assert db._pool is None, "el pool se cierra al apagar la API"

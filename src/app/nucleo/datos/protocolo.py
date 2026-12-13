@@ -162,6 +162,16 @@ class Acceso(Protocol):
     def crear_clave(self, token_hmac: bytes, hash_clave: str) -> str | None:
         """Pone la clave de la cuenta de esta sesión si es de teléfono y no tenía. Devuelve la cuenta."""
 
+    def tomar_membresia(self, beneficiario_id: str) -> bool:
+        """Pasa al comerciante de un registro ciudadano a la entidad que lo tomó, con los claims de esa entidad.
+
+        Anula su membresía en el registro ciudadano ("tomado por <entidad>") y le crea una vigente de
+        comerciante en la organización de quien llama. Devuelve False, sin cambiar nada, si quien llama
+        no es de una entidad, no tiene una toma vigente de ese registro, el registro no es ciudadano o no
+        tiene usuario, o la persona no tiene exactamente una membresía vigente, de comerciante, en el
+        registro ciudadano (si otra entidad ya lo tomó, la cuenta es de esa).
+        """
+
 
 @runtime_checkable
 class Sesion(Protocol):
@@ -175,6 +185,11 @@ class Sesion(Protocol):
 
     def acceso(self) -> Acceso:
         """Cuentas y sesiones de inicio de sesión. Solo para `nucleo.sesion`."""
+        ...
+
+    def organizacion_ciudadana(self) -> str | None:
+        """Id de la organización de registro ciudadano, dueña de lo que un comerciante registra por su cuenta."""
+        ...
 
 
 @runtime_checkable
