@@ -7,6 +7,7 @@ import { ENTORNO } from "./entorno.js";
 import { nombreDeRol } from "./roles.js";
 import { Boton } from "./ui/boton.jsx";
 import { cn } from "./ui/cn.js";
+import { Pie } from "./pie.jsx";
 
 const LLAVE_MENU = "traza.menu-plegado";
 const ES_ESCRITORIO = "(min-width: 48rem)";
@@ -185,6 +186,7 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
           </div>
         </main>
       </div>
+      <Pie />
     </>
   );
 }
