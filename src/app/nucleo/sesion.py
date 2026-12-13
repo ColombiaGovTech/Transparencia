@@ -43,20 +43,23 @@ Sin sesión válida la respuesta es 401: sin claims no se ve nada.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
 import hmac
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs
 from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
+from starlette.concurrency import run_in_threadpool
 
-from . import configuracion, credenciales, datos, seudonimo
+from . import configuracion, credenciales, datos, limite, seudonimo
 from .claims import SIN_CLAIMS, Claims
 from .datos.protocolo import SesionAcceso
 
@@ -173,9 +176,89 @@ class AccesoRechazado(Exception):
         super().__init__(MENSAJE_RECHAZO)
 
 
+class DemasiadosIntentos(Exception):
+    """La IP o el total pasaron su tope de fallos (`nucleo.limite`): 429."""
+
+    def __init__(self, segundos: int) -> None:
+        self.segundos = segundos
+        super().__init__(
+            "Hay demasiados intentos fallidos desde esta conexión. Espera unos minutos y vuelve a intentarlo."
+        )
+
+
+class Ocupado(Exception):
+    """No hubo cupo para verificar la clave a tiempo: 503, el intento no cuenta."""
+
+    def __init__(self) -> None:
+        super().__init__("El servidor está ocupado verificando otros ingresos. Intenta de nuevo en un momento.")
+
+
 # ------------------------------------------------------------- iniciar y cerrar
 
-def iniciar(tipo: str, identificador: str, clave: str) -> tuple[SesionIniciada, str]:
+def _clave_de_cuenta(tipo: str, identificador: str) -> str:
+    """La cuenta para los topes de inicios exitosos: su índice ciego, nunca el dato en claro."""
+    try:
+        return f"{tipo}:{seudonimo.indice_ciego(tipo, identificador)[0].hex()}"
+    except (seudonimo.ContactoInvalido, KeyError):
+        return ""
+
+
+def _antes_de_intentar(cliente: str, cuenta: str) -> float:
+    """429 si el cliente o la cuenta pasaron un tope; si no, la demora por exceso global."""
+    if limite.LIMITADOR.excedido(cliente, [cuenta] if cuenta else []):
+        log.warning("Inicio de sesión limitado por exceso de intentos de un cliente o una cuenta.")
+        raise DemasiadosIntentos(configuracion.acceso()["ventana_limite_minutos"] * 60)
+    return limite.LIMITADOR.demora()
+
+
+def _intento(tipo: str, identificador: str, clave: str, cliente: str, cuenta: str) -> tuple[SesionIniciada, str]:
+    try:
+        resultado = _iniciar(tipo, identificador, clave)
+    except AccesoRechazado:
+        limite.LIMITADOR.registrar_fallo(cliente)
+        raise
+    limite.LIMITADOR.registrar_exito(cliente, cuenta)
+    return resultado
+
+
+async def iniciar_async(tipo: str, identificador: str, clave: str, *, ip: str) -> tuple[SesionIniciada, str]:
+    """Lo que usa la ruta HTTP. Ninguna espera ocupa un hilo del pool.
+
+    Orden: topes por cliente y por cuenta (429, sin tocar la base); demora si hay
+    exceso global de fallos; cupo de verificación con espera corta (503 si no llega,
+    sin contar el intento); y la verificación en el pool de hilos.
+    """
+    cliente, cuenta = limite.agrupar_cliente(ip), _clave_de_cuenta(tipo, identificador)
+    demora = _antes_de_intentar(cliente, cuenta)
+    if demora:
+        await asyncio.sleep(demora)
+    semaforo = limite.semaforo_asincrono()
+    try:
+        await asyncio.wait_for(semaforo.acquire(), timeout=configuracion.acceso()["espera_verificacion_segundos"])
+    except TimeoutError:
+        raise Ocupado() from None
+    try:
+        return await run_in_threadpool(_intento, tipo, identificador, clave, cliente, cuenta)
+    finally:
+        semaforo.release()
+
+
+def iniciar(tipo: str, identificador: str, clave: str, *, ip: str = "desconocida") -> tuple[SesionIniciada, str]:
+    """Versión síncrona, con los mismos topes, para quien no está en el bucle de eventos."""
+    cliente, cuenta = limite.agrupar_cliente(ip), _clave_de_cuenta(tipo, identificador)
+    demora = _antes_de_intentar(cliente, cuenta)
+    if demora:
+        time.sleep(demora)
+    semaforo = limite.semaforo_de_verificacion()
+    if not semaforo.acquire(timeout=configuracion.acceso()["espera_verificacion_segundos"]):
+        raise Ocupado()
+    try:
+        return _intento(tipo, identificador, clave, cliente, cuenta)
+    finally:
+        semaforo.release()
+
+
+def _iniciar(tipo: str, identificador: str, clave: str) -> tuple[SesionIniciada, str]:
     """Verifica la clave y abre una sesión. Devuelve la sesión y el valor de la cookie.
 
     La misma respuesta para cuenta inexistente, clave errónea, cuenta bloqueada y

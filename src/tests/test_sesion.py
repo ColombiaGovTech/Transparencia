@@ -357,3 +357,197 @@ def test_un_origen_no_autorizado_no_recibe_permiso_cors(escribir_config):
     with TestClient(crear_app(), base_url="https://api.arkoiot.com") as api:
         r = api.post("/api/identidad/sesion", json=ingreso(ANALISTA_A), headers={"Origin": "https://otro.example"})
         assert "access-control-allow-origin" not in r.headers
+
+
+def test_la_sesion_se_consulta_con_la_cookie_y_sin_ella_es_401(entorno):
+    assert entorno.api.get("/api/identidad/sesion").status_code == 401
+    r = entrar(entorno.api, ENTREGADOR)
+    valor = entorno.api.cookies.get(COOKIE_SESION)
+    entorno.api.cookies.clear()
+    actual = entorno.api.get("/api/identidad/sesion", headers={"cookie": f"{COOKIE_SESION}={valor}"})
+    assert actual.status_code == 200 and actual.headers["cache-control"] == "no-store"
+    assert actual.json() == r.json()
+
+
+def test_el_preflight_desde_un_origen_no_autorizado_es_403(escribir_config):
+    escribir_config(cors__allowedOrigins=[INTERFAZ])
+    with TestClient(crear_app(), base_url="https://api.arkoiot.com") as api:
+        previa = api.options("/api/identidad/sesion", headers={
+            "Origin": "https://staging.transparencia-1ih.pages.dev.ataque.example",
+            "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type"})
+        assert previa.status_code == 403
+        assert "access-control-allow-origin" not in previa.headers
+
+
+# ------------------------------------------------- límites por IP, global y cupo
+
+def test_los_fallos_desde_una_ip_se_limitan_sin_tocar_otras(escribir_config):
+    """Rociar claves sobre muchos teléfonos desde una IP se corta con 429."""
+    from app.nucleo import sesion as s
+
+    cfg = escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_por_ip": 3})
+    datos.reiniciar()
+    for n in range(3):
+        with pytest.raises(s.AccesoRechazado):
+            s.iniciar("telefono", f"39900000{n:02d}", "135790", ip="203.0.113.7")
+    with pytest.raises(s.DemasiadosIntentos):
+        s.iniciar("telefono", CUENTAS[COMERCIANTE]["identificador"], CUENTAS[COMERCIANTE]["clave"], ip="203.0.113.7")
+    sesion, _ = s.iniciar("telefono", CUENTAS[COMERCIANTE]["identificador"], CUENTAS[COMERCIANTE]["clave"], ip="198.51.100.2")
+    assert sesion.claims.rol == "comerciante"
+    assert cfg.exists()
+
+
+def test_el_exceso_global_demora_pero_nunca_rechaza_a_todos(escribir_config):
+    """Revisión del #37: muchos clientes fallando no deben dejar a nadie sin entrar."""
+    from app.nucleo import limite
+    from app.nucleo import sesion as s
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_globales": 4, "demora_maxima_segundos": 1})
+    datos.reiniciar()
+    assert limite.LIMITADOR.demora() == 0
+    for n in range(8):
+        with pytest.raises(s.AccesoRechazado):
+            s.iniciar("correo", f"nadie{n}@ficticio.test", "clave-equivocada", ip=f"203.0.113.{n}")
+    assert limite.LIMITADOR.demora() == 1.0, "8 fallos con umbral 4: 0,5 s x 2, tope 1 s"
+    sesion, _ = s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip="198.51.100.9")
+    assert sesion.claims.rol == "admin"
+
+
+def test_los_aciertos_no_cuentan_como_fallos(escribir_config):
+    from app.nucleo import sesion as s
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_por_ip": 1})
+    datos.reiniciar()
+    for _ in range(3):
+        s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip="198.51.100.3")
+
+
+def test_una_cuenta_valida_no_puede_repetir_inicios_sin_limite(escribir_config):
+    """Revisión del #37: cada inicio cuesta un scrypt y una fila de sesión."""
+    from app.nucleo import sesion as s
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "exitos_por_cuenta": 3})
+    datos.reiniciar()
+    for n in range(3):
+        s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip=f"198.51.100.{n}")
+    with pytest.raises(s.DemasiadosIntentos):
+        s.iniciar("correo", " ADMIN@alcaldia-cali.ficticio.test", CUENTAS[ADMIN]["clave"], ip="198.51.100.77")
+    s.iniciar("correo", CUENTAS[ANALISTA_A]["identificador"], CUENTAS[ANALISTA_A]["clave"], ip="198.51.100.77")
+
+
+def test_un_cliente_no_puede_abrir_sesiones_sin_limite(escribir_config):
+    from app.nucleo import sesion as s
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "exitos_por_ip": 2})
+    datos.reiniciar()
+    s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip="198.51.100.5")
+    s.iniciar("correo", CUENTAS[ANALISTA_A]["identificador"], CUENTAS[ANALISTA_A]["clave"], ip="198.51.100.5")
+    with pytest.raises(s.DemasiadosIntentos):
+        s.iniciar("correo", CUENTAS[ANALISTA_B]["identificador"], CUENTAS[ANALISTA_B]["clave"], ip="198.51.100.5")
+
+
+def test_ipv6_se_agrupa_por_red_64(escribir_config):
+    from app.nucleo import limite
+    from app.nucleo import sesion as s
+
+    assert limite.agrupar_cliente("2001:db8:1:2:aaaa::1") == limite.agrupar_cliente("2001:db8:1:2:ffff::9") == "2001:db8:1:2::/64"
+    assert limite.agrupar_cliente("::ffff:203.0.113.4") == "203.0.113.4"
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_por_ip": 2})
+    datos.reiniciar()
+    for sufijo in ("1", "2"):
+        with pytest.raises(s.AccesoRechazado):
+            s.iniciar("correo", "nadie@ficticio.test", "clave-equivocada", ip=f"2001:db8:1:2::{sufijo}")
+    with pytest.raises(s.DemasiadosIntentos):
+        s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip="2001:db8:1:2::abcd")
+    s.iniciar("correo", CUENTAS[ADMIN]["identificador"], CUENTAS[ADMIN]["clave"], ip="2001:db8:1:3::1")
+
+
+class _Peticion:
+    def __init__(self, directa: str, cabeceras: dict[str, str]) -> None:
+        self.client = type("C", (), {"host": directa})()
+        self.headers = cabeceras
+
+
+@pytest.mark.parametrize("directa,cabecera,esperada", [
+    ("173.245.48.10", "198.51.100.20", "198.51.100.20"),       # desde Cloudflare: se cree la cabecera
+    ("203.0.113.66", "198.51.100.20", "203.0.113.66"),         # no viene de Cloudflare: se ignora
+    ("173.245.48.10", "no-es-ip", "173.245.48.10"),            # cabecera ilegible: la directa
+    ("2400:cb00::5", "2001:db8:9:9::1", "2001:db8:9:9::/64"),  # Cloudflare por IPv6
+])
+def test_la_ip_del_cliente_sale_de_la_cabecera_solo_desde_un_proxy_confiable(escribir_config, directa, cabecera, esperada):
+    from app.nucleo import limite
+
+    escribir_config(red={"cabecera_ip_cliente": "CF-Connecting-IP", "proxies_confiables": ["173.245.48.0/20", "2400:cb00::/32"]})
+    assert limite.ip_cliente(_Peticion(directa, {"CF-Connecting-IP": cabecera})) == esperada
+
+
+def test_sin_configuracion_de_red_se_usa_la_ip_de_la_conexion():
+    from app.nucleo import limite
+
+    assert limite.ip_cliente(_Peticion("203.0.113.66", {"CF-Connecting-IP": "198.51.100.20"})) == "203.0.113.66"
+
+
+def test_el_limite_responde_429_con_retry_after_por_la_api(escribir_config):
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "fallos_por_ip": 2})
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        for _ in range(2):
+            assert entrar(api, ANALISTA_A, "clave-equivocada").status_code == 401
+        r = entrar(api, ANALISTA_A)
+        assert r.status_code == 429 and r.headers["retry-after"] == "900"
+        assert "set-cookie" not in r.headers
+
+
+def test_sin_cupo_de_verificacion_responde_503_y_el_intento_no_cuenta(escribir_config):
+    from app.nucleo import limite
+
+    import asyncio
+    import threading
+
+    escribir_config(seguridad__acceso={"scrypt_n": 1024, "verificaciones_simultaneas": 1,
+                                       "espera_verificacion_segundos": 1})
+    with TestClient(crear_app(), base_url="https://testserver") as api:
+        # Ocupa el único cupo desde el bucle de eventos de la API, como una verificación en curso.
+        ocupado, soltar = threading.Event(), threading.Event()
+
+        async def retener():
+            semaforo = limite.semaforo_asincrono()
+            await semaforo.acquire()
+            ocupado.set()
+            while not soltar.is_set():
+                await asyncio.sleep(0.01)
+            semaforo.release()
+
+        hilo = threading.Thread(target=lambda: api.portal.call(retener))
+        hilo.start()
+        assert ocupado.wait(2)
+        try:
+            r = entrar(api, ANALISTA_A, "clave-equivocada")
+        finally:
+            soltar.set()
+            hilo.join()
+        assert r.status_code == 503 and "set-cookie" not in r.headers
+        assert not any(f["accion"] == "acceso.fallido" for f in datos.almacen()._auditoria)
+        assert entrar(api, ANALISTA_A).status_code == 200
+
+
+def test_cuarenta_intentos_simultaneos_bloquean_tras_exactamente_cinco_fallos(entorno):
+    """Carrera de la revisión del PR #34: sin FOR UPDATE se contaban 8 fallos."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.nucleo import sesion as s
+
+    def intentar(n: int) -> str:
+        try:
+            s.iniciar("telefono", CUENTAS[COMERCIANTE]["identificador"], "975310", ip=f"203.0.113.{n % 250}")
+        except s.AccesoRechazado:
+            return "rechazado"
+        except s.Ocupado:
+            return "ocupado"
+        return "abierta"
+
+    with ThreadPoolExecutor(max_workers=40) as hilos:
+        resultados = list(hilos.map(intentar, range(40)))
+    assert "abierta" not in resultados
+    motivos = [f["detalle"].get("motivo") for f in entorno.auditoria() if f["accion"] == "acceso.fallido"]
+    assert motivos.count("clave") == 5, motivos
+    assert [f["accion"] for f in entorno.auditoria()].count("acceso.bloqueo") == 1

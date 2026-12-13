@@ -75,10 +75,11 @@ def config_activa(escribir_config):
 @pytest.fixture(autouse=True)
 def datos_reiniciados():
     """Cada prueba arranca sin almacén activo, para que lea su propia configuración."""
-    from app.nucleo import datos, eventos
+    from app.nucleo import datos, eventos, limite
 
     datos.reiniciar()
     eventos.limpiar_suscripciones()
+    limite.LIMITADOR.reiniciar()
     yield
     datos.reiniciar()
     eventos.limpiar_suscripciones()

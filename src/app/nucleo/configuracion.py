@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import ipaddress
 import logging
 from typing import Any
 
@@ -33,7 +34,15 @@ ACCESO_POR_DEFECTO = {
     "intentos_maximos": 5,
     "bloqueo_minutos": 15,
     "vigencia_enlace_horas": 24,
-    "scrypt_n": 2**17,  # OWASP: scrypt N=2^17, r=8, p=1
+    "scrypt_n": 2**17,  # OWASP: scrypt N=2^17, r=8, p=1 (128 MiB por verificación)
+    "verificaciones_simultaneas": 2,  # tope de scrypt a la vez: 2 x 128 MiB
+    "espera_verificacion_segundos": 3,
+    "fallos_por_ip": 20,  # por IPv4 o red IPv6 /64: 429 para ese cliente
+    "exitos_por_ip": 30,
+    "exitos_por_cuenta": 10,
+    "fallos_globales": 500,  # umbral de la demora creciente; nunca rechaza a todos
+    "demora_maxima_segundos": 5,
+    "ventana_limite_minutos": 15,
 }
 _ACCESO_LIMITES = {
     "duracion_sesion_horas": (1, 24 * 30),
@@ -41,6 +50,14 @@ _ACCESO_LIMITES = {
     "bloqueo_minutos": (1, 24 * 60),
     "vigencia_enlace_horas": (1, 24 * 7),
     "scrypt_n": (2**10, 2**20),
+    "verificaciones_simultaneas": (1, 16),
+    "espera_verificacion_segundos": (1, 10),
+    "fallos_por_ip": (1, 10_000),
+    "exitos_por_ip": (1, 10_000),
+    "exitos_por_cuenta": (1, 1_000),
+    "fallos_globales": (1, 1_000_000),
+    "demora_maxima_segundos": (1, 30),
+    "ventana_limite_minutos": (1, 24 * 60),
 }
 # Las llaves de ejemplo del repositorio llevan este prefijo al decodificarlas.
 PREFIJO_LLAVE_DE_EJEMPLO = b"EJEMPLO-INSEGURO"
@@ -115,6 +132,17 @@ def _validar_llaves(
     return ejemplos
 
 
+def _redes_validas(valores: list[Any]) -> bool:
+    try:
+        for v in valores:
+            if not isinstance(v, str):
+                return False
+            ipaddress.ip_network(v, strict=False)
+    except ValueError:
+        return False
+    return True
+
+
 def validar(config: dict[str, Any] | None = None) -> None:
     """Lanza ConfigInvalida con los nombres de las claves que faltan o son inválidas."""
     config = get_config() if config is None else config
@@ -157,12 +185,26 @@ def validar(config: dict[str, Any] | None = None) -> None:
                     or not limites[0] <= valor <= limites[1]:
                 invalidas.append(f"seguridad.acceso.{clave}")
 
-    # Con datos reales (PostgreSQL en producción) no se aceptan llaves de ejemplo.
-    # Con datos ficticios solo se advierte.
+    red_cfg = _obtener(config, "red")
+    if red_cfg is not None:
+        if not isinstance(red_cfg, dict) or set(red_cfg) - {"cabecera_ip_cliente", "proxies_confiables"}:
+            invalidas.append("red")
+        else:
+            cabecera = red_cfg.get("cabecera_ip_cliente")
+            proxies = red_cfg.get("proxies_confiables")
+            if cabecera is not None and (not isinstance(cabecera, str) or not cabecera.strip()):
+                invalidas.append("red.cabecera_ip_cliente")
+            if proxies is not None and (not isinstance(proxies, list) or not _redes_validas(proxies)):
+                invalidas.append("red.proxies_confiables")
+            if cabecera and not proxies:
+                # Leer la cabecera de cualquiera permitiría inventarse la IP.
+                faltantes.append("red.proxies_confiables")
+
+    # En production no se aceptan llaves de ejemplo, con cualquier backend: son
+    # públicas (están en el repositorio). En los demás entornos solo se advierte.
     entorno_cfg = config.get("environment") or "local"
-    datos_reales = backend == "postgres" and entorno_cfg == "production"
     if ejemplos:
-        if datos_reales:
+        if entorno_cfg == "production":
             invalidas.extend(f"{ruta} (llave de ejemplo)" for ruta in ejemplos)
         else:
             log.warning("Se usan llaves de ejemplo en: %s", ", ".join(ejemplos))
@@ -205,6 +247,14 @@ def acceso() -> dict[str, int]:
     """Parámetros de inicio de sesión y bloqueo, con sus valores por defecto."""
     propios = _obtener(get_config(), "seguridad.acceso") or {}
     return {clave: int(propios.get(clave, defecto)) for clave, defecto in ACCESO_POR_DEFECTO.items()}
+
+
+def red() -> tuple[str | None, list[ipaddress.IPv4Network | ipaddress.IPv6Network]]:
+    """Cabecera con la IP del cliente y redes de los proxies que pueden enviarla."""
+    cfg = _obtener(get_config(), "red") or {}
+    cabecera = cfg.get("cabecera_ip_cliente") or None
+    redes = [ipaddress.ip_network(v, strict=False) for v in cfg.get("proxies_confiables") or []]
+    return cabecera, redes
 
 
 def datos_json() -> dict[str, Any]:
