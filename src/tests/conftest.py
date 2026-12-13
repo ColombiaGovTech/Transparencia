@@ -221,8 +221,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if usa_postgres(item) and item.get_closest_marker("postgres") is None:
             item.add_marker(pytest.mark.postgres)
-URL_SERVIDOR = os.environ.get("TRAZA_TEST_ADMIN_URL", "postgresql://traza_admin:traza_admin_local@127.0.0.1:54340/postgres")
-URL_PROPIETARIO = os.environ.get("TRAZA_TEST_OWNER_URL", URL_SERVIDOR)
+
+
+# Dueño de los objetos al migrar (en el CI, un rol que no es superusuario). Por defecto, el mismo
+# servidor de pruebas. Una sola asignación de URL_SERVIDOR: arriba, sin valor por defecto.
+URL_PROPIETARIO = os.environ.get("TRAZA_TEST_OWNER_URL") or URL_SERVIDOR
 CLAVE_CONEXION = os.environ.get("TRAZA_TEST_CONEXION_CLAVE", "traza_conexion_local")
 PREFIJO_BASES = "traza_test_"
 
@@ -312,10 +315,13 @@ def servidor_pg() -> str:
     try:
         psycopg.connect(URL_SERVIDOR, connect_timeout=3).close()
     except psycopg.OperationalError as exc:
-        pytest.skip(
+        motivo = (
             "PostgreSQL no está disponible en la URL de TRAZA_TEST_ADMIN_URL "
             f"({exc.__class__.__name__}). Levántelo con `make db-up` y vuelva a correr."
         )
+        if os.environ.get("CI"):
+            pytest.fail(motivo + " En el CI la base es obligatoria.")
+        pytest.skip(motivo)
     return URL_SERVIDOR
 
 
