@@ -42,3 +42,4 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 | [0020](./0020-entregador-con-alias-y-codigo.md) | Entregador con alias y código asignado por la entidad | Propuesto | 2026-12-13 | #110 |
 | [0021](./0021-nombre-de-la-otra-entidad-en-lo-que-traza-aporta.md) | Nombre de la otra entidad en lo que TRAZA aporta a quien carga un listado | Propuesto | 2026-12-13 | #110 |
 | [0022](./0022-openpyxl-solo-en-desarrollo.md) | openpyxl pasa a las dependencias de desarrollo | Propuesto | 2026-12-13 | #128 |
+| [0023](./0023-la-entidad-publica-su-oferta.md) | La entidad publica su oferta en el catálogo, con contacto institucional | Propuesto | 2026-12-13 | #168 |

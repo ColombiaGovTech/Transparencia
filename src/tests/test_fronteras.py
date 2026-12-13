@@ -257,6 +257,9 @@ REALES = {
     "oferta": {  # reales desde su creación (ADR 0016)
         "listar_ofertas", "obtener_oferta", "ofertas_posibles_para", "confirmar_aviso", "anular_aviso", "listar_avisos",
         "entidades_con_oferta",  # lista del filtro por entidad del catálogo (T5)
+        # la entidad publica su oferta con contacto institucional (ADR 0023, T8 y T13)
+        "crear_oferta", "publicar_oferta", "cerrar_oferta", "anular_oferta", "ofertas_de_mi_organizacion",
+        "validar_contacto",
     },
     "entregas": {  # reales desde el #18
         "crear_programa", "crear_jornada", "asignar_entregador", "asignar_entregador_a_varias",

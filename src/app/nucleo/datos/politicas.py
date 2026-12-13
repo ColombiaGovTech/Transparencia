@@ -29,7 +29,8 @@ Reglas del esqueleto (cada módulo dueño las amplía con las suyas):
   beneficiario o, en el registro ciudadano, el propio comerciante. Solo se anula, no se cambia.
 - El comerciante recalcula el seudónimo de su documento cuando sube la versión de la llave, y nada más.
 - Cualquiera lee el catálogo de ofertas, también sin sesión (datos públicos con fuente, sin
-  organización ni columnas personales); nadie lo escribe desde la API.
+  columnas personales), salvo el borrador, que ve solo su organización. La oferta de una
+  entidad la escribe quien opera esa entidad; el catálogo de referencia nadie (ADR 0023).
 - Un aviso de oferta lo ve y lo confirma la entidad dueña, a nombre de quien confirma; el
   comerciante ve los avisos de su propio negocio.
 - Sin claims no se ve ni se escribe nada.
@@ -221,8 +222,13 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
     ),
     "zona": (lambda c, f, x: c.rol is not None, None),
     "identificador_qr": (_qr_del_comerciante, _qr_lo_escribe_el_comerciante),
-    # Catálogo público de ofertas (ADR 0016): lo lee cualquiera, también sin sesión; nadie lo escribe desde la API.
-    "oferta": (lambda c, f, x: True, None),
+    # Catálogo de ofertas (ADR 0016 y 0023): cualquiera lee lo que no es borrador, también sin sesión;
+    # el borrador lo ve su organización. Escribe quien opera la entidad dueña; el catálogo de
+    # referencia no tiene organización, así que nadie lo escribe desde la API.
+    "oferta": (
+        lambda c, f, x: f.get("estado") != "borrador" or _org(c, f),
+        lambda c, f, x: f.get("origen") == "entidad" and _org(c, f) and c.opera_su_organizacion,
+    ),
     # Aviso confirmado: lo ve y lo escribe la entidad dueña; el comerciante ve los suyos, sin escribirlos.
     "aviso_oferta": (lambda c, f, x: _de_entidad(c, f, x) or _del_comerciante(c, f, x), _toma_de_la_entidad),
 }
@@ -262,6 +268,8 @@ EXIGIR_AL_INSERTAR: dict[str, Regla] = {
     "aviso_oferta": lambda c, f, x: (
         c.usuario_id is not None and f.get("confirmado_por") == str(c.usuario_id) and f.get("anulado_en") is None
     ),
+    # Una oferta de entidad nace vigente, en borrador o publicada, nunca cerrada (ADR 0023).
+    "oferta": lambda c, f, x: f.get("anulado_en") is None and f.get("estado") in ("borrador", "publicada"),
     # Un QR nace vigente, para un beneficiario vigente y en la organización de ese beneficiario.
     "identificador_qr": lambda c, f, x: (
         f.get("anulado_en") is None
