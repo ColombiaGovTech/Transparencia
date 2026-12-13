@@ -6,7 +6,10 @@ comporte igual: la misma prueba de contrato corre contra los dos. Si cambia una
 política en SQL, cambia aquí en el mismo commit.
 
 Reglas del esqueleto (cada módulo dueño las amplía con las suyas):
-- Entidad y admin ven y escriben las filas de su organización.
+- Entidad, admin y consulta ven las filas de su organización; entidad y admin las
+  escriben. `consulta` no escribe nada (la restrictiva `consulta_no_inserta` y
+  `consulta_no_actualiza` de la base).
+- Solo el admin crea usuarios de su organización y entregadores.
 - Un comerciante ve su propio beneficiario.
 - Un entregador ve su fila de entregador y las entregas que le asignaron.
 - Cualquier sesión autenticada lee las zonas; nadie las escribe desde la API.
@@ -18,7 +21,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from ..claims import ROL_ADMIN, ROL_COMERCIANTE, ROL_ENTREGADOR, Claims
+from ..claims import ROL_ADMIN, ROL_COMERCIANTE, ROL_CONSULTA, ROL_ENTREGADOR, Claims
 from .protocolo import Fila
 
 
@@ -58,7 +61,7 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
         lambda c, f, x: _org(c, f) or _propio(c, f),
         _admin_de_la_organizacion,
     ),
-    "entregador": (lambda c, f, x: _org(c, f) or _propio(c, f), _de_entidad),
+    "entregador": (lambda c, f, x: _org(c, f) or _propio(c, f), _admin_de_la_organizacion),
     "beneficiario": (
         lambda c, f, x: _org(c, f) or (c.rol == ROL_COMERCIANTE and _propio(c, f)),
         _de_entidad,
@@ -85,6 +88,8 @@ def puede_ver(tabla: str, claims: Claims, fila: Fila, ctx: Contexto) -> bool:
 
 
 def puede_escribir(tabla: str, claims: Claims, fila: Fila, ctx: Contexto) -> bool:
+    if claims.rol == ROL_CONSULTA:
+        return False  # restrictiva de toda tabla de modo normal (núcleo 0004)
     escribir = POLITICAS[tabla][1]
     return escribir is not None and escribir(claims, fila, ctx)
 
