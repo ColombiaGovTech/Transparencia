@@ -12,7 +12,10 @@ import { Campo, Seleccion } from "../comun/ui/campo.jsx";
 import { cn } from "../comun/ui/cn.js";
 import { Aviso, Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/estado.jsx";
 import { Encabezado } from "./encabezado.jsx";
-import { filtrar, GRUPOS, INTERVALO_SONDEO_MS, resumenPorJornada, SIN_ENTREGAS, SIN_UBICACION, unir } from "./operativo-datos.js";
+import { ciudadDeLasEntregas, filtrar, GRUPOS, INTERVALO_SONDEO_MS, resumenPorJornada, SIN_ENTREGAS, SIN_UBICACION, unir } from "./operativo-datos.js";
+import { CIUDADES_DANE } from "../zonas/capas-dane.js";
+import { TarjetasDeCiudad } from "../zonas/tarjetas-ciudad.jsx";
+import { usarZonasDeCiudad } from "../zonas/usar-capas-dane.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
 
@@ -58,6 +61,7 @@ export default function MapaOperativoPagina() {
 
   const [jornadaId, setJornadaId] = useState("");
   const [grupo, setGrupo] = useState("");
+  const [ciudadElegida, setCiudadElegida] = useState("");
   const [seleccion, setSeleccion] = useState(null);
   const alSeleccionar = useCallback((id) => setSeleccion(id), []);
 
@@ -67,6 +71,8 @@ export default function MapaOperativoPagina() {
     [listos, entregas.datos, negocios.datos, jornadas.datos],
   );
   const visibles = filtrar(items, { jornadaId, grupo });
+  const ciudadCapas = ciudadElegida || ciudadDeLasEntregas(items) || CIUDADES_DANE[0];
+  const zonas = usarZonasDeCiudad(ciudadCapas);
   const resumen = resumenPorJornada(items);
   const error = entregas.error ?? negocios.error ?? jornadas.error;
   const conJornadas = (jornadas.datos?.datos ?? []).filter((j) => !j.anulado_en);
@@ -86,7 +92,7 @@ export default function MapaOperativoPagina() {
             Actualización en vivo por eventos del servidor (respaldo cada 15 segundos). Entregadores con ubicación activa:{" "}
             {formatearNumero((posiciones.datos?.datos ?? []).length)}. Última consulta: {formatearFechaHora(actualizado)} (hora de Bogotá).
           </p>
-          <div className="my-4 grid gap-4 sm:grid-cols-2 lg:max-w-3xl">
+          <div className="my-4 grid gap-4 sm:grid-cols-2 lg:max-w-5xl lg:grid-cols-3">
             <Campo etiqueta="Jornada">
               {(p) => (
                 <Seleccion {...p} value={jornadaId} onChange={(e) => setJornadaId(e.target.value)}>
@@ -100,6 +106,13 @@ export default function MapaOperativoPagina() {
                 <Seleccion {...p} value={grupo} onChange={(e) => setGrupo(e.target.value)}>
                   <option value="">Todos los grupos</option>
                   {GRUPOS.map((g) => <option key={g.clave} value={g.clave}>{g.titulo}</option>)}
+                </Seleccion>
+              )}
+            </Campo>
+            <Campo etiqueta="Ciudad de las capas de zonas">
+              {(p) => (
+                <Seleccion {...p} value={ciudadCapas} onChange={(e) => setCiudadElegida(e.target.value)}>
+                  {CIUDADES_DANE.map((c) => <option key={c} value={c}>{c}</option>)}
                 </Seleccion>
               )}
             </Campo>
@@ -130,8 +143,12 @@ export default function MapaOperativoPagina() {
 
           <div className="mt-6">
             <Suspense fallback={<Cargando mensaje="Cargando el mapa…" />}>
-              <Mapa items={visibles} seleccion={seleccion} alSeleccionar={alSeleccionar} />
+              <Mapa items={visibles} seleccion={seleccion} alSeleccionar={alSeleccionar} zonas={zonas} />
             </Suspense>
+            {zonas.error && <Aviso titulo="No se pudieron cargar las capas de zonas.">Las entregas siguen en el mapa.</Aviso>}
+          </div>
+          <div className="mt-6">
+            <TarjetasDeCiudad ciudad={ciudadCapas} nivel="h2" enFila />
           </div>
 
           <div className="flex flex-wrap items-baseline justify-between gap-3">
