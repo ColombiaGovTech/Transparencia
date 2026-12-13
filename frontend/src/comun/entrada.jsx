@@ -9,6 +9,8 @@ import { entrar, iniciarSesion, personasDisponibles } from "./sesion.js";
 import { Boton } from "./ui/boton.jsx";
 import { Campo, Entrada as CampoTexto } from "./ui/campo.jsx";
 import { Aviso } from "./ui/estado.jsx";
+import { Foto } from "./ui/foto.jsx";
+import { FOTOS } from "./fotos.js";
 
 export function Entrada({ aviso, alEntrar }) {
   const [correo, setCorreo] = useState("");
@@ -31,7 +33,15 @@ export function Entrada({ aviso, alEntrar }) {
   }
 
   return (
-    <section aria-labelledby="titulo-pagina" className="max-w-formulario">
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,var(--tr-ancho-formulario))_minmax(0,1fr)] lg:gap-12">
+    <Foto
+      foto={FOTOS.caliChontaduroCarreta}
+      prioridad
+      proporcion="aspect-[16/9] lg:aspect-[4/5]"
+      tamanos="(min-width: 64rem) 45vw, 100vw"
+      className="lg:sticky lg:top-24 lg:order-2"
+    />
+    <section aria-labelledby="titulo-pagina" className="max-w-formulario lg:order-1">
       <h1 id="titulo-pagina">Iniciar sesión</h1>
       {aviso && <Aviso titulo={aviso} rol="alert" />}
       <form onSubmit={enviar} noValidate className="grid gap-4">
@@ -79,5 +89,6 @@ export function Entrada({ aviso, alEntrar }) {
         </>
       )}
     </section>
+    </div>
   );
 }

@@ -4,6 +4,7 @@ import { enviar, obtener } from "../comun/api.js";
 import { Boton } from "../comun/ui/boton.jsx";
 import { Aviso, Cargando, Vacio } from "../comun/ui/estado.jsx";
 import { Encabezado } from "../comun/ui/encabezado.jsx";
+import { FOTOS } from "../comun/fotos.js";
 import { cn } from "../comun/ui/cn.js";
 import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
 import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
@@ -288,6 +289,7 @@ export default function MisEntregas() {
     <div>
       <Encabezado
         titulo="Mis entregas"
+        foto={FOTOS.manizalesCentro}
         acciones={
           <>
             <Boton variante="secundario" aria-pressed={compartiendo} disabled={!enRuta && !compartiendo} onClick={() => setCompartiendo((c) => !c)}>

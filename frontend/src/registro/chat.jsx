@@ -8,6 +8,8 @@ import { Boton } from "../comun/ui/boton.jsx";
 import { Campo, Entrada, Seleccion } from "../comun/ui/campo.jsx";
 import { Cargando, ErrorDeCarga, Procedencia } from "../comun/ui/estado.jsx";
 import { cn } from "../comun/ui/cn.js";
+import { Foto } from "../comun/ui/foto.jsx";
+import { FOTOS } from "../comun/fotos.js";
 import * as api from "./cliente.js";
 import { usarGrabadora } from "./grabadora.js";
 
@@ -230,6 +232,7 @@ export default function Chat() {
 
   return (
     <section aria-labelledby="titulo-pagina" className="max-w-3xl">
+      <Foto foto={FOTOS.caliGaleriaAlameda} prioridad proporcion="aspect-[16/7] md:aspect-[21/7]" tamanos="(min-width: 48rem) 48rem, 100vw" className="mb-6" />
       <h1 id="titulo-pagina">Registrarse por chat</h1>
       <p className="text-secundario">
         Escriba o envíe una nota de voz. Al final verá un resumen para revisar antes de guardar.

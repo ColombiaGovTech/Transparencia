@@ -34,9 +34,9 @@ Consulta en línea del 2026-12-12. Una referencia de comportamiento no autoriza 
 
 El logotipo es la palabra TRAZA en Ancízar Sans seminegrita, mayúsculas, espaciado de 0,06 em y sin símbolo. Su tamaño mínimo es 1,5 rem y el aire alrededor equivale a una altura de letra. Se presenta en tinta sobre blanco o gris claro; en el pie, en blanco sobre tinta. El nombre conserva una alternativa textual cuando enlace al inicio.
 
-Se propone el nombre Verde trazado para el color de marca #285653. Se reserva a enlaces y acciones principales sobre superficies claras. Los datos habituales usan grises; la alarma tiene un rojo propio, independiente de la marca. El carácter tecnológico sale de identificadores legibles, dígitos tabulares, separación precisa y procedencia visible. No se usa barra ni paleta de GOV.CO.
+El color de marca es el Azul trazado #0A5F8C, de la familia del acento cielo (decisión del 2026-12-13, que reemplaza al verde #285653). Se reserva a enlaces y acciones principales sobre superficies claras. Los datos habituales usan grises; la alarma tiene un rojo propio, independiente de la marca. El carácter tecnológico sale de identificadores legibles, dígitos tabulares, separación precisa y procedencia visible. No se usa barra ni paleta de GOV.CO.
 
-El observatorio puede abrir con una composición asimétrica de texto e imagen de datos. La interfaz privada abre con la tarea, paneles planos y listas o tablas. Se excluyen vidrio esmerilado, fotografías ambientales, degradados, brillos, violeta, índigo, destellos, semáforos y logos de hexágono u orbe. Una fila seleccionada tiene fondo hundido y seminegrita; ninguna caja ni fila recibe una barra lateral de color.
+El observatorio puede abrir con una composición asimétrica de texto e imagen de datos. La interfaz privada abre con la tarea, paneles planos y listas o tablas. Se excluyen vidrio esmerilado, fotografías de banco o generadas, degradados, brillos, violeta, índigo, destellos, semáforos y logos de hexágono u orbe. Una fila seleccionada tiene fondo hundido y seminegrita; ninguna caja ni fila recibe una barra lateral de color.
 
 ## Color y contraste medido
 
@@ -49,9 +49,9 @@ El observatorio puede abrir con una composición asimétrica de texto e imagen d
 | secundario | #555959 | Ayudas, fechas y procedencia |
 | regla | #D2D4D4 | Separadores decorativos, nunca único límite de un campo |
 | control | #747878 | Borde de campo y límite de botón secundario |
-| marca | #285653 | Enlace y botón principal |
-| marca-hover | #204744 | Acción principal bajo cursor |
-| marca-activa | #193B38 | Acción principal presionada |
+| marca | #0A5F8C | Enlace y botón principal |
+| marca-hover | #08557C | Acción principal bajo cursor |
+| marca-activa | #064263 | Acción principal presionada |
 | alarma | #A52A36 | Error, entrega observada o actualización fallida |
 | alarma-fondo | #FFF3F4 | Superficie de error |
 | cielo | #8FCDEF | Acento de superficie: punto de la marca, regla superior de tiras de cifras y de detalle, relleno de mapa. Nunca texto |
@@ -67,24 +67,24 @@ Cada par de texto y fondo permitido figura en la tabla siguiente. Los tokens de 
 |---|---|---|---|---|---|
 | Texto | tinta #171919 | panel #FFFFFF | 17,65 a 1 | 4,5 a 1 | Cumple |
 | Texto | secundario #555959 | panel #FFFFFF | 7,10 a 1 | 4,5 a 1 | Cumple |
-| Texto | marca #285653 | panel #FFFFFF | 8,25 a 1 | 4,5 a 1 | Cumple |
+| Texto | marca #0A5F8C | panel #FFFFFF | 6,93 a 1 | 4,5 a 1 | Cumple |
 | Texto | alarma #A52A36 | panel #FFFFFF | 7,04 a 1 | 4,5 a 1 | Cumple |
 | Texto | tinta #171919 | fondo #F2F2F2 | 15,77 a 1 | 4,5 a 1 | Cumple |
 | Texto | secundario #555959 | fondo #F2F2F2 | 6,34 a 1 | 4,5 a 1 | Cumple |
-| Texto | marca #285653 | fondo #F2F2F2 | 7,37 a 1 | 4,5 a 1 | Cumple |
+| Texto | marca #0A5F8C | fondo #F2F2F2 | 6,19 a 1 | 4,5 a 1 | Cumple |
 | Texto | alarma #A52A36 | fondo #F2F2F2 | 6,29 a 1 | 4,5 a 1 | Cumple |
 | Texto | tinta #171919 | hundido #E8E8E8 | 14,41 a 1 | 4,5 a 1 | Cumple |
 | Texto | secundario #555959 | hundido #E8E8E8 | 5,79 a 1 | 4,5 a 1 | Cumple |
-| Texto | marca #285653 | hundido #E8E8E8 | 6,73 a 1 | 4,5 a 1 | Cumple |
+| Texto | marca #0A5F8C | hundido #E8E8E8 | 5,66 a 1 | 4,5 a 1 | Cumple |
 | Texto | alarma #A52A36 | hundido #E8E8E8 | 5,74 a 1 | 4,5 a 1 | Cumple |
 | Texto | tinta #171919 | alarma-fondo #FFF3F4 | 16,29 a 1 | 4,5 a 1 | Cumple |
 | Texto | secundario #555959 | alarma-fondo #FFF3F4 | 6,55 a 1 | 4,5 a 1 | Cumple |
-| Texto | marca #285653 | alarma-fondo #FFF3F4 | 7,61 a 1 | 4,5 a 1 | Cumple |
+| Texto | marca #0A5F8C | alarma-fondo #FFF3F4 | 6,40 a 1 | 4,5 a 1 | Cumple |
 | Texto | alarma #A52A36 | alarma-fondo #FFF3F4 | 6,49 a 1 | 4,5 a 1 | Cumple |
 | Texto invertido | inverso #FFFFFF | tinta #171919 | 17,65 a 1 | 4,5 a 1 | Cumple |
-| Texto invertido | inverso #FFFFFF | marca #285653 | 8,25 a 1 | 4,5 a 1 | Cumple |
-| Texto invertido | inverso #FFFFFF | marca-hover #204744 | 10,26 a 1 | 4,5 a 1 | Cumple |
-| Texto invertido | inverso #FFFFFF | marca-activa #193B38 | 12,18 a 1 | 4,5 a 1 | Cumple |
+| Texto invertido | inverso #FFFFFF | marca #0A5F8C | 6,93 a 1 | 4,5 a 1 | Cumple |
+| Texto invertido | inverso #FFFFFF | marca-hover #08557C | 8,07 a 1 | 4,5 a 1 | Cumple |
+| Texto invertido | inverso #FFFFFF | marca-activa #064263 | 10,68 a 1 | 4,5 a 1 | Cumple |
 | Texto invertido | inverso #FFFFFF | secundario #555959 | 7,10 a 1 | 4,5 a 1 | Cumple |
 | Texto del pie | pie-secundario #C5C9C9 | tinta #171919 | 10,57 a 1 | 4,5 a 1 | Cumple |
 | Texto del pie | pie-marca #858989 | tinta #171919 | 4,99 a 1 | 4,5 a 1 | Cumple |
@@ -191,7 +191,7 @@ Prueba de teclado completa, foco siempre visible y sin quedar detrás de encabez
 
 La fuente de aceptación es #13, no un presupuesto distinto por equipo. Sus páginas HTML sin JavaScript tienen máximo 100 KB transferidos, incluyendo HTML, CSS, fuentes y QR. Se adopta 1 KB igual a 1.024 bytes, como en el cálculo del issue. Propuesta de reparto para el registro: HTML 24 KB, CSS 8 KB, fuente regular y seminegrita compartida hasta 30 KB, QR y otros SVG hasta 18 KB, margen 20 KB. La cursiva se omite del registro. Los bytes se miden con caché vacía; una fuente externa también cuenta.
 
-Las páginas con JavaScript respetan 130 KB de JavaScript y 170 KB totales de ruta crítica. #20 fija además 150.000 bytes comprimidos en la primera carga del observatorio sin teselas; se cumple el menor límite aplicable. Las teselas se miden aparte y no quedan fuera del tiempo de uso. Cargar solo ciudad activa y diferir cámara y mapas cuando no sean la tarea inicial. Las fuentes WOFF2 se sirven localmente con `font-display: swap` y licencia; sin paquetes de iconos, videos de fondo ni animaciones de entrada. Tokens no descarga fuentes ni librerías.
+Las páginas con JavaScript respetan 130 KB de JavaScript y 170 KB totales de ruta crítica. #20 fija además 150.000 bytes comprimidos en la primera carga del observatorio sin teselas; se cumple el menor límite aplicable. Las teselas se miden aparte y no quedan fuera del tiempo de uso. Cargar solo ciudad activa y diferir cámara y mapas cuando no sean la tarea inicial. Las fuentes WOFF2 se sirven localmente con `font-display: swap` y licencia; sin paquetes de iconos ni videos de fondo. Las fotografías se sirven en WebP a 800 y 1.600 px con `srcset` y carga diferida, salvo la que abre la pantalla; ninguna viaja en la primera carga del observatorio. Tokens no descarga fuentes ni librerías.
 
 Perfil #13: Android Chrome, 412 por 823 px, escala 1,75, CPU cuatro veces más lenta; red base de 150 ms y 1.638,4 Kbps, estrés de 400 ms y 400 Kbps. Mediana de tres ejecuciones: LCP máximo 2,5 s e INP máximo 200 ms en red base, primera carga utilizable en máximo 5 s y siguientes en 2 s bajo estrés. El PR anota herramienta, versión, comando, modelo Android real y sus resultados. La prueba de uso con tres personas ajenas al equipo que completan registro sin ayuda sigue siendo criterio de #13; una captura no la sustituye.
 
@@ -219,7 +219,8 @@ El dueño del producto autorizó estas decisiones el 2026-12-12. Su alcance es T
 | Mapa de calles y hexágonos | ADR 0009 fija Leaflet, OpenStreetMap y malla PostGIS; no se añade satélite ni otra librería por criterio visual |
 | Numeración 01. y etiquetas con píldora | Solo secuencias reales o etiquetas que orienten. El gris mantiene contraste de texto; no se reproduce el tono pálido del referente |
 | Gráficos Chartist | ADR 0009 fija barras y líneas SVG; su presentación se controla con estos tokens |
-| Acento azul cielo (2026-12-13) | Cuatro tokens cielo con contraste calculado, usados en detalles: punto de la marca, antetítulo, selección, regla superior de tiras de cifras, Confirmada por beneficiario, barras y clases del mapa. El rojo sigue reservado a la alarma y la marca verde a la acción principal. El fondo del mapa arranca en calles en gris, con selector de capas (fondo gris o a color y capas de datos); sin satélite, por ADR 0009 |
+| Acento azul cielo (2026-12-13) | Cuatro tokens cielo con contraste calculado, usados en detalles: punto de la marca, antetítulo, selección, regla superior de tiras de cifras, Confirmada por beneficiario, barras y clases del mapa. El rojo sigue reservado a la alarma y la marca azul a la acción principal. El fondo del mapa arranca en calles en gris, con selector de capas (fondo gris o a color y capas de datos); sin satélite, por ADR 0009 |
+| Vida de la interfaz (2026-12-13) | La acción principal pasa del verde #285653 al Azul trazado #0A5F8C, con estados #08557C y #064263. Entrada, registro por chat, Mi registro y las cabeceras de entidad y entregador llevan una fotografía real de comercio popular o calle de Cali, Pereira o Manizales, de Wikimedia Commons con licencia CC BY o CC BY-SA, con pie de qué, dónde, autor y licencia y su fila en `frontend/public/fotos/CREDITOS.md`; sin personas reconocibles en primer plano. Las cabeceras llevan la malla hexagonal en azul cielo como textura tenue, detrás del título y sin texto que dependa de ella. Movimiento admitido: fundido de la foto al cargar, entrada de la pantalla con desplazamiento de 6 px en 320 ms y botón que cede al presionarlo; todo se anula con reducción de movimiento |
 
 ## Compuerta antes de fusionar un PR de interfaz
 
@@ -248,7 +249,7 @@ Comprobación local del 2026-12-12 sobre la página estática. Las capturas fina
 | Objetivos táctiles | Acciones visibles habilitadas con al menos 44 por 44 px |
 | Teclado | Acordeón abre y cierra con Enter; enlace del error lleva el foco al campo |
 | Formulario sin JavaScript | Envío HTML nativo a la muestra comprobado; no hay API ni persistencia |
-| Reducción de movimiento | El indicador de carga queda fijo |
+| Reducción de movimiento | El indicador de carga queda fijo; la foto aparece sin fundido y la pantalla sin desplazamiento |
 | Tipografía | Ancízar cargada en pesos 400 y 600; diez dígitos de ancho idéntico con la compensación documentada |
 | Peso local | 68.458 bytes sin compresión para HTML, tokens y ambas fuentes, sin depender de red externa |
 | Contenido público | Revisión de rutas personales y referencias internas sin coincidencias; análisis de secretos sin hallazgos |

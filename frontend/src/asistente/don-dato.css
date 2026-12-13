@@ -198,8 +198,8 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.dd-primario { border: 1px solid var(--tr-marca, #285653); background: var(--tr-marca, #285653); color: var(--tr-inverso, #fff); }
-.dd-primario:hover { background: var(--tr-marca-hover, #204744); }
+.dd-primario { border: 1px solid var(--tr-marca, #0a5f8c); background: var(--tr-marca, #0a5f8c); color: var(--tr-inverso, #fff); }
+.dd-primario:hover { background: var(--tr-marca-hover, #08557c); }
 .dd-primario:disabled { opacity: 1; background: var(--tr-hundido, #e8e8e8); border-color: var(--tr-regla, #d2d4d4); color: var(--tr-secundario, #555959); cursor: not-allowed; }
 .dd-secundario,
 .dd-microfono { border: 1px solid var(--tr-cielo-tinta, #0b6a9a); background: var(--tr-panel, #fff); color: var(--tr-cielo-tinta, #0b6a9a); }
