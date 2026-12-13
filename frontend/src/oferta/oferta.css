@@ -21,4 +21,6 @@
 .of-pie { margin-top: auto; padding-top: 0.75rem; }
 .of-motivos { margin: 0; padding-left: 1.125rem; list-style: disc; font-size: var(--tr-tipo-xs, 0.875rem); }
 .of-filtros { display: grid; gap: 1rem; grid-template-columns: 1fr; align-items: end; }
-@media (min-width: 48rem) { .of-filtros { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 48rem) { .of-filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 72rem) { .of-filtros { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+.of-filtros-acciones { grid-column: 1 / -1; }
