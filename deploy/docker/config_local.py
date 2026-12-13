@@ -23,6 +23,8 @@ _MAPEO_CONVERSACION: tuple[tuple[str, str, str], ...] = (
     ("AZURE_SPEECH_REGION", "voz", "region"),
     ("TELEGRAM_BOT_TOKEN", "telegram", "bot_token"),
     ("TELEGRAM_WEBHOOK_SECRET", "telegram", "webhook_secret"),
+    ("WHATSAPP_VERIFY_TOKEN", "whatsapp", "verify_token"),
+    ("WHATSAPP_APP_SECRET", "whatsapp", "app_secret"),
 )
 
 
@@ -53,6 +55,9 @@ def generar_configuracion() -> tuple[Path, str]:
         ]
 
     conversacion = datos.setdefault("conversacion", {})
+    canal_env = os.environ.get("TRAZA_CANAL_MENSAJERIA", "").strip().lower()
+    if canal_env:
+        conversacion["canal_mensajeria"] = canal_env
     for env_var, seccion, clave in _MAPEO_CONVERSACION:
         valor = os.environ.get(env_var, "").strip()
         if valor:

@@ -1,16 +1,19 @@
-"""Pruebas de adaptadores reales de conversación (#23, #97): Azure AI Speech, Anthropic y Telegram.
+"""Pruebas de adaptadores reales de conversación (#23, #97): Azure AI Speech, Anthropic, Telegram y WhatsApp.
 
 Usan un transporte inyectado en memoria (sin llamadas de red reales) para validar:
 - URL de región (`eastus2`) e idioma (`es-CO`) en Azure AI Speech (ADR 0005).
 - Extracción JSON estructurada y reporte de `inference_geo` en Anthropic (ADR 0011).
 - Apagado automático si falta llave o es llave de ejemplo (ADR 0003).
-- Verificación `X-Telegram-Bot-Api-Secret-Token`, extracción de texto y notas de voz,
-  descarga de audio en memoria, `sendMessage`, idempotencia por `update_id` y webhook HTTP
-  de Telegram Bot API (ADR 0004, ADR 0014).
+- Selección de canal de mensajería por configuración (`conversacion.canal_mensajeria`)
+  manteniendo WhatsApp apagado por defecto y reactivable sin tocar código (ADR 0004, ADR 0014).
+- Contrato común de ambos adaptadores (`AdaptadorTelegram` y `AdaptadorWhatsApp`) sobre el
+  mismo motor conversacional: verificación de webhook, extracción normalizada, turnos e idempotencia.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from typing import Any
 
@@ -18,7 +21,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.modulos.conversacion import capacidades, configuracion, proveedores, rutas, telegram
+from app.modulos.conversacion import (
+    canal_mensajeria,
+    capacidades,
+    configuracion,
+    proveedores,
+    rutas,
+    telegram,
+    whatsapp,
+)
 
 
 def test_transcriptor_azure_speech_envia_a_eastus2_y_devuelve_texto():
@@ -141,9 +152,161 @@ def test_telegram_enviar_mensaje_descargar_audio_y_apagado_sin_token():
     assert audio.startswith(b"OggS")
 
 
+def test_whatsapp_verifica_firma_hmac_sha256_y_extrae_mensajes():
+    secreto = "secreto-webhook-ficticio"
+    payload = {
+        "entry": [
+            {
+                "changes": [
+                    {
+                        "value": {
+                            "messages": [
+                                {"id": "wamid.123", "from": "573105550101", "type": "text", "text": {"body": "Hola TRAZA"}},
+                                {"id": "wamid.124", "from": "573105550101", "type": "image"},
+                            ]
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    crudo = json.dumps(payload).encode("utf-8")
+    firma = "sha256=" + hmac.new(secreto.encode("utf-8"), crudo, hashlib.sha256).hexdigest()
+
+    assert whatsapp.verificar_firma(crudo, firma, secreto) is True
+    assert whatsapp.verificar_firma(crudo, "sha256=0000", secreto) is False
+    assert whatsapp.verificar_firma(crudo, None, secreto) is False
+
+    msgs = whatsapp.extraer_mensajes(payload)
+    assert len(msgs) == 1
+    assert msgs[0].message_id == "wamid.123"
+    assert msgs[0].texto == "Hola TRAZA"
+
+
+def test_seleccion_de_canal_por_configuracion_mantiene_whatsapp_apagado_en_telegram(monkeypatch: pytest.MonkeyPatch):
+    rutas._SESIONES_MENSAJERIA.clear()
+    rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
+    cliente = TestClient(app)
+
+    # Con canal_mensajeria=telegram (vigente), WhatsApp responde 503 incluso si tuviera credenciales.
+    monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: "telegram")
+    monkeypatch.setattr(
+        whatsapp,
+        "configuracion_whatsapp",
+        lambda: {"verify_token": "verify-ok", "app_secret": "secreto-wa-ok"},
+    )
+    assert cliente.get("/api/conversacion/whatsapp/webhook", params={"hub.mode": "subscribe", "hub.verify_token": "verify-ok", "hub.challenge": "abc"}).status_code == 503
+    assert cliente.post("/api/conversacion/whatsapp/webhook", json={"entry": []}).status_code == 503
+
+    # Al cambiar canal_mensajeria=whatsapp en configuración (sin tocar código), WhatsApp se activa y Telegram se apaga.
+    monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: "whatsapp")
+    monkeypatch.setattr(
+        telegram,
+        "configuracion_telegram",
+        lambda: telegram.ConfiguracionTelegram(bot_token="123456:token-ok", webhook_secret="sec-ok"),
+    )
+    assert cliente.post("/api/conversacion/telegram/webhook", json={"update_id": 1}).status_code == 503
+
+    r_verify = cliente.get(
+        "/api/conversacion/whatsapp/webhook",
+        params={"hub.mode": "subscribe", "hub.verify_token": "verify-ok", "hub.challenge": "reto-42"},
+    )
+    assert r_verify.status_code == 200
+    assert r_verify.text == "reto-42"
+
+
+@pytest.mark.parametrize("canal", ["telegram", "whatsapp"])
+def test_ambos_adaptadores_cumplen_el_mismo_contrato_sobre_el_motor(
+    canal: str, monkeypatch: pytest.MonkeyPatch
+):
+    """Telegram y WhatsApp implementan AdaptadorMensajeria y producen el mismo flujo en el motor (#97)."""
+    rutas._SESIONES_MENSAJERIA.clear()
+    rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
+    monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: canal)
+    enviados: list[tuple[str, str]] = []
+
+    if canal == "telegram":
+        cfg_tg = telegram.ConfiguracionTelegram(bot_token="123456:token-contrato", webhook_secret="sec-contrato")
+        adaptador: canal_mensajeria.AdaptadorMensajeria = telegram.AdaptadorTelegram(config=cfg_tg)
+        monkeypatch.setattr(
+            telegram,
+            "enviar_mensaje",
+            lambda chat_id, texto, **kwargs: (enviados.append((str(chat_id), texto)), {"message_id": len(enviados)})[1],
+        )
+        payload_1: dict[str, Any] = {"update_id": 5001, "message": {"chat": {"id": 445566}, "text": "/start"}}
+        payload_2: dict[str, Any] = {"update_id": 5002, "message": {"chat": {"id": 445566}, "text": "Ana Ficticia"}}
+        cuerpo_1 = json.dumps(payload_1).encode("utf-8")
+        cabeceras_ok = {"X-Telegram-Bot-Api-Secret-Token": cfg_tg.webhook_secret}
+        cabeceras_mal = {"X-Telegram-Bot-Api-Secret-Token": "invalido"}
+        id_1, id_2 = "5001", "5002"
+    else:
+        secreto_wa = "secreto-wa-contrato"
+        adaptador = whatsapp.AdaptadorWhatsApp(config={"verify_token": "vt-ok", "app_secret": secreto_wa})
+
+        def _evento_wa(mid: str, texto: str) -> dict[str, Any]:
+            return {
+                "entry": [
+                    {
+                        "changes": [
+                            {
+                                "value": {
+                                    "messages": [
+                                        {"id": mid, "from": "573990000044", "type": "text", "text": {"body": texto}}
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                ]
+            }
+
+        payload_1 = _evento_wa("wamid.5001", "Hola")
+        payload_2 = _evento_wa("wamid.5002", "Ana Ficticia")
+        cuerpo_1 = json.dumps(payload_1).encode("utf-8")
+        firma_1 = "sha256=" + hmac.new(secreto_wa.encode("utf-8"), cuerpo_1, hashlib.sha256).hexdigest()
+        cabeceras_ok = {"X-Hub-Signature-256": firma_1}
+        cabeceras_mal = {"X-Hub-Signature-256": "sha256=0000"}
+        id_1, id_2 = "wamid.5001", "wamid.5002"
+
+    assert isinstance(adaptador, canal_mensajeria.AdaptadorMensajeria)
+    assert adaptador.canal == canal
+    assert adaptador.activo_para_webhook() is True
+    assert adaptador.verificar_webhook(cuerpo_1, cabeceras_ok) is True
+    assert adaptador.verificar_webhook(cuerpo_1, cabeceras_mal) is False
+    assert adaptador.verificar_webhook(cuerpo_1, {}) is False
+
+    entrantes_1 = adaptador.extraer_entrantes(payload_1)
+    assert len(entrantes_1) == 1
+    assert entrantes_1[0].canal == canal
+    assert entrantes_1[0].id_evento == id_1
+
+    # Turno 1: abre conversación sobre el motor y genera respuesta de TRAZA.
+    res_1 = rutas.procesar_evento_de_adaptador(adaptador, payload_1, enviar=True)
+    assert len(res_1) == 1
+    assert res_1[0]["procesado"] is True
+    assert res_1[0]["canal"] == canal
+    assert res_1[0]["id_evento"] == id_1
+    assert res_1[0]["respuesta"]
+
+    # Reintento duplicado con el mismo id_evento: no reprocesa.
+    res_dup = rutas.procesar_evento_de_adaptador(adaptador, payload_1, enviar=True)
+    assert res_dup == [{"procesado": False, "motivo": "duplicado", "id_evento": id_1, "canal": canal}]
+
+    # Turno 2: avanza la misma conversación en el motor.
+    res_2 = rutas.procesar_evento_de_adaptador(adaptador, payload_2, enviar=True)
+    assert len(res_2) == 1
+    assert res_2[0]["procesado"] is True
+    assert res_2[0]["id_evento"] == id_2
+    assert res_2[0]["respuesta"]
+
+    if canal == "telegram":
+        assert len(enviados) == 2
+
+
 def test_webhook_telegram_http_503_403_200_e_idempotencia(monkeypatch: pytest.MonkeyPatch):
-    rutas._SESIONES_TELEGRAM.clear()
-    rutas._UPDATES_TELEGRAM_VISTOS.clear()
+    rutas._SESIONES_MENSAJERIA.clear()
+    rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
+    monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: "telegram")
     cliente = TestClient(app)
 
     monkeypatch.setattr(telegram, "configuracion_telegram", lambda: telegram.ConfiguracionTelegram())
@@ -179,7 +342,6 @@ def test_webhook_telegram_http_503_403_200_e_idempotencia(monkeypatch: pytest.Mo
     assert len(enviados) == 1
     assert enviados[0][0] == "778899"
 
-    # Reintento duplicado con el mismo update_id: no vuelve a procesar ni reenvía mensaje.
     r_dup = cliente.post(
         "/api/conversacion/telegram/webhook",
         json=update_1,
@@ -190,7 +352,6 @@ def test_webhook_telegram_http_503_403_200_e_idempotencia(monkeypatch: pytest.Mo
     assert r_dup.json()["motivo"] == "duplicado"
     assert len(enviados) == 1
 
-    # Segundo turno en el mismo chat.
     update_2 = {"update_id": 9002, "message": {"chat": {"id": 778899}, "text": "Ana Ficticia"}}
     r_ok_2 = cliente.post(
         "/api/conversacion/telegram/webhook",

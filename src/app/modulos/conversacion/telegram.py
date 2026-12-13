@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...nucleo import configuracion as _nucleo
+from . import canal_mensajeria
 from .capacidades import MAXIMO_BYTES_AUDIO
 
 TransporteHttp = Callable[[str, bytes | None, dict[str, str], float], tuple[int, bytes]]
@@ -54,7 +55,12 @@ class ConfiguracionTelegram:
     def polling_activo(self) -> bool:
         entorno_fn = getattr(_nucleo, "entorno", None)
         entorno = entorno_fn() if callable(entorno_fn) else ""
-        return self.activo and self.polling and entorno == "local"
+        return (
+            canal_mensajeria.canal_activo() == "telegram"
+            and self.activo
+            and self.polling
+            and entorno == "local"
+        )
 
 
 @dataclass(frozen=True)
@@ -268,3 +274,53 @@ def eliminar_webhook(
 ) -> None:
     """Desactiva un webhook previo antes de iniciar long polling local."""
     _llamar_api("deleteWebhook", {"drop_pending_updates": False}, config=config, transporte=transporte)
+
+
+class AdaptadorTelegram:
+    """Implementación de `AdaptadorMensajeria` para Telegram Bot API."""
+
+    canal = "telegram"
+
+    def __init__(self, config: ConfiguracionTelegram | None = None) -> None:
+        self._config_fija = config
+
+    def _cfg(self) -> ConfiguracionTelegram:
+        return self._config_fija if self._config_fija is not None else configuracion_telegram()
+
+    def activo_para_webhook(self) -> bool:
+        return canal_mensajeria.canal_activo() == self.canal and self._cfg().webhook_activo
+
+    def secreto_sesion(self) -> str:
+        return self._cfg().bot_token
+
+    def verificar_webhook(self, cuerpo: bytes, cabeceras: Mapping[str, str]) -> bool:
+        del cuerpo
+        secreto_recibido = None
+        for k, v in cabeceras.items():
+            if k.lower() == "x-telegram-bot-api-secret-token":
+                secreto_recibido = v
+                break
+        return verificar_secreto(secreto_recibido, self._cfg().webhook_secret)
+
+    def extraer_entrantes(self, payload: Mapping[str, Any]) -> list[canal_mensajeria.MensajeEntrante]:
+        msg = extraer_mensaje(payload)
+        if msg is None:
+            return []
+        return [
+            canal_mensajeria.MensajeEntrante(
+                canal=self.canal,
+                id_evento=str(msg.update_id),
+                remitente=msg.chat_id,
+                texto=msg.texto,
+                audio_id=msg.voice_file_id,
+                audio_mime=msg.voice_mime,
+                es_inicio=msg.texto.lower().startswith("/start"),
+            )
+        ]
+
+    def descargar_audio(self, audio_id: str) -> bytes:
+        return descargar_archivo_en_memoria(audio_id, config=self._cfg())
+
+    def enviar_respuesta(self, remitente: str, texto: str) -> bool:
+        enviar_mensaje(remitente, texto, config=self._cfg())
+        return True
