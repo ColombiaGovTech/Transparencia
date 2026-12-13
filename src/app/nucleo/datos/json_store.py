@@ -278,6 +278,19 @@ class SesionJson(SesionBase):
         ciudadanas = [f for f in self._a._tablas["organizacion"].values() if f["tipo"] == "ciudadania" and f["anulado_en"] is None]
         return min(ciudadanas, key=lambda f: (f["creado_en"], f["id"]))["id"] if ciudadanas else None
 
+    def existe_beneficiario_ciudadano(self, seudonimos: Sequence[bytes]) -> bool:
+        """Emula traza.beneficiario_ciudadano_por_documento: solo responde sí o no."""
+        ciudadana = self.organizacion_ciudadana()
+        if ciudadana is None or not seudonimos:
+            return False
+        buscados = {base64.b64encode(s).decode("ascii") for s in seudonimos}
+        return any(
+            b["anulado_en"] is None
+            and b["organizacion_id"] == ciudadana
+            and b.get("seudonimo_documento") in buscados
+            for b in self._a._tablas["beneficiario"].values()
+        )
+
     def solicitud_por_numero_y_telefono(
         self, numero: str, indices: Sequence[bytes]
     ) -> tuple[str, str] | None:

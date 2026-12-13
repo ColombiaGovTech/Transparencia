@@ -241,6 +241,7 @@ REALES = {
     "identidad": {  # reales desde el #12: los datos personales del beneficiario y las concesiones
         "obtener_organizacion", "emitir_enlace_de_acceso", "aviso_vigente", "crear_beneficiario",
         "buscar_beneficiario_por_documento", "buscar_beneficiario_por_telefono", "consultar_contacto",
+        "existe_beneficiario_ciudadano_por_documento",  # duplicados del registro ciudadano
         # Concesiones de lectura entre entidades (#12, CA-26): reales, leen y escriben sus tablas.
         "conceder_lectura", "listar_concesiones", "anular_concesion",
         "listar_padron_concedido", "obtener_beneficiario_concedido", "listar_organizaciones_receptoras",

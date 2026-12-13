@@ -53,32 +53,59 @@ ETIQUETAS = {
 }
 
 PREGUNTAS = {
-    "nombre": "¿Cuál es su nombre completo?",
+    "nombre": "¿Cómo se llama usted?",
     "nombre_negocio": "¿Cómo se llama su negocio?",
-    "ciudad": "¿En qué ciudad está su negocio: Cali, Pereira o Manizales?",
+    "ciudad": "¿En qué ciudad está su negocio? Puede ser Cali, Pereira o Manizales.",
     "barrio": "¿En qué barrio está su negocio?",
-    "direccion": "¿Cuál es la dirección del negocio?",
-    "afectaciones": "¿Qué le pasó a su negocio con el sismo? Puede decir varias cosas.",
-    "telefono": "¿A qué número de celular lo podemos contactar?",
-    "clave": "Cree una clave de 6 dígitos para entrar después a TRAZA. Escríbala en el campo de clave.",
-    "clave_confirmacion": "Escriba de nuevo la clave de 6 dígitos para confirmarla.",
-    "tipo_documento": "Escriba el tipo de documento: CC, CE, TI, PA o PPT.",
-    "numero_documento": "Escriba el número de documento, solo los dígitos.",
+    "direccion": "¿Cuál es la dirección de su negocio?",
+    "afectaciones": "¿Qué le pasó a su negocio con el sismo? Puede contar varias cosas.",
+    "telefono": "¿A qué número de celular podemos contactarlo?",
+    "clave": "Cree una clave de 6 dígitos para entrar después a TRAZA. Escríbala solo con números.",
+    "clave_confirmacion": "Escriba otra vez la misma clave de 6 dígitos.",
+    "tipo_documento": "¿Qué tipo de documento tiene? Escriba CC, CE, TI, PA o PPT.",
+    "numero_documento": "Escriba el número de su documento, solo los dígitos.",
 }
 
+# Estilo EASD100: comunicación cercana, clara y directa. Frases cortas, una idea por
+# frase, segunda persona formal, sin tecnicismos y sin culpar a la persona.
 MENSAJE_SENSIBLE_RETIRADO = (
-    "Por seguridad, su documento o su clave no se toman de un mensaje libre: se los pediremos en un paso aparte."
+    "Por su seguridad, el documento y la clave no se toman de un mensaje suelto. "
+    "Se los pediré en un paso aparte."
 )
-MENSAJE_EXTRACCION_CAIDA = "El asistente no respondió. Seguimos campo por campo; lo que ya nos contó se conserva."
+MENSAJE_EXTRACCION_CAIDA = (
+    "No pudimos usar el asistente en este momento. No se preocupe: seguimos paso a paso "
+    "y lo que ya nos contó no se pierde."
+)
 MENSAJE_BIENVENIDA_IA = (
-    "Cuéntenos de su negocio con sus palabras: su nombre, cómo se llama el negocio, en qué ciudad y barrio "
-    "está, la dirección y qué le pasó con el sismo."
+    "Cuéntenos con sus palabras qué pasó con su negocio. Puede incluir su nombre, el nombre del negocio, "
+    "la ciudad, el barrio, la dirección y qué le pasó con el sismo. Si prefiere, vamos paso a paso."
 )
-MENSAJE_RESUMEN_FINAL = "Revise sus datos. Escriba confirmar si todo está bien, o corrija lo que haga falta."
-MENSAJE_PEDIR_TRATAMIENTO = "Para guardar su registro necesitamos que acepte el aviso de tratamiento de datos. Responda sí para aceptarlo."
-MENSAJE_SIN_GUARDAR = "No guardamos nada. Puede corregir sus datos o confirmar cuando quiera."
-MENSAJE_AVISO_PENDIENTE = "Antes de seguir, responda sí o no al aviso."
-MENSAJE_CORREGIR_SIN_IA = "Para corregir, escriba el campo y el valor, por ejemplo: ciudad Pereira."
+MENSAJE_RESUMEN_FINAL = (
+    "Revise sus datos con calma. Si todo está bien, escriba «confirmar». "
+    "Si algo no está bien, dígame qué quiere cambiar."
+)
+MENSAJE_TRATAMIENTO_CLARO = (
+    "Antes de guardar, queremos ser claros con usted:\n"
+    "• Usamos sus datos solo para gestionar su apoyo después del sismo.\n"
+    "• Su documento no se guarda completo: guardamos un código que no permite devolverlo a su número.\n"
+    "• Su teléfono se guarda protegido y nunca se publica.\n"
+    "• El observatorio público solo muestra cifras por zona, sin nombres ni datos personales.\n"
+    "• Usted decide. Si dice que no, no guardamos su registro."
+)
+MENSAJE_PEDIR_TRATAMIENTO = (
+    "¿Está de acuerdo con que guardemos sus datos para gestionar su apoyo? "
+    "Responda «sí» si está de acuerdo, o «no» si prefiere no guardarlos."
+)
+MENSAJE_SIN_GUARDAR = (
+    "Entendido. No guardamos nada. Sus respuestas siguen aquí, sin guardar. "
+    "Si cambia de opinión, escriba «confirmar» cuando quiera."
+)
+MENSAJE_AVISO_PENDIENTE = (
+    "Para continuar necesitamos su respuesta. Escriba «sí» si acepta, o «no» si no acepta."
+)
+MENSAJE_CORREGIR_SIN_IA = (
+    "Para corregir un dato, escriba el nombre del campo y el nuevo valor. Por ejemplo: «ciudad Pereira»."
+)
 
 
 @dataclass(frozen=True)
@@ -98,23 +125,28 @@ def ahora() -> str:
 
 
 def texto_del_aviso_previo(voz: Proveedor, extraccion: Proveedor, *, voz_activa: bool, extraccion_activa: bool) -> str:
-    """El aviso previo sale de los proveedores y las regiones configurados (CA-8)."""
+    """El aviso previo sale de los proveedores y las regiones configurados (CA-8).
+
+    Se escribe en estilo EASD100: primero el beneficio, luego qué pasa con los datos,
+    después la salida fácil y al final una pregunta con dos respuestas claras.
+    """
     partes = []
     if extraccion_activa:
         partes.append(
-            f"Lo que usted escriba, y la transcripción de sus audios, se envía a {extraccion.proveedor}, "
-            f"que lo procesa en {extraccion.pais}, para proponer los datos de su registro."
+            f"Para ayudarle a llenar su registro, lo que usted escriba se envía a {extraccion.proveedor}, "
+            f"que lo procesa en {extraccion.pais}."
         )
     if voz_activa:
         partes.append(
-            f"Si envía audio, la voz se envía a {voz.proveedor}, que la procesa en {voz.pais}. TRAZA no guarda el audio."
+            f"Si nos envía una nota de voz, el audio se envía a {voz.proveedor}, que lo procesa en {voz.pais}. "
+            "TRAZA no guarda el audio."
         )
     else:
         partes.append("Este chat no recibe audio por ahora: puede escribir.")
     partes.append("Su documento, su teléfono y su clave no se envían a ningún asistente.")
-    partes.append("Siempre puede escribir campo por campo sin usar asistentes.")
+    partes.append("Si prefiere, puede escribir campo por campo, sin usar asistentes.")
     if extraccion_activa or voz_activa:
-        partes.append("¿Acepta? Responda sí o no.")
+        partes.append("¿Quiere que le ayudemos así? Responda «sí» o «no».")
     return " ".join(partes)
 
 
@@ -219,7 +251,7 @@ def recibir_texto(estado: dict[str, Any], texto: str, ctx: Contexto) -> dict[str
     agregar(estado, "comerciante", _mensaje_del_comerciante(pendiente if fase == FASE_RECOGIENDO else None, texto))
 
     if fase == FASE_CONFIRMADO:
-        agregar(estado, "traza", "Su registro ya quedó guardado.")
+        agregar(estado, "traza", "Su registro ya está guardado. Gracias por confiar en TRAZA.")
         return estado
     if fase == FASE_AVISO:
         if interpretar.es_aceptacion(texto) or interpretar.es_negacion(texto):
@@ -236,7 +268,8 @@ def recibir_texto(estado: dict[str, Any], texto: str, ctx: Contexto) -> dict[str
     if fase == FASE_RESUMEN and interpretar.es_afirmacion(texto):
         estado["fase"] = FASE_TRATAMIENTO
         aviso = ctx.catalogo.get("aviso_tratamiento", {}).get("texto", "")
-        agregar(estado, "traza", f"{aviso} {MENSAJE_PEDIR_TRATAMIENTO}".strip())
+        mensaje = f"{MENSAJE_TRATAMIENTO_CLARO}\n\nEste es el aviso completo:\n{aviso}\n\n{MENSAJE_PEDIR_TRATAMIENTO}"
+        agregar(estado, "traza", mensaje.strip())
         return estado
 
     corrigiendo = fase == FASE_RESUMEN

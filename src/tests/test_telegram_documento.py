@@ -48,6 +48,42 @@ def test_telegram_pide_el_documento_y_lo_recibe_en_un_solo_mensaje(monkeypatch: 
     assert "código QR es" in cierre
 
 
+def test_telegram_no_duplica_si_cambia_el_nombre_pero_no_el_documento(monkeypatch: pytest.MonkeyPatch):
+    """Misma cédula y mismo celular en otra conversación: no se crea un segundo registro."""
+    rutas._SESIONES_MENSAJERIA.clear()
+    rutas._EVENTOS_MENSAJERIA_VISTOS.clear()
+    monkeypatch.setattr(canal_mensajeria, "canal_activo", lambda: "telegram")
+    cfg = telegram.ConfiguracionTelegram(bot_token="123456:token-duplicado", webhook_secret="secreto-duplicado")
+    monkeypatch.setattr(telegram, "configuracion_telegram", lambda: cfg)
+    monkeypatch.setattr(telegram, "enviar_mensaje", lambda chat_id, texto, **kwargs: {"message_id": 1})
+    cliente = TestClient(app)
+
+    def enviar(indice: int, chat: int, texto: str) -> str:
+        r = cliente.post(
+            "/api/conversacion/telegram/webhook",
+            json={"update_id": indice, "message": {"chat": {"id": chat}, "text": texto}},
+            headers={"X-Telegram-Bot-Api-Secret-Token": cfg.webhook_secret},
+        )
+        assert r.status_code == 200, r.text
+        return str(r.json().get("respuesta") or "")
+
+    def recorrer(base: int, chat: int, nombre: str) -> str:
+        enviar(base, chat, "/start")
+        respuestas = [
+            nombre, "Panadería La Niña", "Cali", "San Pedro (Centro)", "Calle 1 # 2-3",
+            "local destruido", "3001112233", "CC 555000111", "sí",
+        ]
+        for indice, texto in enumerate(respuestas, start=base + 1):
+            enviar(indice, chat, texto)
+        return enviar(base + 11, chat, "sí")
+
+    recorrer(12001, 100200, "Ana Ficticia")
+    cierre = recorrer(12021, 100201, "Otra Persona Distinta")
+
+    assert "Ya existe un registro con ese documento" in cierre
+    assert "Su código QR" not in cierre
+
+
 def test_barrio_acepta_el_nombre_sin_parentesis_y_el_alias():
     from app.modulos.conversacion import interpretar
     from app.modulos.registro import catalogos

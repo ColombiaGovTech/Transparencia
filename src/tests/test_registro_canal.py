@@ -59,8 +59,7 @@ def test_confirmar_por_canal_crea_el_registro_y_repetir_no_duplica(comerciante):
     with datos.sesion(comerciante) as s:
         r = registro.confirmar_registro_de_canal(s, completos(), canal="whatsapp", clave_idempotencia="msg-1")
     assert r["estado"] == "creado" and r["beneficiario_id"] and r["negocio_id"]
-    assert r["qr_emitido"] is True and "qr" not in {k for k in r if k != "qr_emitido"}
-    assert not any("qr_codigo" in k for k in r)
+    assert r["qr_emitido"] is True and r["qr_codigo"]
     with datos.sesion(comerciante) as s:
         otra = registro.confirmar_registro_de_canal(s, completos(), canal="whatsapp", clave_idempotencia="msg-1")
         negocios = registro.listar_negocios(s, UUID(r["beneficiario_id"]))

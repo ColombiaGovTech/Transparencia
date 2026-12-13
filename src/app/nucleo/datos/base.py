@@ -63,6 +63,14 @@ class SesionBase(ABC):
         """Id de la organización de tipo 'ciudadania', o None si la semilla no la trae."""
 
     @abstractmethod
+    def existe_beneficiario_ciudadano(self, seudonimos: Sequence[bytes]) -> bool:
+        """True si hay un beneficiario vigente en el registro ciudadano con alguno de esos seudónimos.
+
+        No depende de los claims: la usa el registro para no duplicar a la misma persona aunque
+        quien se registra no pueda ver el registro ciudadano. Solo responde sí o no.
+        """
+
+    @abstractmethod
     def solicitud_por_numero_y_telefono(
         self, numero: str, indices: Sequence[bytes]
     ) -> tuple[str, str] | None:
