@@ -3,50 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Demo de despliegue continuo para Colombia GovTech" />
-    <title>Colombia GovTech</title>
-    <link rel="stylesheet" href="/src/style.css" />
+    <meta name="description" content="TRAZA, Colombia GovTech: apoyo a comerciantes afectados por el sismo" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light" />
+    <title>TRAZA</title>
   </head>
   <body>
-    <main class="hero">
-      <p class="eyebrow">Colombia GovTech</p>
-      <h1>Hello World <span>Colombia GovTech</span></h1>
-      <p class="subtitle">
-        Sitio de demostración desplegado en Cloudflare Pages que consume la API
-        de la VPS a través de <code id="api-url">api.arkoiot.com</code>.
-      </p>
-
-      <p class="badge" id="environment">Entorno UI: <span>local</span></p>
-
-      <section class="api-card" aria-live="polite">
-        <header class="api-card__header">
-          <h2>Respuesta de la API</h2>
-          <span class="api-card__status" id="api-status">Cargando…</span>
-        </header>
-
-        <dl class="api-grid">
-          <div>
-            <dt>Greeting</dt>
-            <dd id="api-greeting">—</dd>
-          </div>
-          <div>
-            <dt>Ambiente API</dt>
-            <dd id="api-environment">—</dd>
-          </div>
-          <div>
-            <dt>Servicio</dt>
-            <dd id="api-service">—</dd>
-          </div>
-          <div>
-            <dt>Features</dt>
-            <dd><code id="api-features">—</code></dd>
-          </div>
-        </dl>
-
-        <p class="api-card__error" id="api-error" hidden></p>
-      </section>
-    </main>
-
+    <div id="app"></div>
+    <noscript>TRAZA necesita JavaScript para esta interfaz.</noscript>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
