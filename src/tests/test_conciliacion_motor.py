@@ -254,7 +254,7 @@ def test_el_telefono_solo_no_llega_a_muy_alta_ni_con_peso_alto() -> None:
 
 
 # Weights must keep document > phone > each support signal (ADR 0006).
-@pytest.mark.parametrize("cambios", [{"telefono": 0.95}, {"ubicacion": 0.6}, {"identificador_fuente": 0.5}])
+@pytest.mark.parametrize("cambios", [{"telefono": 1.0}, {"ubicacion": 0.6}, {"identificador_fuente": 0.5}])
 def test_los_pesos_respetan_el_orden_del_adr(cambios: dict[str, float]) -> None:
     with pytest.raises(ValueError):
         Pesos(**cambios)

@@ -18,7 +18,7 @@ from .similitud import normalizar_direccion, normalizar_texto, similitud_token_s
 
 # --- CONSTANTS ------------------------------------------------------------
 
-VERSION_DE_PARAMETROS = "2026-12-12.1"
+VERSION_DE_PARAMETROS = "2026-12-12.2"
 BANDA_MUY_ALTA = "muy alta"
 BANDA_MEDIA = "media"
 BANDA_BAJA = "baja"
@@ -66,9 +66,11 @@ class RegistroComparable:
 
 
 # System weights (0..1) for each kind of evidence, with the version saved next to every score.
+# The exact document weighs 1: it is the only evidence that settles identity by itself, and the puntaje module
+# takes this score as certainty (ADR 0007), so an exact pending match keeps counting as it did in the simulation.
 @dataclass(frozen=True)
 class Pesos:
-    documento: float = 0.90
+    documento: float = 1.0
     telefono: float = 0.50
     nombre_negocio: float = 0.55
     representante: float = 0.45
@@ -234,6 +236,16 @@ def pares_candidatos(registros: Iterable[RegistroComparable]) -> list[tuple[Regi
         vistos.update(combinations(posiciones, 2))
     # 2. Same order as the input, and never two entities or a record with itself.
     return [(vigentes[i], vigentes[j]) for i, j in sorted(vistos) if _pueden_compararse(vigentes[i], vigentes[j])]
+
+
+# True when two records are candidates for each other: same rule as `pares_candidatos`, checked for one pair only.
+def son_candidatos(a: RegistroComparable, b: RegistroComparable) -> bool:
+    if a.anulado or b.anulado or not _pueden_compararse(a, b):
+        return False
+    ciudad = normalizar_texto(a.ciudad)
+    if ciudad and ciudad == normalizar_texto(b.ciudad):
+        return True
+    return bool(a.seudonimo_documento) and a.seudonimo_documento == b.seudonimo_documento
 
 
 # Band for a score; without strong evidence it stays low, with only the phone it stops at the middle (CA-19, CL-4).
