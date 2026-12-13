@@ -50,7 +50,7 @@ export function ErrorDeCarga({ error, alReintentar, conservado = false }) {
   return (
     <div role="alert" className="border-t-2 border-alarma bg-alarma-fondo px-4 py-4">
       <p className="m-0 font-semibold text-alarma">{texto}</p>
-      {conservado && <p className="m-0 mt-1 text-sm">Se conserva la última consulta que sí cargó, atenuada abajo.</p>}
+      {conservado && <p className="m-0 mt-1 text-sm">Abajo sigue la última consulta que sí cargó.</p>}
       <Boton className="mt-3" onClick={alReintentar}>
         Reintentar
       </Boton>

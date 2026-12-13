@@ -33,6 +33,7 @@
   --font-*: initial;
   --font-sans: var(--tr-tipo);
 
+  --text-*: initial;
   --text-xs: var(--tr-tipo-xs);
   --text-xs--line-height: var(--tr-interlinea);
   --text-sm: var(--tr-tipo-sm);

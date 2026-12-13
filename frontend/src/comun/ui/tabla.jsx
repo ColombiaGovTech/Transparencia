@@ -61,7 +61,7 @@ export function DetalleDeRegistro({ abierto, alCambiar, titulo, codigo, registro
 export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, vacio, codigoDe, mostrarTitulo = true }) {
   const { estado, datos, error, consultadoEn, recargar } = usarConsulta(endpoint);
   const [orden, setOrden] = useState(null); // { clave, direccion: 1 | -1 }
-  const [seleccion, setSeleccion] = useState(null); // índice en `filas`
+  const [seleccion, setSeleccion] = useState(null); // id del registro (o su posición si no trae id)
   const [abierto, setAbierto] = useState(false);
   const origen = useRef(null); // el botón "Ver →" que abrió el detalle
   const filas = useMemo(() => (Array.isArray(datos?.datos) ? datos.datos : []), [datos]);
@@ -72,7 +72,13 @@ export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, va
     return [...conIndice].sort((a, b) => orden.direccion * comparar(a.fila[orden.clave], b.fila[orden.clave], col));
   }, [filas, orden, columnas]);
 
-  const registro = seleccion != null ? filas[seleccion] : null;
+  const claveDe = (fila, i) => fila.id ?? `#${i}`;
+  const registro = seleccion != null ? (filas.find((f, i) => claveDe(f, i) === seleccion) ?? null) : null;
+  const abrir = (fila, i, boton) => {
+    origen.current = boton;
+    setSeleccion(claveDe(fila, i));
+    setAbierto(true);
+  };
   const codigo = (fila) => (codigoDe ? codigoDe(fila) : fila?.id);
   const procedencia = textoDeProcedencia(endpoint, consultadoEn);
   const primera = consultadoEn === null;
@@ -86,7 +92,7 @@ export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, va
         <Vacio accion={<Boton variante="secundario" onClick={recargar}>Volver a consultar</Boton>}>{vacio}</Vacio>
       )}
       {filas.length > 0 && (
-        <div className={cn(estado === "cargando" && "opacity-60")}>
+        <div>
           <p className="m-0 mb-2 text-sm text-secundario">
             {formatearNumero(filas.length)} {filas.length === 1 ? "registro" : "registros"}
           </p>
@@ -123,9 +129,14 @@ export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, va
               <tbody>
                 {ordenadas.map(({ fila, i }) => {
                   const anulado = fila.anulado_en != null;
-                  const elegida = seleccion === i;
+                  const elegida = seleccion === claveDe(fila, i);
                   return (
-                    <tr key={fila.id ?? i} aria-current={elegida || undefined} className={cn("border-b border-regla hover:bg-hundido", elegida && "bg-hundido font-semibold")}>
+                    <tr
+                      key={claveDe(fila, i)}
+                      aria-current={elegida || undefined}
+                      className={cn("cursor-pointer border-b border-regla hover:bg-hundido", elegida && "bg-hundido font-semibold")}
+                      onClick={(e) => abrir(fila, i, e.currentTarget.querySelector("button[data-ver]"))}
+                    >
                       {columnas.map((c) => {
                         const texto = formatearValor(fila[c.clave], c);
                         return (
@@ -142,10 +153,10 @@ export function TablaDeDatos({ titulo, singular = titulo, endpoint, columnas, va
                           type="button"
                           className="min-h-11 cursor-pointer px-2 font-semibold underline underline-offset-4"
                           aria-label={`Ver el detalle: ${singular.toLowerCase()} ${codigo(fila) ?? ""}`.trim()}
+                          data-ver=""
                           onClick={(e) => {
-                            origen.current = e.currentTarget;
-                            setSeleccion(i);
-                            setAbierto(true);
+                            e.stopPropagation();
+                            abrir(fila, i, e.currentTarget);
                           }}
                         >
                           Ver →

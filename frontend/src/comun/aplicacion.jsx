@@ -10,6 +10,16 @@ import { cerrarSesion, sesionActual, tomarAviso } from "./sesion.js";
 import { Cargando, ErrorDeCarga } from "./ui/estado.jsx";
 
 const componentes = new Map(); // una sola versión perezosa por página
+
+// El aviso del último cierre forzado (por ejemplo, CL-2 del #14) se toma una vez y se guarda
+// aquí mientras se muestre la entrada: tomarlo durante el render lo perdería si React repinta
+// dos veces (StrictMode) o descarta un render.
+let avisoDeEntrada = null;
+function avisoParaLaEntrada() {
+  const nuevo = tomarAviso();
+  if (nuevo) avisoDeEntrada = nuevo;
+  return avisoDeEntrada;
+}
 function componenteDe(pagina) {
   if (!componentes.has(pagina)) componentes.set(pagina, lazy(pagina.cargar));
   return componentes.get(pagina);
@@ -56,20 +66,26 @@ export function Aplicacion({ areas }) {
     primera.current = false;
   }, [titulo, hash]);
 
+  // Cambia de pantalla sin esperar el hashchange: el repintado ya resuelve con la dirección nueva.
+  const irA = (nuevo) => {
+    window.history.pushState(null, "", nuevo);
+    setHash(nuevo);
+    setVersion((v) => v + 1);
+  };
+
   const salir = () => {
     cerrarSesion();
-    window.location.hash = "#/entrada";
-    setVersion((v) => v + 1);
+    irA("#/entrada");
   };
 
   let contenido;
   if (destino.tipo === "entrada") {
     contenido = (
       <Entrada
-        aviso={tomarAviso()}
+        aviso={avisoParaLaEntrada()}
         alEntrar={() => {
-          window.location.hash = "#/";
-          setVersion((v) => v + 1);
+          avisoDeEntrada = null;
+          irA("#/");
         }}
       />
     );

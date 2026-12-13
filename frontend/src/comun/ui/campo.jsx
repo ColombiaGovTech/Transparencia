@@ -5,7 +5,7 @@ import { useId } from "react";
 import { cn } from "./cn.js";
 
 const claseControl =
-  "min-h-11 w-full rounded-campo border border-control bg-panel px-3 text-base text-tinta aria-[invalid=true]:border-alarma read-only:bg-hundido";
+  "min-h-11 w-full rounded-campo border border-control bg-panel px-3 text-base text-tinta aria-[invalid=true]:border-alarma";
 
 export function Campo({ etiqueta, ayuda, error, children, className }) {
   const id = useId();
@@ -33,7 +33,7 @@ export function Campo({ etiqueta, ayuda, error, children, className }) {
 }
 
 export function Entrada({ className, ...props }) {
-  return <input className={cn(claseControl, className)} {...props} />;
+  return <input className={cn(claseControl, "read-only:bg-hundido", className)} {...props} />;
 }
 
 export function Seleccion({ className, children, ...props }) {

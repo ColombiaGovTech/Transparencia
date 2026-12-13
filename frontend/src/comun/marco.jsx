@@ -2,7 +2,7 @@
 // (si no es production) y la persona; navegación por área en un menú lateral plegable que recuerda
 // su estado (en celular es un cajón cerrado al llegar); y el contenido. La franja con el rótulo
 // está en TODAS las pantallas, también en la entrada y en lo público.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ENTORNO } from "./entorno.js";
 import { nombreDeRol } from "./roles.js";
 import { ROTULO } from "./sesion.js";
@@ -23,6 +23,36 @@ function leerPlegado() {
 
 export function Marco({ sesion, areas, actual, alSalir, children }) {
   const [plegado, setPlegado] = useState(() => (esEscritorio() ? leerPlegado() : true));
+  const [altoFranja, setAltoFranja] = useState(60);
+  const franja = useRef(null);
+  const botonMenu = useRef(null);
+  const menu = useRef(null);
+
+  // El cajón del celular arranca justo debajo de la franja, que cambia de alto según el ancho y
+  // según haya sesión: se mide en vez de suponerlo.
+  useEffect(() => {
+    const nodo = franja.current;
+    if (!nodo || typeof ResizeObserver === "undefined") return;
+    const medir = () => setAltoFranja(nodo.getBoundingClientRect().height);
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(nodo);
+    return () => observador.disconnect();
+  }, []);
+
+  // En celular, al abrir el cajón el foco entra en él y Esc lo cierra devolviendo el foco a Menú.
+  useEffect(() => {
+    if (plegado || esEscritorio()) return;
+    menu.current?.querySelector("a, button")?.focus();
+    const alTeclear = (e) => {
+      if (e.key === "Escape") {
+        setPlegado(true);
+        botonMenu.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", alTeclear);
+    return () => document.removeEventListener("keydown", alTeclear);
+  }, [plegado]);
 
   useEffect(() => {
     if (!esEscritorio()) setPlegado(true); // al cambiar de pantalla en celular, el cajón se cierra
@@ -45,8 +75,8 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
       <a href="#contenido" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-panel focus:p-3" onClick={(e) => { e.preventDefault(); document.getElementById("contenido")?.focus(); }}>
         Saltar al contenido
       </a>
-      <header className="franja sticky top-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-2 bg-tinta px-4 py-2 text-inverso">
-        <Boton variante="franja" aria-controls="menu" aria-expanded={!plegado} onClick={alternar}>
+      <header ref={franja} className="franja sticky top-0 z-30 flex flex-wrap items-center gap-x-4 gap-y-2 bg-tinta px-4 py-2 text-inverso">
+        <Boton ref={botonMenu} variante="franja" aria-controls="menu" aria-expanded={!plegado} onClick={alternar}>
           Menú
         </Boton>
         <span className="text-base font-semibold tracking-[0.2em]">TRAZA</span>
@@ -58,14 +88,16 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
           </span>
         )}
       </header>
-      <div className="flex min-h-[calc(100vh-3.75rem)]">
+      <div className="flex min-h-[calc(100vh-var(--alto-franja,3.75rem))]" style={{ "--alto-franja": `${altoFranja}px` }}>
         <nav
           id="menu"
+          ref={menu}
           aria-label="Áreas de trabajo"
+          style={{ "--alto-franja": `${altoFranja}px` }}
           hidden={plegado}
           className={cn(
             "w-72 shrink-0 border-r border-regla bg-panel p-4",
-            "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:mt-[3.75rem] max-md:w-[min(18rem,85vw)] max-md:overflow-y-auto max-md:border-tinta",
+            "max-md:fixed max-md:bottom-0 max-md:left-0 max-md:top-[var(--alto-franja)] max-md:z-40 max-md:w-[min(18rem,85vw)] max-md:overflow-y-auto max-md:border-tinta",
           )}
         >
           {areas.map((area) => (
