@@ -2,7 +2,7 @@
 
 TRAZA está funcional cuando el guion de Juan corre en modo estricto sin ninguna etapa simulada y el inventario de abajo queda vacío. Este tablero dice cuánto falta y en qué issue vive cada pieza. Es un corte con fecha: se regenera con los dos comandos del final.
 
-Corte: `main` en `6f0319a`, 12 de diciembre de 2026, 22:10 (Bogotá). Datos ficticios, backend JSON.
+Corte: `main` en `6613432`, 12 de diciembre de 2026, 22:10 (Bogotá). Datos ficticios, backend JSON.
 
 ## El guion tiene 10 etapas simuladas en 9 issues
 
@@ -11,7 +11,7 @@ Resultado de `TRAZA_GUION_ESTRICTO=1` sobre `src/tests/test_guion_demo.py`. Ya c
 | Etapa | Pasos del guion | Issue | Carril de la noche |
 |---|---|---|---|
 | beneficiario | 1. registro por chat | #12, #13, #23 | traza-identidad, traza-carril3, traza-carril4b |
-| qr | 2. QR del beneficiario | #24 | traza-carril3 |
+| qr | 2. QR del beneficiario (la tabla del QR opaco ya existe desde el #57) | #24 | traza-carril3 |
 | importacion | 3a. importación de la fundación | #15 | traza-carril4 |
 | conciliacion | 3b. señal y coincidencias, 3c. confirmación | #16 | traza-carril4 |
 | toma | 3b y 3d. una entidad toma el registro ciudadano | #12 | traza-identidad |
