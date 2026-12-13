@@ -129,6 +129,10 @@ jobs:
             echo "::error::Falta NGINX_SERVER_NAME para ${TARGET_ENV}."
             exit 1
           fi
+          if [ "$NGINX_LISTEN_PORT" != "443" ]; then
+            echo "::error::NGINX_LISTEN_PORT debe ser 443 para el TLS de origen; valor actual: ${NGINX_LISTEN_PORT}."
+            exit 1
+          fi
           echo "port=$PORT" >> "$GITHUB_OUTPUT"
           echo "domain=$DOMAIN" >> "$GITHUB_OUTPUT"
           echo "listen_port=$NGINX_LISTEN_PORT" >> "$GITHUB_OUTPUT"
