@@ -154,15 +154,17 @@ Secrets que la arquitectura necesita, por propósito. El nombre de cada uno se f
 
 ### Webhook de Telegram
 
+Telegram se habilita **solo en production**. La variable `CANAL_MENSAJERIA` del Environment decide el canal: `telegram` en production y `ninguno` en staging. Así el bot no recibe actualizaciones en staging aunque el token exista.
+
 El workflow manual `telegram-webhook.yml` registra, consulta o elimina el webhook del bot contra la API pública:
 
 ```text
 https://api.arkoiot.com/api/conversacion/telegram/webhook
 ```
 
-El secreto viaja como `secret_token` de `setWebhook` y la API lo valida en tiempo constante con `X-Telegram-Bot-Api-Secret-Token`. El token del bot nunca se imprime.
+La URL sale de la variable `TELEGRAM_WEBHOOK_URL` (o del campo `url` al ejecutar el workflow). El secreto viaja como `secret_token` de `setWebhook` y la API lo valida en tiempo constante con `X-Telegram-Bot-Api-Secret-Token`. El token del bot nunca se imprime.
 
-Telegram admite **un solo webhook por bot**. Si staging y production comparten el mismo `TELEGRAM_BOT_TOKEN`, solo el entorno registrado en último lugar recibe las actualizaciones; para probar los dos a la vez hacen falta dos bots de `@BotFather` y un token distinto por Environment. En local se usa long polling (`TELEGRAM_POLLING=true`) y no se registra webhook.
+Telegram admite **un solo webhook por bot**, por eso el workflow usa siempre el Environment `production`. En local se usa long polling (`TELEGRAM_POLLING=true`) y no se registra webhook.
 
 Las llaves versionadas conservan las versiones anteriores que hagan falta para leer los datos ya guardados. Rotar una llave exige volver a desplegar, porque el archivo se regenera en cada despliegue.
 
