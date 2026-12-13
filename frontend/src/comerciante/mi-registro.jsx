@@ -9,6 +9,7 @@ import { Aviso, Cargando, ErrorDeCarga, Procedencia, Vacio } from "../comun/ui/e
 import { EtiquetaEstado } from "../comun/ui/etiqueta-estado.jsx";
 import { formatearFecha, formatearFechaHora } from "../comun/formato.js";
 import { Encabezado } from "../comun/ui/encabezado.jsx";
+import { FOTOS } from "../comun/fotos.js";
 
 function claveIdem() {
   return typeof crypto !== "undefined" && crypto.randomUUID
@@ -124,6 +125,7 @@ export default function MiRegistro() {
     <div>
       <Encabezado
         titulo="Mi QR y mis apoyos"
+        foto={FOTOS.caliChontaduroBandeja}
         acciones={
           <Boton variante="secundario" onClick={cargar} disabled={cargando}>
             Actualizar

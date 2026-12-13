@@ -9,6 +9,7 @@ import { usarConsulta } from "../comun/usar-consulta.js";
 import { Cargando, ErrorDeCarga, Procedencia } from "../comun/ui/estado.jsx";
 import area from "./area.js";
 import { Encabezado } from "./encabezado.jsx";
+import { FOTOS } from "../comun/fotos.js";
 
 const RUTA = "/api/identidad/organizaciones";
 
@@ -23,7 +24,7 @@ export default function Inicio() {
 
   return (
     <section aria-labelledby="titulo-pagina">
-      {!datos || estado === "error" ? <Encabezado titulo="Inicio" /> : <Encabezado titulo={organizacion?.nombre ?? "Organización sin nombre registrado"} />}
+      <Encabezado titulo={!datos || estado === "error" ? "Inicio" : (organizacion?.nombre ?? "Organización sin nombre registrado")} foto={FOTOS.pereiraPlazaBolivar} />
       {estado === "cargando" && !datos && <Cargando mensaje="Cargando su organización…" />}
       {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} />}
       {datos && estado !== "error" && (

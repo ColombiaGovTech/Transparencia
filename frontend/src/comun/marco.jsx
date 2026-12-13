@@ -187,8 +187,10 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
             )
           )}
         </nav>
-        <main id="contenido" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 outline-none md:px-8">
-          {children}
+        <main id="contenido" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 outline-none md:px-10 md:py-8">
+          <div key={`${actual?.areaId}/${actual?.paginaId}`} className="aparece">
+            {children}
+          </div>
         </main>
       </div>
     </>

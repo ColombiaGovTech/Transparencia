@@ -12,9 +12,9 @@ export const AFECTACIONES = [
 ];
 
 export const PRIORIDADES = [
-  { valor: 1, titulo: "Prioridad 1", detalle: "20 % de zonas con mayor puntaje en la ciudad", relleno: "#285653", opacidad: 0.75 },
-  { valor: 2, titulo: "Prioridad 2", detalle: "siguiente 30 %", relleno: "#5f8a87", opacidad: 0.55 },
-  { valor: 3, titulo: "Prioridad 3", detalle: "el resto", relleno: "#b9cfcd", opacidad: 0.45 },
+  { valor: 1, titulo: "Prioridad 1", detalle: "20 % de zonas con mayor puntaje en la ciudad", relleno: "#0a5f8c", opacidad: 0.75 },
+  { valor: 2, titulo: "Prioridad 2", detalle: "siguiente 30 %", relleno: "#5b93b8", opacidad: 0.55 },
+  { valor: 3, titulo: "Prioridad 3", detalle: "el resto", relleno: "#c4dbea", opacidad: 0.5 },
 ];
 
 // Cuántas zonas hay por prioridad y, dentro de cada una, por afectación.
