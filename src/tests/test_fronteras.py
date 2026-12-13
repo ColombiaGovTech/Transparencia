@@ -237,9 +237,10 @@ def test_el_contrato_tiene_tipos_docstring_y_el_issue_que_lo_implementa(modulo):
 REALES = {
     "auditoria": None,  # todo el módulo
     "identidad": {"obtener_organizacion", "emitir_enlace_de_acceso"},
-    "registro": {  # reales desde el #39; los de canal, para el #23
+    "registro": {  # reales desde el #39; los de canal, para el #23; el QR, desde el #24
         "registrar_negocio", "listar_negocios", "conteos_por_zona",
         "campos_del_registro", "validar_registro", "confirmar_registro_de_canal",
+        "qr_vigente", "emitir_qr", "revocar_qr", "resolver_qr", "emitir_qr_al_registrar", "qr_del_comerciante",
     },
     "observatorio": {"listar_zonas", "obtener_zona"},
     "entregas": {  # reales desde el #18
