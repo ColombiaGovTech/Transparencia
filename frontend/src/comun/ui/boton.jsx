@@ -6,7 +6,7 @@ import { cva } from "class-variance-authority";
 import { cn } from "./cn.js";
 
 export const variantesDeBoton = cva(
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-pildora border px-5 text-sm font-semibold no-underline transition-[background-color,border-color,color,transform] duration-150 ease-salida active:scale-[0.97] cursor-pointer disabled:cursor-not-allowed disabled:border-regla disabled:bg-hundido disabled:text-secundario",
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-pildora border px-5 text-sm font-semibold no-underline transition-[background-color,border-color,color,transform] duration-150 ease-salida motion-safe:active:scale-[0.97] cursor-pointer disabled:cursor-not-allowed disabled:border-regla disabled:bg-hundido disabled:text-secundario",
   {
     variants: {
       variante: {

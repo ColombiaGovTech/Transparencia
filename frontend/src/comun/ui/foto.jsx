@@ -1,5 +1,6 @@
 // Fotografía real con su pie (lineamientos, "Fotografía"): qué, dónde, autor y licencia, con
-// enlace a la página de origen y a la licencia. Las fotos salen de comun/fotos.js.
+// enlace a la página de origen y a la licencia, y la indicación de que fue adaptada (reducida y
+// recortada), como piden las licencias CC BY y CC BY-SA. Las fotos salen de comun/fotos.js.
 // - `proporcion`: clase de Tailwind con el aspecto del recuadro (por defecto 16/9).
 // - `prioridad`: la foto que se ve al abrir la pantalla se pide de una vez; las demás, diferidas.
 // - `tamanos`: atributo `sizes`, para que el celular reciba la de 800 px.
@@ -36,6 +37,7 @@ export function Foto({ foto, proporcion = "aspect-[16/9]", prioridad = false, ta
       </div>
       <figcaption className={cn("mt-2 text-xs text-secundario", pieClassName)}>
         {foto.que}, {foto.donde}. Foto:{" "}
+        {foto.titulo && <>“{foto.titulo}”, </>}
         <a href={foto.origen} target="_blank" rel="noreferrer" className="text-secundario">
           {foto.autor}
         </a>
@@ -43,7 +45,7 @@ export function Foto({ foto, proporcion = "aspect-[16/9]", prioridad = false, ta
         <a href={foto.licenciaUrl} target="_blank" rel="noreferrer license" className="text-secundario">
           {foto.licencia}
         </a>
-        .
+        , adaptada.
       </figcaption>
     </figure>
   );

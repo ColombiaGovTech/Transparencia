@@ -1,6 +1,6 @@
 # Créditos de las fotografías
 
-Todas las fotografías de esta carpeta vienen de Wikimedia Commons y tienen licencia libre (CC BY o CC BY-SA). Se usan reducidas a 800 y 1.600 px de ancho y convertidas a WebP; no tienen otro cambio. Las que llevan licencia CC BY-SA se redistribuyen con la misma licencia. Licencia, autor y fecha se tomaron de los metadatos de cada archivo en Commons, consultados el 2026-12-13.
+Todas las fotografías de esta carpeta vienen de Wikimedia Commons y tienen licencia libre (CC BY o CC BY-SA). Se usan adaptadas: reducidas a 800 y 1.600 px de ancho, convertidas a WebP y recortadas al recuadro de cada pantalla; no tienen otro cambio. El pie de cada foto lo indica con la palabra adaptada. Las que llevan licencia CC BY-SA se redistribuyen con la misma licencia. Licencia, autor y fecha se tomaron de los metadatos de cada archivo en Commons, consultados el 2026-12-13.
 
 En la interfaz, cada foto lleva un pie con qué muestra, dónde, su autor y su licencia. Ninguna muestra una persona reconocible en primer plano.
 

@@ -24,7 +24,7 @@ export default function Inicio() {
 
   return (
     <section aria-labelledby="titulo-pagina">
-      {!datos || estado === "error" ? <Encabezado titulo="Inicio" foto={FOTOS.pereiraPlazaBolivar} /> : <Encabezado titulo={organizacion?.nombre ?? "Organización sin nombre registrado"} foto={FOTOS.pereiraPlazaBolivar} />}
+      <Encabezado titulo={!datos || estado === "error" ? "Inicio" : (organizacion?.nombre ?? "Organización sin nombre registrado")} foto={FOTOS.pereiraPlazaBolivar} />
       {estado === "cargando" && !datos && <Cargando mensaje="Cargando su organización…" />}
       {estado === "error" && <ErrorDeCarga error={error} alReintentar={recargar} />}
       {datos && estado !== "error" && (

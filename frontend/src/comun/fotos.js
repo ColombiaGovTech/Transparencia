@@ -1,7 +1,8 @@
 // Fotografías reales de comercio y calles de Cali, Pereira y Manizales, todas de Wikimedia Commons
 // con licencia CC BY o CC BY-SA. Cada una se sirve en WebP a 800 y 1.600 px desde public/fotos/ y
 // lleva su crédito completo en public/fotos/CREDITOS.md. El pie se arma con estos campos: qué,
-// dónde, autor y licencia; `posicion`, opcional, fija el encuadre del recorte (object-position).
+// dónde, autor y licencia; `titulo`, opcional, es el título de la obra cuando su licencia lo pide;
+// `posicion`, opcional, fija el encuadre del recorte (object-position).
 // Ninguna muestra una persona reconocible en primer plano.
 const BASE = `${import.meta.env?.BASE_URL ?? "/"}fotos/`;
 
@@ -60,6 +61,7 @@ export const FOTOS = {
     alt: "Plaza de Bolívar de Pereira con la escultura del Bolívar desnudo, la catedral y gente en la plaza.",
     que: "Plaza de Bolívar con el Bolívar desnudo y la catedral",
     donde: "Pereira",
+    titulo: "Plaza-bolivar",
     autor: "getruve",
     licencia: "CC BY 2.0",
     licenciaUrl: "https://creativecommons.org/licenses/by/2.0/",
