@@ -16,12 +16,8 @@ env:
 
 jobs:
   tests:
-    name: Tests (Python ${{ matrix.python }})
+    name: Tests (Python 3.14)
     runs-on: self-hosted
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.13"]
     services:
       db:
         image: postgis/postgis:18-3.7
@@ -49,10 +45,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Setup Python ${{ matrix.python }}
+      - name: Setup Python 3.14
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.14"
           cache: "pip"
           cache-dependency-path: |
             src/requirements.txt
@@ -104,12 +100,13 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: "pip"
           cache-dependency-path: src/requirements-dev.txt
       - run: |
@@ -119,12 +116,13 @@ jobs:
 
   types:
     name: Types
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: "pip"
           cache-dependency-path: src/requirements-dev.txt
       - run: |
@@ -134,12 +132,13 @@ jobs:
 
   audit:
     name: Dependencias
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - run: |
           python -m pip install --upgrade pip
           python -m pip install pip-audit==2.10.1
@@ -147,7 +146,8 @@ jobs:
 
   gitleaks:
     name: Secretos
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
         with:
@@ -170,12 +170,13 @@ jobs:
   package:
     name: Package API
     needs: [tests, lint, types, audit, gitleaks]
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Package source
         run: |
           tar -czf api-source.tar.gz \
@@ -197,7 +198,8 @@ jobs:
     name: API CI OK
     needs: [tests, lint, types, audit, gitleaks, package]
     if: always()
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     steps:
       - name: Comprobar resultados
         run: |

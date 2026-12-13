@@ -32,7 +32,8 @@ permissions:
 jobs:
   migraciones:
     name: Migraciones y esquema
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     env:
       GIT_DEFAULT_HASH: sha256
       PGPASSWORD: postgres_ci
@@ -64,7 +65,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.14"
           cache: "pip"
           cache-dependency-path: src/requirements-dev.txt
 

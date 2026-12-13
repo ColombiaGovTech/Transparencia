@@ -59,7 +59,7 @@ Otros hechos del repositorio que el cambio toca:
 
 | Archivo | Estado actual |
 |---|---|
-| `ci-api.yml` | Matriz Python 3.11/3.13; PostgreSQL con PostGIS; migraciones desde una base vacía; pruebas de contrato, RLS y esquema; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
+| `ci-api.yml` | Python 3.14; PostgreSQL con PostGIS; migraciones desde una base vacía; pruebas de contrato, RLS y esquema; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
 | `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; pruebas del esquema, RLS y migrador; `merge_group` |
 | `cd-api.yml` | Staging automático al terminar bien `ci-api.yml` sobre `main`; production manual con aprobación; artefacto del `run_id` indicado o del último CI exitoso de `main` |
 | `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS |
@@ -221,7 +221,7 @@ Contrastado con `.github/workflows`, `deploy/vps` y el README del repositorio el
 | Host de la API de staging | `cd-api.yml` usa `api.arkoiot.com,hackathon.arkoiot.com` como `server_name` de los dos entornos y Nginx separa staging por el `Origin` de la interfaz. El README indica que `staging.transparencia-1ih.pages.dev` lo sirve Cloudflare Pages y que sus peticiones no llegan a la VPS | Sin dato de un nombre de host propio de staging para la API. El estado objetivo lo necesita dentro de la zona de Cloudflare, con proxy activo y cubierto por el certificado de origen |
 | Modo TLS de Cloudflare para el dominio de la API | El README solo afirma que Cloudflare termina el TLS | Sin dato. Mientras el modo sea Flexible, el tramo hacia la VPS va sin cifrar; se cambia a Full (strict) cuando Nginx ya sirva el 443 |
 | Firewall del puerto 8000 | El README indica que el 8000 se abre en el firewall de Hetzner Cloud y que ufw está inactivo; `bootstrap-vps.sh` solo abre 80 y 443, y solo si ufw está activo | Sin dato de si el 8000 está restringido a los rangos de Cloudflare. Se confirman las reglas que existen hoy y se reemplazan por las del estado objetivo |
-| Capacidad, sistema operativo y arquitectura de la VPS | El repositorio no dice cuánta memoria y disco tiene, qué sistema operativo ni qué arquitectura, ni qué versión de `python3` trae | Sin dato. El CI prueba con Python 3.13 y se necesita 3.11 o superior en la VPS |
+| Capacidad, sistema operativo y arquitectura de la VPS | El repositorio no dice cuánta memoria y disco tiene, qué sistema operativo ni qué arquitectura, ni qué versión de `python3` trae | Sin dato. El CI prueba con Python 3.14 y se necesita 3.11 o superior en la VPS |
 | País y región de la VPS | El repositorio no los dice | Sin dato; el aviso de privacidad los incluye |
 | Reglas de la rama `main` | No están en los archivos del repositorio: se configuran en GitHub | La decisión del equipo es PR obligatorio, sin aprobación humana y con cola de merge; no se verificó en la configuración del repositorio |
 
