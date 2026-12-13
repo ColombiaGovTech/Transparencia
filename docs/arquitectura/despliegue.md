@@ -7,7 +7,7 @@ Estado real del despliegue en `main` (diciembre de 2026), estado objetivo de TRA
 | Pieza | Dónde | Cómo se despliega |
 |---|---|---|
 | Interfaz: observatorio público y áreas con sesión | Cloudflare Pages, rama `main` para production y rama `staging` para staging | `ci-frontend.yml` y `cd-frontend.yml`; el GeoJSON de las zonas y `public/_headers` viajan en el build. Interfaz y API se publican por separado: la API acepta como origen la interfaz de su entorno |
-| API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` (PostGIS, pruebas, lint, tipos, auditoría y gitleaks) y `cd-api.yml` (staging automático y production manual) |
+| API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` (pruebas de API, lint, tipos, auditoría y gitleaks) y `ci-db.yml` (PostGIS, migraciones y pruebas de base) |
 | Proceso trabajador | VPS: segunda unidad de systemd por entorno, con el mismo código | Pendiente en #49; el wrapper actual solo instala la API |
 | PostgreSQL con PostGIS | VPS: un clúster con una base por entorno, sin puerto público | Aprovisionamiento una sola vez; migraciones en el CD |
 | Nginx | VPS: puerto 443 con certificado de origen de Cloudflare; enruta por el `Origin` de la UI | `transparencia-deploy` |
@@ -59,8 +59,8 @@ Otros hechos del repositorio que el cambio toca:
 
 | Archivo | Estado actual |
 |---|---|
-| `ci-api.yml` | Python 3.14; PostgreSQL con PostGIS; migraciones desde una base vacía; pruebas de contrato, RLS y esquema; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
-| `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; pruebas del esquema, RLS y migrador; `merge_group` |
+| `ci-api.yml` | Python 3.14; subconjunto crítico que no toca PostgreSQL (`-m "ci_api and not postgres"`) en paralelo con `pytest-xdist`; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
+| `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; subconjunto crítico de PostgreSQL (`-m "ci_db and postgres"`) en un solo proceso; `merge_group` |
 | `cd-api.yml` | Staging automático al terminar bien `ci-api.yml` sobre `main`; production manual con aprobación; artefacto del `run_id` indicado o del último CI exitoso de `main` |
 | `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS |
 | `ci-frontend.yml` | Node 24, `npm ci`, `npm run build`, artefacto y `merge_group` |

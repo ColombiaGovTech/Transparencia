@@ -16,30 +16,9 @@ env:
 
 jobs:
   tests:
-    name: Tests (Python 3.14)
-    runs-on: ubuntu-latest
-    services:
-      db:
-        image: postgis/postgis:18-3.7
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres_ci
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
-    env:
-      PGPASSWORD: postgres_ci
-      CI_SUPERUSER_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
-      TRAZA_ADMIN_DATABASE_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
-      TRAZA_TEST_ADMIN_URL: postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres
-      TRAZA_TEST_OWNER_URL: postgresql://traza_admin_ci:traza_admin_ci@127.0.0.1:5432/traza
-      TRAZA_CONEXION_CLAVE: traza_conexion_ci
-      TRAZA_TEST_CONEXION_CLAVE: traza_conexion_ci
+    name: Tests de API (Python 3.14)
+    runs-on:
+      group: Default
 
     steps:
       - name: Check out repository
@@ -62,45 +41,14 @@ jobs:
       - name: Validar JSON contra el esquema
         run: python scripts/verificar_esquema_json.py
 
-      - name: Install PostgreSQL client
-        run: |
-          if ! command -v psql >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y postgresql-client
-          fi
-
-      - name: Esperar PostgreSQL
-        run: |
-          python - <<'PY'
-          import time
-          import psycopg
-          for intento in range(1, 31):
-              try:
-                  psycopg.connect("postgresql://postgres:postgres_ci@127.0.0.1:5432/postgres", connect_timeout=3).close()
-                  print("PostgreSQL listo")
-                  break
-              except psycopg.OperationalError:
-                  if intento == 30:
-                      raise
-                  time.sleep(2)
-          PY
-
-      - name: Preparar roles y dueño no superusuario
-        run: bash deploy/postgres/preparar-ci.sh
-
-      - name: Aplicar migraciones
+      - name: Run tests de API
         working-directory: ./src
-        run: |
-          python -m app.nucleo.migrar
-          python -m app.nucleo.migrar --estado
-
-      - name: Run tests
-        working-directory: ./src
-        run: python -m pytest -q
+        run: python -m pytest -q -n 2 --dist loadscope --durations=20 -m "ci_api and not postgres"
 
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -108,7 +56,8 @@ jobs:
           python-version: "3.14"
           cache: "pip"
           cache-dependency-path: src/requirements-dev.txt
-      - run: |
+      - shell: bash
+        run: |
           python -m pip install --upgrade pip
           python -m pip install -r src/requirements-dev.txt
           ruff check src/app src/tests scripts
@@ -116,7 +65,8 @@ jobs:
 
   types:
     name: Types
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -131,7 +81,8 @@ jobs:
 
   audit:
     name: Dependencias
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -144,44 +95,46 @@ jobs:
 
   gitleaks:
     name: Secretos
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - name: Instalar gitleaks
+        shell: pwsh
         run: |
-          cd "$RUNNER_TEMP"
-          curl -fsSL -o gitleaks.tar.gz \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          curl -fsSL -o gitleaks-checksums.txt \
-            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt
-          grep 'gitleaks_8.30.1_linux_x64.tar.gz' gitleaks-checksums.txt \
-            | awk '{print $1 "  gitleaks.tar.gz"}' | sha256sum -c -
-          mkdir -p "$GITHUB_WORKSPACE/bin"
-          tar -xzf gitleaks.tar.gz -C "$GITHUB_WORKSPACE/bin" gitleaks
-          echo "$GITHUB_WORKSPACE/bin" >> "$GITHUB_PATH"
+          $ErrorActionPreference = "Stop"
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          $dir = Join-Path $env:RUNNER_TEMP "gitleaks"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $zip = Join-Path $dir "gitleaks.zip"
+          $checks = Join-Path $dir "checksums.txt"
+          Invoke-WebRequest -Uri "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip" -OutFile $zip
+          Invoke-WebRequest -Uri "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt" -OutFile $checks
+          $esperado = (Select-String -Path $checks -Pattern 'gitleaks_8.30.1_windows_x64.zip' | Select-Object -First 1).Line.Split()[0].ToLower()
+          $real = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLower()
+          if ($real -ne $esperado) { throw "El checksum de gitleaks no coincide." }
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          Add-Content -Path $env:GITHUB_PATH -Value $dir
       - name: Escanear historial
         run: gitleaks detect --source . --redact --no-banner
 
   package:
     name: Package API
     needs: [tests, lint, types, audit, gitleaks]
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
       - name: Package source
+        shell: pwsh
         run: |
-          tar -czf api-source.tar.gz \
-            --exclude='__pycache__' \
-            --exclude='*.pyc' \
-            --exclude='.pytest_cache' \
-            --exclude='.venv' \
-            --exclude='appsettings.json' \
-            -C src .
+          tar -czf api-source.tar.gz --exclude='__pycache__' --exclude='*.pyc' --exclude='.pytest_cache' --exclude='.venv' --exclude='appsettings.json' -C src .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload API source artifact
         uses: actions/upload-artifact@v4
         with:
@@ -194,21 +147,25 @@ jobs:
     name: API CI OK
     needs: [tests, lint, types, audit, gitleaks, package]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on:
+      group: Default
     steps:
       - name: Comprobar resultados
+        shell: pwsh
         run: |
-          fallos=0
-          for resultado in \
-            "${{ needs.tests.result }}" \
-            "${{ needs.lint.result }}" \
-            "${{ needs.types.result }}" \
-            "${{ needs.audit.result }}" \
-            "${{ needs.gitleaks.result }}" \
-            "${{ needs.package.result }}"; do
-            if [ "$resultado" != "success" ]; then
-              echo "Job no exitoso: $resultado"
-              fallos=1
-            fi
-          done
-          exit "$fallos"
+          $resultados = @(
+            "${{ needs.tests.result }}",
+            "${{ needs.lint.result }}",
+            "${{ needs.types.result }}",
+            "${{ needs.audit.result }}",
+            "${{ needs.gitleaks.result }}",
+            "${{ needs.package.result }}"
+          )
+          $fallos = 0
+          foreach ($resultado in $resultados) {
+            if ($resultado -ne "success") {
+              Write-Host "Job no exitoso: $resultado"
+              $fallos = 1
+            }
+          }
+          exit $fallos

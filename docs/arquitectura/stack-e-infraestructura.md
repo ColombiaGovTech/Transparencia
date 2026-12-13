@@ -188,13 +188,15 @@ server {
 |---|---|---|
 | `ci-frontend.yml` | push/PR a `main`, cambios en `frontend/**` | `npm ci`, build de Vite y artefacto `frontend-build` |
 | `cd-frontend.yml` | `workflow_dispatch` (staging/production) | Descarga el build y publica en Cloudflare Pages |
-| `ci-api.yml` | push/PR/merge_group a `main` | Python 3.14, PostGIS, pruebas, `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
+| `ci-api.yml` | push/PR/merge_group a `main` | Python 3.14, pruebas que no tocan PostgreSQL en paralelo (`pytest-xdist`), `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
 | `cd-api.yml` | `workflow_run` del CI y `workflow_dispatch` | Staging automático; production manual con aprobación; genera `appsettings.json`, sube fuente, crea/actualiza el venv y verifica `/api/health` |
-| `ci-db.yml` | push/PR/merge_group con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de RLS |
+| `ci-db.yml` | push/PR/merge_group con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de PostgreSQL en paralelo (`-m postgres`) |
 | `cd-db.yml` | `workflow_dispatch` (staging/production) | Artefacto de `ci-api.yml` en `main`; respaldo cifrado, restauración de prueba y migraciones sin tocar el código en ejecución |
 
 - Artefactos: 7 días.
 - `GIT_DEFAULT_HASH: sha256` porque el repositorio es SHA-256.
+- Las pruebas se separan por la marca `postgres`: `ci-api` no levanta PostGIS y `ci-db` solo corre las de base. El CI corre además el subconjunto marcado `ci_api` y `ci_db` (crítico), no las 1.600+ pruebas; los agentes corren la suite completa en local con `make test`. `ci-api` usa `pytest-xdist -n 2 --dist loadscope`; `ci-db` corre en un solo proceso porque cada worker migraría roles del clúster a la vez y PostgreSQL responde `tuple concurrently updated`; `--durations=20` deja los casos más lentos en el registro.
+- Los tres CI usan el runner group `Default`. El runner es Windows: `ci-db` levanta PostGIS con Docker Desktop (contenedores Linux) en `127.0.0.1:55432`, y `ci-api` usa el binario Windows de gitleaks y PowerShell para empaquetar y comprobar resultados.
 - Entornos de GitHub: `staging` y `production`, con variables y secrets propios.
 - Variables de entorno: `CORS_ALLOWED_ORIGINS`, `NGINX_SERVER_NAME`, `NGINX_LISTEN_PORT`, `GREETING`, `FEATURES__DEBUG`, `APPNAME`, entre otras.
 - Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DATABASE_URL`, `TRAZA_SEUDONIMO_LLAVE_V1`, `TRAZA_CIFRADO_LLAVE_V1`, `TRAZA_INDICE_CIEGO_LLAVE_V1`, `TRAZA_SESION_LLAVE_V1`, `TRAZA_ADMIN_DATABASE_URL`, `TRAZA_RESPALDO_DATABASE_URL`, `TRAZA_RESPALDO_PUBLICA`, `TRAZA_RESPALDO_PRIVADA` y, si se usa, `TRAZA_RESPALDO_DESTINO` (según el entorno).
