@@ -163,6 +163,12 @@ def listar_negocios(sesion: Sesion, beneficiario_id: UUID) -> list[Fila]:
     return sesion.repo("registro").listar("negocio", filtros={"beneficiario_id": str(beneficiario_id)})
 
 
+def obtener_negocio(sesion: Sesion, negocio_id: UUID | str) -> Fila | None:
+    """Un negocio vigente visible para la sesión, o None. Lo usa oferta para el cruce por reglas (ADR 0016)."""
+    fila = sesion.repo("registro").obtener("negocio", negocio_id)
+    return None if fila is None or fila.get("anulado_en") is not None else fila
+
+
 # SIMULADO: lo reemplaza el issue #13
 def negocios_de_zona(sesion: Sesion, zona_codigo: str) -> list[Fila]:
     """Negocios vigentes de una zona que la sesión alcanza a ver, con los del registro ciudadano.

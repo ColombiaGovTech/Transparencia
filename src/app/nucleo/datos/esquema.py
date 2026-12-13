@@ -43,6 +43,9 @@ class Tabla:
     columnas: tuple[Columna, ...]
     pk: str = "id"
     chequeos: tuple[Callable[[Fila], str | None], ...] = ()
+    # Catálogo de datos públicos y no personales (con su fuente por fila): su archivo puede
+    # declarar ficticio=false. Toda otra tabla lleva solo datos ficticios.
+    publica: bool = False
 
     @property
     def por_nombre(self) -> dict[str, Columna]:
@@ -94,6 +97,19 @@ def _documento_con_version(fila: Fila) -> str | None:
         return "seudonimo_documento y version_llave van juntos o ninguno"
     return None
 
+
+def _fuente_web(fila: Fila) -> str | None:
+    if not str(fila.get("url_fuente") or "").startswith("https://") and not str(fila.get("url_fuente") or "").startswith("http://"):
+        return "url_fuente debe ser una dirección web"
+    return None
+
+
+_NIVELES_OFERTA = ("nacional", "departamental", "municipal", "sociedad_civil", "privado")
+_FOCOS_OFERTA = (
+    "credito", "dinero", "garantia", "especie", "punto_de_venta", "comercializacion",
+    "asistencia_tecnica", "formacion", "proteccion_social", "otro",
+)
+_FORMALIDADES = ("sin_registro", "rut", "registro_mercantil", "formal_con_empleados")
 
 _ESTADOS_ENTREGA = ("programada", "asignada", "en_camino", "reportada", "confirmada", "observada")
 
@@ -258,6 +274,56 @@ TABLAS: dict[str, Tabla] = {
             ),
             chequeos=(_anulacion_completa,),
         ),
+        Tabla(
+            # Catálogo de ofertas públicas de apoyo (ADR 0016). Dueño: oferta. Datos públicos y no
+            # personales, con fuente y fecha por fila. Lo lee toda sesión; nadie lo escribe desde la API.
+            "oferta", "oferta", "ofertas.json",
+            (
+                Columna("codigo", "text", obligatoria=True, no_vacio=True),
+                Columna("nombre", "text", obligatoria=True, no_vacio=True),
+                Columna("descripcion", "text"),
+                Columna("oferente", "text", obligatoria=True, no_vacio=True),
+                Columna("nivel", "text", obligatoria=True, valores=_NIVELES_OFERTA),
+                Columna("foco", "text", obligatoria=True, valores=_FOCOS_OFERTA),
+                Columna("monto_texto", "text"),
+                Columna("formalidad_minima", "text", obligatoria=True, valores=_FORMALIDADES),
+                Columna("tamanos", "text"),
+                Columna("sectores", "text", obligatoria=True, no_vacio=True),
+                Columna("poblaciones", "text"),
+                Columna("necesidades", "text"),
+                Columna("requisitos", "text"),
+                Columna("requiere_rud", "text", obligatoria=True, valores=("si", "no")),
+                Columna("canal_acceso", "text", obligatoria=True, no_vacio=True),
+                Columna("vinculo_sismo", "text", obligatoria=True, valores=("si", "no")),
+                Columna("estado", "text", obligatoria=True, valores=("publicada", "cerrada")),
+                Columna("verificacion", "text", obligatoria=True, valores=("verificada", "por_verificar")),
+                Columna("alcance", "text", obligatoria=True, no_vacio=True),
+                Columna("lugar", "text", obligatoria=True, no_vacio=True),
+                Columna("url_fuente", "text", obligatoria=True, no_vacio=True),
+                Columna("fecha_consulta", "date", obligatoria=True),
+                Columna("fecha_corte_fuente", "text"),
+                *_cola(),
+            ),
+            pk="codigo",
+            chequeos=(_anulacion_completa, _fuente_web),
+            publica=True,
+        ),
+        Tabla(
+            # Aviso de "posible elegible" que una persona de la entidad confirmó (ADR 0016): el cruce
+            # por reglas lo propone, quien opera la entidad lo confirma con su nombre. Dueño: oferta.
+            "aviso_oferta", "oferta", "avisos_oferta.json",
+            (
+                _id(),
+                _org(),
+                Columna("oferta_codigo", "text", obligatoria=True, referencia="oferta"),
+                Columna("negocio_id", "uuid", obligatoria=True, referencia="negocio"),
+                Columna("beneficiario_id", "uuid", obligatoria=True, referencia="beneficiario"),
+                Columna("motivos", "text", obligatoria=True, no_vacio=True),
+                Columna("confirmado_por", "uuid", obligatoria=True),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
     )
 }
 
@@ -278,6 +344,8 @@ INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
     "toma_registro": ("beneficiario_id", "tomado_por", "motivo"),
     # Un QR no se rota ni se reasigna en el sitio: se revoca y se crea otro (#24 CA-6).
     "identificador_qr": ("organizacion_id", "beneficiario_id", "codigo_hmac", "version_llave", "codigo_cifrado"),
+    # Un aviso confirmado no se edita: si estaba mal, se anula con motivo y se confirma otro.
+    "aviso_oferta": ("oferta_codigo", "negocio_id", "beneficiario_id", "motivos", "confirmado_por"),
 }
 
 # Combinaciones de columnas que no se repiten entre las filas vigentes (sin anular). En SQL es un
@@ -285,6 +353,7 @@ INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
 UNICOS_VIGENTES: dict[str, tuple[str, ...]] = {
     "toma_registro": ("organizacion_id", "beneficiario_id"),
     "identificador_qr": ("beneficiario_id",),  # un QR vigente por beneficiario
+    "aviso_oferta": ("organizacion_id", "oferta_codigo", "negocio_id"),  # un aviso vigente por oferta y negocio
 }
 
 

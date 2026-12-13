@@ -19,6 +19,9 @@ Reglas del esqueleto (cada módulo dueño las amplía con las suyas):
 - Un entregador ve su fila de entregador y las entregas que le asignaron, y cambia el
   estado de esas entregas (de asignada a en camino y de en camino a reportada), nada más.
 - Cualquier sesión autenticada lee las zonas; nadie las escribe desde la API.
+- Cualquier sesión con rol lee el catálogo de ofertas; nadie lo escribe desde la API.
+- Un aviso de oferta lo ve y lo confirma la entidad dueña, a nombre de quien confirma; el
+  comerciante ve los avisos de su propio negocio.
 - Sin claims no se ve ni se escribe nada.
 """
 
@@ -147,6 +150,10 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
     ),
     "zona": (lambda c, f, x: c.rol is not None, None),
     "identificador_qr": (_qr_del_comerciante, _qr_lo_escribe_el_comerciante),
+    # Catálogo público de ofertas (ADR 0016): lo lee toda sesión con rol; nadie lo escribe desde la API.
+    "oferta": (lambda c, f, x: c.rol is not None, None),
+    # Aviso confirmado: lo ve y lo escribe la entidad dueña; el comerciante ve los suyos, sin escribirlos.
+    "aviso_oferta": (lambda c, f, x: _de_entidad(c, f, x) or _del_comerciante(c, f, x), _de_entidad),
 }
 
 
@@ -169,6 +176,10 @@ EXIGIR_AL_INSERTAR: dict[str, Regla] = {
     "toma_registro": lambda c, f, x: (
         c.usuario_id is not None and f.get("tomado_por") == str(c.usuario_id)
         and f.get("anulado_por") is None and x.es_beneficiario_ciudadano(f.get("beneficiario_id"))
+    ),
+    # Un aviso lo confirma la persona que figura como confirmadora, y nace vigente (ADR 0016).
+    "aviso_oferta": lambda c, f, x: (
+        c.usuario_id is not None and f.get("confirmado_por") == str(c.usuario_id) and f.get("anulado_en") is None
     ),
     # Un QR nace vigente, para un beneficiario vigente y en la organización de ese beneficiario.
     "identificador_qr": lambda c, f, x: (
