@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -95,6 +96,21 @@ def _documento_con_version(fila: Fila) -> str | None:
     return None
 
 
+def _telefono_con_version(fila: Fila) -> str | None:
+    if (fila.get("telefono_indice_ciego") is None) != (fila.get("telefono_version_indice") is None):
+        return "telefono_indice_ciego y telefono_version_indice van juntos o ninguno"
+    return None
+
+
+def _hash_del_aviso(fila: Fila) -> str | None:
+    """El hash guardado es el SHA-256 del texto: una versión del aviso no se puede cambiar sin que se note."""
+    texto, guardado = fila.get("texto"), fila.get("hash_contenido")
+    if texto is None or guardado is None:
+        return None
+    calculado = base64.b64encode(hashlib.sha256(texto.encode("utf-8")).digest()).decode("ascii")
+    return None if calculado == guardado else "hash_contenido no corresponde al SHA-256 del texto"
+
+
 # Una concesión dura como máximo un año (366 días de margen para el año bisiesto).
 VIGENCIA_MAXIMA_CONCESION = timedelta(days=366)
 
@@ -151,6 +167,21 @@ TABLAS: dict[str, Tabla] = {
             chequeos=(_anulacion_completa,),
         ),
         Tabla(
+            # Versiones del aviso de tratamiento de datos. Una versión publicada no cambia:
+            # su hash prueba qué texto aceptó cada persona. La publica la migración o el
+            # administrador de la base, nunca la API.
+            "aviso_tratamiento", "identidad", "avisos_tratamiento.json",
+            (
+                Columna("version", "text", obligatoria=True, no_vacio=True),
+                Columna("texto", "text", obligatoria=True, no_vacio=True),
+                Columna("hash_contenido", "bytea", obligatoria=True, longitud_bytes=32),
+                Columna("vigente_desde", "timestamptz", obligatoria=True),
+                *_cola(),
+            ),
+            pk="version",
+            chequeos=(_anulacion_completa, _hash_del_aviso),
+        ),
+        Tabla(
             "beneficiario", "identidad", "beneficiarios.json",
             (
                 _id(),
@@ -159,6 +190,23 @@ TABLAS: dict[str, Tabla] = {
                 Columna("seudonimo_documento", "bytea", obligatoria=True, sensible=True, longitud_bytes=32),
                 Columna("version_llave", "smallint", obligatoria=True, sensible=True, minimo=1),
                 Columna("contacto_cifrado", "bytea", sensible=True),
+                *_cola(),
+                # Índice ciego del teléfono (llave `indice_ciego`, distinta de la del documento).
+                # Van al final porque la migración 0008 de identidad las agrega con ALTER TABLE.
+                Columna("telefono_indice_ciego", "bytea", sensible=True, longitud_bytes=32),
+                Columna("telefono_version_indice", "smallint", sensible=True, minimo=1),
+            ),
+            chequeos=(_anulacion_completa, _telefono_con_version),
+        ),
+        Tabla(
+            # Cuándo y qué versión del aviso aceptó cada beneficiario (CA-19). No cambia.
+            "aceptacion_aviso", "identidad", "aceptaciones_aviso.json",
+            (
+                _id(),
+                _org(),
+                Columna("beneficiario_id", "uuid", obligatoria=True, referencia="beneficiario"),
+                Columna("aviso_version", "text", obligatoria=True, referencia="aviso_tratamiento"),
+                Columna("aceptado_en", "timestamptz", obligatoria=True),
                 *_cola(),
             ),
             chequeos=(_anulacion_completa,),
@@ -304,6 +352,10 @@ INMUTABLES = ("creado_en", "anulado_en", "anulado_por", "anulado_motivo", "organ
 # quién la hizo y por qué, y solo se anula.
 INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
     "toma_registro": ("beneficiario_id", "tomado_por", "motivo"),
+    # Una versión publicada del aviso no cambia (su hash prueba qué texto aceptó cada persona), y una
+    # aceptación solo se anula.
+    "aviso_tratamiento": ("version", "texto", "hash_contenido", "vigente_desde"),
+    "aceptacion_aviso": ("beneficiario_id", "aviso_version", "aceptado_en"),
     # Una concesión conserva a quién, hasta cuándo, con qué alcance y quién la dio: solo se anula.
     "concesion": ("organizacion_receptora_id", "alcance", "creado_por", "vence_en"),
     # Un QR no se rota ni se reasigna en el sitio: se revoca y se crea otro (#24 CA-6).
@@ -314,6 +366,9 @@ INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
 # índice único parcial (WHERE anulado_en IS NULL); el almacén JSON lo emula.
 UNICOS_VIGENTES: dict[str, tuple[str, ...]] = {
     "toma_registro": ("organizacion_id", "beneficiario_id"),
+    # Una persona es un solo beneficiario por organización. Cubre también la carrera entre dos registros
+    # simultáneos del mismo documento, que la búsqueda previa no ve.
+    "beneficiario": ("organizacion_id", "seudonimo_documento"),
     "concesion": ("organizacion_id", "organizacion_receptora_id"),
     "identificador_qr": ("beneficiario_id",),  # un QR vigente por beneficiario
 }

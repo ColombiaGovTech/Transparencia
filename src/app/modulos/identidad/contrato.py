@@ -14,23 +14,26 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from ...nucleo import configuracion, eventos, seudonimo, simulacion
+from ...nucleo import configuracion, simulacion
 from ...nucleo import sesion as sesion_nucleo
 from ...nucleo.claims import ROL_ADMIN, ROL_COMERCIANTE, ROL_ENTIDAD, ROL_ENTREGADOR
 from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Conflicto, Fila, NoEncontrado, Prohibido, RegistroAnulado, Sesion, ValorInvalido
 from ...nucleo.sesion import EnlaceEmitido, EnlaceNoEmitido
+from . import beneficiarios
+from .beneficiarios import AvisoNoAceptado, TelefonoAmbiguo
 
 __all__ = [
     "ALCANCE_DATOS_PERSONALES",
+    "AvisoNoAceptado",
     "EnlaceEmitido",
     "EnlaceNoEmitido",
+    "TelefonoAmbiguo",
     "anular_concesion",
     "conceder_lectura",
     "listar_concesiones",
@@ -67,6 +70,18 @@ def emitir_enlace_de_acceso(sesion: Sesion, *, usuario_id: UUID) -> EnlaceEmitid
     condiciones. Queda en la auditoría en la misma transacción.
     """
     return sesion_nucleo.emitir_enlace(sesion, usuario_id)
+
+
+def aviso_vigente(sesion: Sesion) -> Fila:
+    """La versión del aviso de tratamiento de datos que se le muestra hoy a quien se registra.
+
+    Trae `version`, `texto` y `hash_contenido` (SHA-256 del texto, en base64). El registro muestra ese
+    texto y, al confirmar, pasa `version` a `crear_beneficiario`. Lanza `AvisoNoAceptado` si no hay
+    ninguna versión publicada.
+    """
+    return beneficiarios.aviso_vigente(sesion)
+
+
 
 
 def conceder_lectura(
@@ -209,7 +224,6 @@ def obtener_beneficiario_concedido(sesion: Sesion, beneficiario_id: UUID | str) 
     return fila
 
 
-# SIMULADO: lo reemplaza el issue #12
 def crear_beneficiario(
     sesion: Sesion,
     *,
@@ -217,89 +231,70 @@ def crear_beneficiario(
     numero_documento: str,
     contacto: Mapping[str, str],
     usuario_id: UUID | None = None,
+    aviso_version: str | None = None,
 ) -> Fila:
-    """Registra un beneficiario en la organización de la sesión.
+    """Registra un beneficiario en la organización de la sesión, con la aceptación del aviso (CA-19).
 
-    Guarda el seudónimo del documento (`nucleo.seudonimo`) y el contacto cifrado con
-    `campo="contacto_cifrado"`; el documento y el contacto nunca quedan en claro.
-    Publica `BeneficiarioRegistrado` en la misma transacción. Si la organización ya tiene
-    a esa persona, lanza `Conflicto`: un mismo documento es un solo beneficiario.
+    `aviso_version` es la versión del aviso de tratamiento de datos que la persona aceptó. Si no se
+    indica se toma `contacto["aviso_version"]` y, si tampoco está, la vigente: quien llama afirma que la
+    persona aceptó el texto que se le mostró, y la auditoría (`aviso.aceptado`) deja de dónde salió la
+    versión. Los canales con la persona presente (web, chat) pasan la versión que mostraron. Una versión
+    vacía o no publicada es `AvisoNoAceptado` y no se guarda nada.
 
-    Quien llama como comerciante se registra a sí mismo: el beneficiario queda con su
-    `usuario_id` y en la organización de registro ciudadano (`sesion.organizacion_ciudadana()`),
-    sin importar la organización de su sesión. Si pide a nombre de otro lanza `Prohibido`.
+    Guarda el seudónimo del documento (`nucleo.seudonimo`) con la versión de su llave, el contacto
+    cifrado con `campo="contacto_cifrado"` y, si trae `telefono`, su índice ciego; el documento y el
+    contacto nunca quedan en claro. Registra la aceptación (versión y fecha) y publica
+    `BeneficiarioRegistrado` en la misma transacción: quien llama no lo publica de nuevo. Si la
+    organización ya tiene a esa persona, lanza `Conflicto`: un mismo documento es un solo beneficiario.
+
+    Quien llama como comerciante se registra a sí mismo: el beneficiario queda con su `usuario_id` y en la
+    organización de registro ciudadano (`sesion.organizacion_ciudadana()`), con su membresía de
+    comerciante allí, sin importar la organización de su sesión. Si pide a nombre de otro lanza
+    `Prohibido`. Devuelve la fila con el seudónimo y el contacto cifrado: quien la reciba no la devuelve a
+    la API (`esquema.proyectar` los quita). Los errores de forma (documento, teléfono) son `ValorInvalido`.
     """
-    organizacion: str | None = None
-    if sesion.claims.rol == ROL_COMERCIANTE:
-        # Un comerciante se registra a sí mismo y queda en el registro ciudadano, no en el padrón
-        # de ninguna entidad; ninguna lo ve hasta que una lo toma (`tomar_registro`).
-        if sesion.claims.usuario_id is None or usuario_id not in (None, sesion.claims.usuario_id):
-            raise Prohibido("Un comerciante solo registra su propia cuenta.")
-        usuario_id = sesion.claims.usuario_id
-        organizacion = sesion.organizacion_ciudadana()
-        if organizacion is None:
-            raise NoEncontrado("No existe la organización de registro ciudadano.")
-    if buscar_beneficiario_por_documento(sesion, tipo_documento, numero_documento) is not None:
-        raise Conflicto("Esa persona ya está en el padrón de la organización.")
-    sello, version = seudonimo.seudonimo_documento(tipo_documento, numero_documento)
-    id_fila = str(uuid4())
-    cuerpo = json.dumps(dict(contacto), ensure_ascii=False, sort_keys=True)
-    valores: dict[str, Any] = {
-        "id": id_fila,
-        "usuario_id": None if usuario_id is None else str(usuario_id),
-        "seudonimo_documento": sello,
-        "version_llave": version,
-        "contacto_cifrado": seudonimo.cifrar_campo(
-            cuerpo, tabla="beneficiario", campo="contacto_cifrado", id_fila=id_fila
-        ),
-    }
-    if organizacion is not None:
-        valores["organizacion_id"] = organizacion
-    fila = sesion.repo("identidad").insertar("beneficiario", valores)
-    if organizacion is not None:
-        _dar_membresia_ciudadana(sesion, usuario_id, organizacion)
-    eventos.publicar(
-        eventos.BeneficiarioRegistrado(beneficiario_id=UUID(id_fila), organizacion_id=UUID(fila["organizacion_id"])),
-        sesion,
+    return beneficiarios.crear_beneficiario(
+        sesion, tipo_documento=tipo_documento, numero_documento=numero_documento,
+        contacto=contacto, usuario_id=usuario_id, aviso_version=aviso_version,
     )
-    return fila
 
 
-def _dar_membresia_ciudadana(sesion: Sesion, usuario_id: UUID, ciudadana: str) -> None:
-    """Membresía de comerciante en el registro ciudadano para quien se registra por su cuenta.
-
-    Sin ella no tendría organización con la que iniciar sesión, y la entidad que lo tome no podría
-    emitirle su enlace de acceso (`tomar_registro` la pasa a esa entidad). Quien ya tiene una
-    membresía vigente, en la organización que sea, conserva esa. El nombre es genérico a propósito:
-    el nombre de la persona va solo en su contacto cifrado.
-    """
-    repo = sesion.repo("identidad")
-    if repo.listar("usuario_organizacion", filtros={"usuario_id": str(usuario_id)}):
-        return
-    repo.insertar("usuario_organizacion", {
-        "usuario_id": str(usuario_id), "organizacion_id": ciudadana, "rol": "comerciante",
-        "nombre_visible": "Comerciante del registro ciudadano",
-    })
-
-
-# SIMULADO: lo reemplaza el issue #12
 def buscar_beneficiario_por_documento(
     sesion: Sesion, tipo_documento: str, numero_documento: str
 ) -> Fila | None:
     """Busca por seudónimo con cada versión de llave configurada (`seudonimos_candidatos`).
 
-    Solo en el padrón propio: que otra entidad le haya concedido su lectura no hace que una persona
-    de ese padrón cuente como ya registrada aquí.
+    Cada seudónimo se compara con la llave de la versión que guarda (CL-6). Si el beneficiario guarda
+    una versión anterior a la activa y quien busca puede escribirlo (quien opera su organización o el
+    propio comerciante), el seudónimo se recalcula con la llave vigente. Solo ve lo que la sesión puede
+    ver; con dos filas visibles, primero la de su organización. Solo en el padrón propio: que otra
+    entidad le haya concedido su lectura no hace que una persona de ese padrón cuente como ya registrada aquí.
     """
-    repo = sesion.repo("identidad")
-    for sello, _ in seudonimo.seudonimos_candidatos(tipo_documento, numero_documento):
-        encontrados = [
-            f for f in repo.listar("beneficiario", filtros={"seudonimo_documento": sello})
-            if not sesion_nucleo.solo_por_concesion(sesion, f)
-        ]
-        if encontrados:
-            return encontrados[0]
-    return None
+    return beneficiarios.buscar_beneficiario_por_documento(sesion, tipo_documento, numero_documento)
+
+
+def buscar_beneficiario_por_telefono(sesion: Sesion, telefono: str) -> Fila | None:
+    """Busca por el índice ciego del teléfono, sin descifrar ningún contacto.
+
+    Si más de un beneficiario visible comparte el teléfono lanza `TelefonoAmbiguo`: quien llama pide otro
+    dato en vez de escoger uno.
+    """
+    return beneficiarios.buscar_beneficiario_por_telefono(sesion, telefono)
+
+
+def consultar_contacto(sesion: Sesion, beneficiario_id: UUID | str) -> dict[str, Any]:
+    """El contacto descifrado de un beneficiario, solo para quien la matriz de acceso lo permite.
+
+    Comerciante: el suyo. Operador, administrador y consulta: el de su organización y, mientras dure
+    una concesión de lectura (CA-26), el del padrón concedido, con motivo `concesion` en la bitácora.
+    Entregador y visitante: nada (`Prohibido`). Un beneficiario inexistente, ajeno o anulado da el mismo
+    `NoEncontrado`.
+    Cada consulta queda en la auditoría (quién, qué beneficiario por id interno, cuándo) sin copiar el
+    dato; si la entrada no se puede escribir, no se devuelve nada. Es la vía de las personas; el único
+    otro lugar que descifra el contacto es `emitir_enlace_de_acceso`, que lo hace por el mismo punto
+    (`nucleo.contacto`) y deja la misma entrada, con `motivo: enlace_de_acceso`.
+    """
+    return beneficiarios.consultar_contacto(sesion, beneficiario_id)
 
 
 # SIMULADO: lo reemplaza el issue #12

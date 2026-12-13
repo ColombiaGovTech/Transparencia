@@ -60,7 +60,6 @@ import base64
 import binascii
 import hashlib
 import hmac
-import json
 import logging
 import secrets
 import threading
@@ -76,7 +75,7 @@ from fastapi import HTTPException, Request, Response
 from starlette.concurrency import run_in_threadpool
 
 from ..config import allowed_origins
-from . import configuracion, credenciales, datos, limite, seudonimo
+from . import configuracion, contacto, credenciales, datos, limite, seudonimo
 from .claims import ROL_COMERCIANTE, SIN_CLAIMS, Claims
 from .datos.protocolo import Fila, Sesion, SesionAcceso
 
@@ -445,7 +444,8 @@ def _telefono_registrado(s: Sesion, usuario_id: str) -> str | None:
 
     Se lee con los claims de quien emite, sin el padrón de otra entidad que le haya concedido su
     lectura: ese no se descifra por esta vía. Exactamente un beneficiario vigente de esa persona,
-    con teléfono; si no, None.
+    con teléfono; si no, None. El descifrado pasa por `contacto.leer_contacto`, así que cada lectura
+    del teléfono deja su entrada de auditoría de consulta de dato personal (CA-14), además de la del enlace.
     """
     filas = [
         f for f in s.repo("identidad").listar("beneficiario", filtros={"usuario_id": usuario_id})
@@ -453,13 +453,8 @@ def _telefono_registrado(s: Sesion, usuario_id: str) -> str | None:
     ]
     if len(filas) != 1 or not filas[0].get("contacto_cifrado"):
         return None
-    fila = filas[0]
     try:
-        claro = seudonimo.descifrar_campo(
-            base64.b64decode(fila["contacto_cifrado"]), tabla="beneficiario", campo="contacto_cifrado",
-            id_fila=fila["id"],
-        )
-        telefono = json.loads(claro).get("telefono")
+        telefono = contacto.leer_contacto(s, filas[0], motivo="enlace_de_acceso").get("telefono")
     except (ValueError, TypeError, AttributeError, binascii.Error):
         return None
     return telefono if isinstance(telefono, str) and telefono.strip() else None

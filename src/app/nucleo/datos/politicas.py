@@ -22,7 +22,12 @@ Reglas del esqueleto (cada módulo dueño las amplía con las suyas):
   dos organizaciones, la crea y la anula el de la dueña, y sus términos no se editan.
 - Un entregador ve su fila de entregador y las entregas que le asignaron, y cambia el
   estado de esas entregas (de asignada a en camino y de en camino a reportada), nada más.
-- Cualquier sesión autenticada lee las zonas; nadie las escribe desde la API.
+- Cualquier sesión autenticada lee las zonas y las versiones del aviso de tratamiento de datos;
+  nadie las escribe desde la API.
+- La aceptación del aviso la lee quien ve al beneficiario (la entidad de su organización, la que
+  tomó el registro ciudadano o el propio comerciante) y la escribe quien opera la organización del
+  beneficiario o, en el registro ciudadano, el propio comerciante. Solo se anula, no se cambia.
+- El comerciante recalcula el seudónimo de su documento cuando sube la versión de la llave, y nada más.
 - Sin claims no se ve ni se escribe nada.
 """
 
@@ -96,7 +101,7 @@ def _toma_de_la_entidad(c: Claims, f: Fila, x: Contexto) -> bool:
 
 
 def _del_comerciante(c: Claims, f: Fila, x: Contexto) -> bool:
-    """El negocio cuyo beneficiario es el comerciante de la sesión."""
+    """La fila (negocio o aceptación del aviso) cuyo beneficiario es el comerciante de la sesión."""
     return (
         c.rol == ROL_COMERCIANTE and c.usuario_id is not None
         and f.get("beneficiario_id") in x.beneficiarios_del_usuario(str(c.usuario_id))
@@ -108,6 +113,28 @@ def _qr_del_comerciante(c: Claims, f: Fila, x: Contexto) -> bool:
     return (
         c.rol == ROL_COMERCIANTE and c.usuario_id is not None
         and f.get("beneficiario_id") in x.beneficiarios_del_usuario(str(c.usuario_id))
+    )
+
+
+def _aceptacion_tomada(c: Claims, f: Fila, x: Contexto) -> bool:
+    """La aceptación de un registro ciudadano que la entidad tomó: la ve con el resto del registro."""
+    return (
+        c.es_de_entidad and c.organizacion_id is not None
+        and x.es_registro_ciudadano(f.get("organizacion_id"))
+        and f.get("beneficiario_id") in x.registros_tomados(str(c.organizacion_id))
+    )
+
+
+def _acepta_por_un_beneficiario_de_su_organizacion(c: Claims, f: Fila, x: Contexto) -> bool:
+    """Quien opera la organización registra la aceptación de un beneficiario de esa misma organización.
+
+    Quien anula queda como quien anuló (como en `_toma_de_la_entidad`).
+    """
+    return (
+        c.opera_su_organizacion
+        and f.get("organizacion_id") == str(c.organizacion_id)
+        and x.organizacion_del_beneficiario_vigente(str(f.get("beneficiario_id"))) == f.get("organizacion_id")
+        and (f.get("anulado_por") is None or f.get("anulado_por") == str(c.usuario_id))
     )
 
 
@@ -158,6 +185,11 @@ POLITICAS: dict[str, tuple[Regla, Regla | None]] = {
     ),
     "entregador": (lambda c, f, x: _org(c, f) or _propio(c, f), _admin_de_la_organizacion),
     "toma_registro": (_de_entidad, _toma_de_la_entidad),
+    "aviso_tratamiento": (lambda c, f, x: c.rol is not None, None),
+    "aceptacion_aviso": (
+        lambda c, f, x: _de_entidad(c, f, x) or _del_comerciante(c, f, x) or _aceptacion_tomada(c, f, x),
+        _acepta_por_un_beneficiario_de_su_organizacion,
+    ),
     "beneficiario": (
         lambda c, f, x: (
             _org(c, f) or (c.rol == ROL_COMERCIANTE and _propio(c, f))
@@ -193,6 +225,11 @@ INSERTAR_ADEMAS: dict[str, Regla] = {
     # El comerciante crea su propio beneficiario y sus negocios en el registro ciudadano.
     "beneficiario": lambda c, f, x: c.rol == ROL_COMERCIANTE and _propio(c, f) and x.es_registro_ciudadano(f.get("organizacion_id")),
     "negocio": lambda c, f, x: _del_comerciante(c, f, x) and x.es_registro_ciudadano(f.get("organizacion_id")),
+    # ...y la aceptación del aviso de ese beneficiario, en la misma organización que el beneficiario.
+    "aceptacion_aviso": lambda c, f, x: (
+        _del_comerciante(c, f, x) and x.es_registro_ciudadano(f.get("organizacion_id"))
+        and x.organizacion_del_beneficiario_vigente(str(f.get("beneficiario_id"))) == f.get("organizacion_id")
+    ),
     # ...y su membresía de comerciante en el registro ciudadano, que pasará a la entidad que lo tome.
     "usuario_organizacion": lambda c, f, x: (
         c.rol == ROL_COMERCIANTE and _propio(c, f) and f.get("rol") == "comerciante"
@@ -235,8 +272,23 @@ def _entrega_del_entregador(c: Claims, antigua: Fila, nueva: Fila, x: Contexto) 
     return nueva["estado"] == antigua["estado"] or (antigua["estado"], nueva["estado"]) in _AVANCE_DEL_ENTREGADOR
 
 
+def _beneficiario_recalcula_su_seudonimo(c: Claims, antigua: Fila, nueva: Fila, x: Contexto) -> bool:
+    """El comerciante recalcula el seudónimo de su documento con una llave más nueva, sin tocar otra columna.
+
+    Cambian las dos columnas juntas: subir solo la versión sin cambiar el seudónimo no es un recálculo.
+    Es el recálculo de CL-6: lo hace quien acaba de presentar su documento. En SQL, política y disparador.
+    """
+    if c.rol != ROL_COMERCIANTE or not (_propio(c, antigua) and _propio(c, nueva)):
+        return False
+    columnas = ("seudonimo_documento", "version_llave")
+    if {k: v for k, v in nueva.items() if k not in columnas} != {k: v for k, v in antigua.items() if k not in columnas}:
+        return False
+    return nueva["version_llave"] > antigua["version_llave"] and nueva["seudonimo_documento"] != antigua["seudonimo_documento"]
+
+
 ACTUALIZAR_ADEMAS: dict[str, Callable[[Claims, Fila, Fila, Contexto], bool]] = {
     "entrega": _entrega_del_entregador,
+    "beneficiario": _beneficiario_recalcula_su_seudonimo,
 }
 
 

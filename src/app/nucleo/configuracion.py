@@ -135,6 +135,31 @@ def _validar_llaves(
     return ejemplos
 
 
+def _llaves_repetidas(config: dict[str, Any]) -> list[str]:
+    """Rutas de las llaves cuyo valor se repite en otro bloque.
+
+    Cada bloque cumple una función: el índice ciego del teléfono con la llave del documento se
+    podría cruzar con el seudónimo (CA-17), y la de cifrado o la de sesión no deben servir de
+    HMAC para nada más. Solo se informan nombres de claves, nunca valores.
+    """
+    vistas: dict[bytes, str] = {}
+    repetidas: list[str] = []
+    for nombre, _, _ in BLOQUES_DE_LLAVES:
+        llaves = _obtener(config, f"seguridad.{nombre}.llaves")
+        if not isinstance(llaves, dict):
+            continue
+        for version, valor in llaves.items():
+            crudo = _decodificar_llave(valor)
+            if crudo is None:
+                continue
+            ruta = f"seguridad.{nombre}.llaves.{version}"
+            previa = vistas.get(crudo)
+            if previa is not None and previa.split(".")[1] != nombre:
+                repetidas.append(f"{ruta} (repite {previa})")
+            vistas.setdefault(crudo, ruta)
+    return repetidas
+
+
 def _redes_validas(valores: list[Any]) -> bool:
     try:
         for v in valores:
@@ -177,6 +202,8 @@ def validar(config: dict[str, Any] | None = None) -> None:
     ejemplos: list[str] = []
     for nombre, exacta, minima in BLOQUES_DE_LLAVES:
         ejemplos += _validar_llaves(config, nombre, exacta, minima, faltantes, invalidas)
+
+    invalidas += _llaves_repetidas(config)
 
     acceso = _obtener(config, "seguridad.acceso")
     if acceso is not None and not isinstance(acceso, dict):
