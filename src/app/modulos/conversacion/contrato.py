@@ -129,7 +129,7 @@ def _aplicar_resultado(estado: dict[str, Any], resultado: dict[str, Any], ctx: m
         }
         estado["campos"].pop("clave", None)
         estado["campos"].pop("clave_confirmacion", None)
-        motor.agregar(estado, "traza", "Su registro quedó guardado. Le enviaremos un enlace para ver su QR y crear su clave de acceso.")
+        motor.agregar(estado, "traza", "Su registro quedó guardado.")
     elif situacion == "documento_existente":
         estado["fase"] = motor.FASE_RESUMEN
         motor.agregar(estado, "traza", str(resultado.get("mensaje") or "Ese documento ya tiene un registro en TRAZA."))
