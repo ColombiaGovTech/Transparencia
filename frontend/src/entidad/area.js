@@ -66,6 +66,13 @@ export default {
       cargar: () => import("./entregas.jsx"),
     },
     {
+      ruta: "oferta",
+      titulo: "Oferta de la entidad",
+      endpoint: "/api/oferta/propias",
+      descripcion: "Oferta de apoyo que publica la organización, con contacto institucional y enlace oficial (ADR 0024).",
+      cargar: () => import("./oferta.jsx"),
+    },
+    {
       ruta: "mapa-operativo",
       titulo: "Mapa operativo",
       endpoint: "/api/entregas/jornadas",

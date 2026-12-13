@@ -136,6 +136,25 @@ def _fuente_web(fila: Fila) -> str | None:
     return None
 
 
+def _oferta_coherente(fila: Fila) -> str | None:
+    """Una oferta de entidad tiene dueña y contacto; una del catálogo de referencia no tiene dueña (ADR 0024)."""
+    if fila.get("origen") == "entidad":
+        if fila.get("organizacion_id") is None or not fila.get("contacto_canal") or not fila.get("contacto_valor"):
+            return "una oferta de entidad lleva organización y contacto"
+    elif fila.get("organizacion_id") is not None:
+        return "una oferta del catálogo de referencia no tiene organización dueña"
+    if (fila.get("contacto_telefono") or fila.get("contacto_correo")) and not (
+            fila.get("contacto_evidencia") and fila.get("contacto_fecha")):
+        return "un teléfono o un correo de contacto lleva su evidencia y su fecha de consulta"
+    for campo in ("contacto_url_info", "contacto_evidencia"):
+        valor = fila.get(campo)
+        if valor and not str(valor).startswith(("https://", "http://")):
+            return f"{campo} debe ser una dirección web"
+    return None
+
+
+CANALES_CONTACTO = ("correo", "telefono", "whatsapp", "web", "presencial")
+
 _NIVELES_OFERTA = ("nacional", "departamental", "municipal", "sociedad_civil", "privado")
 _FOCOS_OFERTA = (
     "credito", "dinero", "garantia", "especie", "punto_de_venta", "comercializacion",
@@ -355,8 +374,9 @@ TABLAS: dict[str, Tabla] = {
             chequeos=(_anulacion_completa,),
         ),
         Tabla(
-            # Catálogo de ofertas públicas de apoyo (ADR 0016). Dueño: oferta. Datos públicos y no
-            # personales, con fuente y fecha por fila. Lo lee cualquiera, sin sesión; nadie lo escribe desde la API.
+            # Catálogo de ofertas públicas de apoyo (ADR 0016 y 0024). Dueño: oferta. Datos públicos y no
+            # personales, con fuente y fecha por fila. Lo lee cualquiera, sin sesión, salvo el borrador.
+            # La entidad publica la suya; el catálogo de referencia (sin organización) nadie lo escribe.
             "oferta", "oferta", "ofertas.json",
             (
                 Columna("codigo", "text", obligatoria=True, no_vacio=True),
@@ -375,7 +395,7 @@ TABLAS: dict[str, Tabla] = {
                 Columna("requiere_rud", "text", obligatoria=True, valores=("si", "no")),
                 Columna("canal_acceso", "text", obligatoria=True, no_vacio=True),
                 Columna("vinculo_sismo", "text", obligatoria=True, valores=("si", "no")),
-                Columna("estado", "text", obligatoria=True, valores=("publicada", "cerrada")),
+                Columna("estado", "text", obligatoria=True, valores=("borrador", "publicada", "cerrada")),
                 Columna("verificacion", "text", obligatoria=True, valores=("verificada", "por_verificar")),
                 Columna("alcance", "text", obligatoria=True, no_vacio=True),
                 Columna("lugar", "text", obligatoria=True, no_vacio=True),
@@ -383,9 +403,23 @@ TABLAS: dict[str, Tabla] = {
                 Columna("fecha_consulta", "date", obligatoria=True),
                 Columna("fecha_corte_fuente", "text"),
                 *_cola(),
+                # ADR 0024: dueña, origen, contacto institucional y cierre (al final, como las agrega la migración).
+                Columna("organizacion_id", "uuid", referencia="organizacion"),
+                Columna("origen", "text", obligatoria=True, valores=("entidad", "catalogo_referencia")),
+                Columna("contacto_canal", "text", valores=CANALES_CONTACTO),
+                Columna("contacto_valor", "text", no_vacio=True),
+                Columna("contacto_horario", "text"),
+                Columna("fecha_cierre", "date"),
+                # Contacto del catálogo de referencia (T8), con evidencia y fecha de consulta.
+                Columna("contacto_telefono", "text", no_vacio=True),
+                Columna("contacto_correo", "text", no_vacio=True),
+                Columna("contacto_alcance", "text", valores=("especifico", "general_oferente")),
+                Columna("contacto_url_info", "text", no_vacio=True),
+                Columna("contacto_evidencia", "text", no_vacio=True),
+                Columna("contacto_fecha", "date"),
             ),
             pk="codigo",
-            chequeos=(_anulacion_completa, _fuente_web),
+            chequeos=(_anulacion_completa, _fuente_web, _oferta_coherente),
             publica=True,
         ),
         Tabla(
@@ -432,6 +466,14 @@ INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
     "concesion": ("organizacion_receptora_id", "alcance", "creado_por", "vence_en"),
     # Un QR no se rota ni se reasigna en el sitio: se revoca y se crea otro (#24 CA-6).
     "identificador_qr": ("organizacion_id", "beneficiario_id", "codigo_hmac", "version_llave", "codigo_cifrado"),
+    # De una oferta solo cambia el estado (ADR 0024): para corregirla se anula y se publica otra.
+    "oferta": (
+        "nombre", "descripcion", "oferente", "nivel", "foco", "monto_texto", "formalidad_minima", "tamanos",
+        "sectores", "poblaciones", "necesidades", "requisitos", "requiere_rud", "canal_acceso", "vinculo_sismo",
+        "verificacion", "alcance", "lugar", "url_fuente", "fecha_consulta", "fecha_corte_fuente", "origen",
+        "contacto_canal", "contacto_valor", "contacto_horario", "fecha_cierre", "contacto_telefono", "contacto_correo",
+        "contacto_alcance", "contacto_url_info", "contacto_evidencia", "contacto_fecha",
+    ),
     # Un aviso confirmado no se edita: si estaba mal, se anula con motivo y se confirma otro.
     "aviso_oferta": ("oferta_codigo", "negocio_id", "beneficiario_id", "motivos", "confirmado_por"),
 }
