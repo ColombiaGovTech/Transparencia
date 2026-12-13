@@ -1,0 +1,149 @@
+name: Limpiar production (temporal)
+
+# Temporal: deja production con la semilla realista y el admin de la Alcaldía.
+# Se borra la rama al terminar.
+on:
+  push:
+    branches: [santiagojs/limpiar-produccion]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  limpiar:
+    name: Limpiar y sembrar production
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      VPS_HOST: ${{ vars.VPS_HOST || secrets.VPS_HOST }}
+      VPS_USER: ${{ vars.VPS_USER || secrets.VPS_USER }}
+      ADMIN_URL: ${{ secrets.TRAZA_ADMIN_DATABASE_URL }}
+      ADMIN_CLAVE: ${{ secrets.TRAZA_ADMIN_EVALUADOR_CLAVE }}
+    steps:
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Respaldo, limpieza, semilla y admin
+        run: |
+          ssh "${VPS_USER}@${VPS_HOST}" "ADMIN_URL='${ADMIN_URL}' ADMIN_CLAVE='${ADMIN_CLAVE}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          ROOT=/opt/transparencia-api-production
+          SRC="${ROOT}/src"
+          TS=$(date -u +%Y%m%dT%H%M%S)
+
+          mkdir -p "${ROOT}/backups"
+          pg_dump "${ADMIN_URL}" -Fc -f "${ROOT}/backups/traza-production-antes-limpieza-${TS}.dump"
+          echo "Respaldo: ${ROOT}/backups/traza-production-antes-limpieza-${TS}.dump"
+
+          cd "${SRC}"
+          APPSETTINGS_PATH="${ROOT}/appsettings.json" \
+          ADMIN_URL="${ADMIN_URL}" ADMIN_CLAVE="${ADMIN_CLAVE}" \
+          "${ROOT}/venv/bin/python" - <<'PY'
+          import os
+          import uuid
+
+          import psycopg
+
+          from app.nucleo import credenciales, seudonimo
+          from app.nucleo.datos import postgres_store, semilla
+
+          url = os.environ["ADMIN_URL"]
+          clave = os.environ["ADMIN_CLAVE"]
+          email = "admin@alcaldiadecali.gov.co"
+
+          # 1) Base limpia: se vacían las tablas de traza menos el registro de migraciones.
+          with psycopg.connect(url) as conn:
+              tablas = [
+                  r[0]
+                  for r in conn.execute(
+                      "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                      " WHERE n.nspname = 'traza' AND c.relkind = 'r' AND c.relname <> 'migracion_aplicada'"
+                      " ORDER BY c.relname"
+                  ).fetchall()
+              ]
+              for tabla in tablas:
+                  conn.execute(f'TRUNCATE TABLE traza."{tabla}" RESTART IDENTITY CASCADE')
+              conn.commit()
+          print(f"tablas vaciadas: {len(tablas)}")
+
+          # 2) Semilla: deja datos completos para que el portal se vea operativo.
+          codigo = semilla.main([])
+          if codigo != 0:
+              raise SystemExit(f"La semilla falló con código {codigo}.")
+
+          # 3) Nombres sin la marca de ficticio y cuenta del administrador.
+          indice, version = seudonimo.indice_ciego("correo", email)
+          hash_clave = credenciales.hash_clave(clave)
+          with psycopg.connect(url) as conn:
+              with postgres_store.sin_rls_para_semilla(conn):
+                  for tabla, columna in (
+                      ("organizacion", "nombre"),
+                      ("negocio", "nombre"),
+                      ("programa", "nombre"),
+                      ("usuario_organizacion", "nombre_visible"),
+                  ):
+                      conn.execute(
+                          f'UPDATE traza."{tabla}" SET "{columna}" = btrim('
+                          f'  regexp_replace(regexp_replace("{columna}", \'\\s*\\(FICTICIO\\)\', \'\', \'gi\'),'
+                          f'  \'Fictici[ao]\\s*\', \'\', \'gi\'))'
+                          f' WHERE "{columna}" ILIKE \'%FICTICIO%\''
+                      )
+                  conn.execute(
+                      "UPDATE traza.organizacion SET nombre = 'Alcaldía de Cali'"
+                      " WHERE tipo = 'alcaldia' AND nombre ILIKE '%Cali%'"
+                  )
+                  organizacion = conn.execute(
+                      "SELECT id FROM traza.organizacion WHERE tipo = 'alcaldia' AND nombre = 'Alcaldía de Cali'"
+                  ).fetchone()
+                  if organizacion is None:
+                      raise SystemExit("No quedó la organización Alcaldía de Cali.")
+                  organizacion_id = organizacion[0]
+                  admin = conn.execute(
+                      "SELECT usuario_id FROM traza.usuario_organizacion"
+                      " WHERE organizacion_id = %s AND rol = 'admin' AND anulado_en IS NULL LIMIT 1",
+                      (organizacion_id,),
+                  ).fetchone()
+                  if admin is None:
+                      usuario_id = str(uuid.uuid4())
+                      conn.execute(
+                          "INSERT INTO traza.usuario_organizacion (id, usuario_id, organizacion_id, rol, nombre_visible)"
+                          " VALUES (%s, %s, %s, 'admin', 'Administrador Alcaldía de Cali')",
+                          (str(uuid.uuid4()), usuario_id, organizacion_id),
+                      )
+                  else:
+                      usuario_id = admin[0]
+                      conn.execute(
+                          "UPDATE traza.usuario_organizacion SET nombre_visible = 'Administrador Alcaldía de Cali'"
+                          " WHERE usuario_id = %s AND organizacion_id = %s",
+                          (usuario_id, organizacion_id),
+                      )
+                  conn.execute("ALTER TABLE traza.cuenta_acceso NO FORCE ROW LEVEL SECURITY")
+                  creada = postgres_store.crear_cuenta_acceso(
+                      conn, usuario_id=str(usuario_id), tipo="correo", indice=indice,
+                      version_indice=version, hash_clave=hash_clave,
+                  )
+                  conn.execute("ALTER TABLE traza.cuenta_acceso FORCE ROW LEVEL SECURITY")
+          print(f"admin {email} en {usuario_id} (cuenta {'creada' if creada else 'ya existía'})")
+          PY
+          REMOTE
+
+      - name: Comprobar los datos sembrados
+        run: |
+          ssh "${VPS_USER}@${VPS_HOST}" "ADMIN_URL='${ADMIN_URL}' bash -s" <<'REMOTE'
+          set -euo pipefail
+          psql "${ADMIN_URL}" -Atc "select 'beneficiarios', count(*) from traza.beneficiario
+            union all select 'negocios', count(*) from traza.negocio
+            union all select 'entregas', count(*) from traza.entrega
+            union all select 'jornadas', count(*) from traza.jornada
+            union all select 'cuentas', count(*) from traza.cuenta_acceso"
+          REMOTE
