@@ -106,6 +106,9 @@ MENSAJE_AVISO_PENDIENTE = (
 MENSAJE_CORREGIR_SIN_IA = (
     "Para corregir un dato, escriba el nombre del campo y el nuevo valor. Por ejemplo: «ciudad Pereira»."
 )
+MENSAJE_TEXTO_GUARDADO = (
+    "Guardé su mensaje. Para leerlo necesito su permiso: responda «sí» o «no»."
+)
 
 
 @dataclass(frozen=True)
@@ -184,12 +187,16 @@ def responder_aviso(estado: dict[str, Any], acepta: bool, ctx: Contexto) -> dict
     estado["usar_extraccion"] = bool(acepta) and ctx.extractor is not None
     estado["usar_voz"] = bool(acepta) and ctx.voz_activa
     estado["fase"] = FASE_RECOGIENDO
-    if estado["usar_extraccion"]:
-        agregar(estado, "traza", MENSAJE_BIENVENIDA_IA)
-        return estado
     if not acepta:
         agregar(estado, "traza", "Entendido: seguimos campo por campo, sin asistentes.")
-    _avanzar(estado, ctx)
+    guardado = estado.pop("texto_guardado", None)
+    if estado["usar_extraccion"]:
+        agregar(estado, "traza", MENSAJE_BIENVENIDA_IA)
+    if guardado:
+        # Lo que la persona contó antes de aceptar no se pierde: se lee ahora, con su permiso.
+        return recibir_texto(estado, guardado, ctx, loguear=False)
+    if not estado["usar_extraccion"]:
+        _avanzar(estado, ctx)
     return estado
 
 
@@ -201,7 +208,11 @@ def _leer_campo(campo: str, texto: str, estado: dict[str, Any], ctx: Contexto) -
         return interpretar.ciudad(texto, cat.get("ciudades", ()))
     if campo == "barrio":
         ciudad = estado["campos"].get("ciudad")
-        return interpretar.barrio(texto, cat.get("barrios", {}).get(ciudad, ())) if ciudad else None
+        barrios = cat.get("barrios", {}).get(ciudad, ()) if ciudad else ()
+        elegido = interpretar.por_numero(texto, barrios)
+        if elegido:
+            return elegido["codigo"]
+        return interpretar.barrio(texto, barrios) if ciudad else None
     if campo == "afectaciones":
         return interpretar.afectaciones(texto, cat.get("afectaciones", ())) or None
     if campo == "necesidades":
@@ -240,12 +251,13 @@ def _mensaje_del_comerciante(campo_pendiente: str | None, texto: str) -> str:
     return retirar_sensibles(texto).texto
 
 
-def recibir_texto(estado: dict[str, Any], texto: str, ctx: Contexto) -> dict[str, Any]:
+def recibir_texto(estado: dict[str, Any], texto: str, ctx: Contexto, *, loguear: bool = True) -> dict[str, Any]:
     """Procesa un mensaje de texto (o la transcripción de un audio) y deja la siguiente pregunta."""
     texto = (texto or "").strip()
     fase = estado["fase"]
     pendiente = estado.get("pendiente")
-    agregar(estado, "comerciante", _mensaje_del_comerciante(pendiente if fase == FASE_RECOGIENDO else None, texto))
+    if loguear:
+        agregar(estado, "comerciante", _mensaje_del_comerciante(pendiente if fase == FASE_RECOGIENDO else None, texto))
 
     if fase == FASE_CONFIRMADO:
         agregar(estado, "traza", "Su registro ya está guardado. Gracias por confiar en TRAZA.")
@@ -253,7 +265,11 @@ def recibir_texto(estado: dict[str, Any], texto: str, ctx: Contexto) -> dict[str
     if fase == FASE_AVISO:
         if interpretar.es_aceptacion(texto) or interpretar.es_negacion(texto):
             return responder_aviso(estado, interpretar.es_aceptacion(texto), ctx)
-        agregar(estado, "traza", MENSAJE_AVISO_PENDIENTE)
+        # Texto libre antes del permiso: se guarda y se lee cuando la persona acepte, sin repetir la pregunta.
+        previo = estado.get("texto_guardado")
+        estado["texto_guardado"] = f"{previo} {texto}".strip()[:1000] if previo else texto[:1000]
+        if not previo:
+            agregar(estado, "traza", MENSAJE_TEXTO_GUARDADO)
         return estado
     if fase == FASE_TRATAMIENTO:
         if interpretar.es_aceptacion(texto):
@@ -291,26 +307,66 @@ def recibir_texto(estado: dict[str, Any], texto: str, ctx: Contexto) -> dict[str
         if filtrado.anunciado:
             agregar(estado, "traza", MENSAJE_SENSIBLE_RETIRADO)
         sugeridas: dict[str, Any] = {}
+        por_reglas = {} if corrigiendo else _leer_todo_por_reglas(filtrado.texto, estado, ctx)
         if estado["usar_extraccion"] and ctx.extractor is not None:
             try:
                 extraccion = ctx.extractor.extraer(filtrado.texto, ctx.catalogo)
-                sugeridas = interpretar.sugerencias_validas(extraccion.campos, ctx.catalogo, estado["campos"].get("ciudad"))
+                del_modelo = interpretar.sugerencias_validas(extraccion.campos, ctx.catalogo, estado["campos"].get("ciudad"))
+                sugeridas = {**por_reglas, **del_modelo}
                 estado["inference_geo"] = extraccion.inference_geo
             except FalloDelProveedor:
                 estado["usar_extraccion"] = False
                 agregar(estado, "traza", MENSAJE_EXTRACCION_CAIDA)
+                sugeridas = por_reglas
         elif corrigiendo:
             sugeridas = _correccion_por_reglas(filtrado.texto, estado, ctx)
             if not sugeridas:
                 agregar(estado, "traza", MENSAJE_CORREGIR_SIN_IA)
+        else:
+            sugeridas = por_reglas
         # Ciudad antes que barrio: el barrio se valida contra la ciudad.
         for campo in sorted(sugeridas, key=lambda c: (c != "ciudad", c)):
             if corrigiendo or not estado["campos"].get(campo):
                 _fijar(estado, campo, sugeridas[campo])
         if pendiente and not corrigiendo and pendiente not in sugeridas and not estado["campos"].get(pendiente):
-            _fijar(estado, pendiente, _leer_campo(pendiente, filtrado.texto, estado, ctx))
+            valor = _leer_campo(pendiente, filtrado.texto, estado, ctx)
+            repeticiones = estado.get("repeticiones", {})
+            if pendiente in ("nombre", "nombre_negocio") and len(filtrado.texto) > 80 and repeticiones.get(pendiente, 0) < 2:
+                # Un párrafo no es un nombre: se guarda como detalle y se pide solo el nombre.
+                _fijar(estado, "detalle_libre", interpretar.texto_libre(filtrado.texto, 500))
+                estado["error_pendiente"] = "Escriba solo el nombre, sin la historia."
+                valor = None
+            _fijar(estado, pendiente, valor)
     _avanzar(estado, ctx)
     return estado
+
+
+def _leer_todo_por_reglas(texto: str, estado: dict[str, Any], ctx: Contexto) -> dict[str, Any]:
+    """Sin extracción, de un párrafo se toman los datos de catálogo que aparezcan.
+
+    Así el comerciante puede contar todo de una vez aunque el modelo esté apagado: la ciudad, el
+    barrio, las afectaciones y las necesidades se reconocen por sus nombres y sinónimos.
+    """
+    campos = estado["campos"]
+    hallados: dict[str, Any] = {}
+    if not campos.get("ciudad"):
+        ciudad = interpretar.ciudad(texto, ctx.catalogo.get("ciudades", ()))
+        if ciudad:
+            hallados["ciudad"] = ciudad
+    destino = hallados.get("ciudad") or campos.get("ciudad")
+    if destino and not campos.get("barrio"):
+        barrio = interpretar.barrio(texto, ctx.catalogo.get("barrios", {}).get(destino, ()))
+        if barrio:
+            hallados["barrio"] = barrio
+    if not campos.get("afectaciones"):
+        afectaciones = interpretar.afectaciones(texto, ctx.catalogo.get("afectaciones", ()))
+        if afectaciones:
+            hallados["afectaciones"] = afectaciones
+    if not campos.get("necesidades"):
+        necesidades = interpretar.necesidades(texto, ctx.catalogo.get("necesidades", ()))
+        if necesidades:
+            hallados["necesidades"] = necesidades
+    return hallados
 
 
 def _correccion_por_reglas(texto: str, estado: dict[str, Any], ctx: Contexto) -> dict[str, Any]:
@@ -391,10 +447,19 @@ def _avanzar(estado: dict[str, Any], ctx: Contexto) -> None:
         estado["fase"] = FASE_RECOGIENDO
     estado["pendiente"] = campo
     pregunta = PREGUNTAS.get(campo, f"Falta {ETIQUETAS.get(campo, campo).lower()}.")
+    repeticiones = estado.setdefault("repeticiones", {})
+    repeticiones[campo] = repeticiones.get(campo, 0) + 1
     if campo == "barrio":
-        nombres = [b["nombre"] for b in ctx.catalogo.get("barrios", {}).get(estado["campos"].get("ciudad"), ())]
-        if nombres:
-            pregunta = f"{pregunta} Por ejemplo: {', '.join(nombres[:6])}."
+        barrios = ctx.catalogo.get("barrios", {}).get(estado["campos"].get("ciudad"), ())
+        if barrios:
+            lista = " ".join(f"{i}. {b['nombre']}." for i, b in enumerate(barrios, 1))
+            pregunta = f"{pregunta} Escriba el número de la lista: {lista}"
+            if repeticiones[campo] >= 2:
+                pregunta += " Si no ve su barrio, elija el más cercano; luego lo corregimos."
+    elif campo == "afectaciones" and repeticiones[campo] >= 2:
+        pregunta += " Puede ser: local destruido, inventario perdido, equipos dañados o pérdida de ingresos."
+    elif campo == "ciudad" and repeticiones[campo] >= 2:
+        pregunta += " Escriba una sola: Cali, Pereira o Manizales."
     agregar(estado, "traza", f"{motivo} {pregunta}" if motivo else pregunta)
 
 
