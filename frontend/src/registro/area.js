@@ -8,6 +8,12 @@ export default {
   soloSinSesion: true, // el marco no la ofrece a quien ya entró
   paginas: [
     {
+      ruta: "inicio",
+      titulo: "Soy un negocio afectado",
+      endpoint: "/api/conversacion/aviso",
+      cargar: () => import("./inicio.jsx"),
+    },
+    {
       ruta: "chat",
       titulo: "Registrarse por chat",
       endpoint: "/api/conversacion/aviso",
