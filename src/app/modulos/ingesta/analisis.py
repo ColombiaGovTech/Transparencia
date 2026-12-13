@@ -19,11 +19,18 @@ ESTADO_REQUIERE_HOJA = "requiere_hoja"
 ESTADO_REQUIERE_ENCABEZADO = "requiere_confirmacion_de_encabezado"
 ESTADO_REQUIERE_RESOLVER_MAPEO = "requiere_resolver_mapeo"
 PREFIJO_COLUMNA_SIN_NOMBRE = "columna_"
+PRIMER_NUMERO_DE_COLUMNA = 1
+PRIMER_INDICE_DE_FILA = 0
+INDICE_PRIMER_DATO = 1
+DESPLAZAMIENTO_CON_ENCABEZADO = 1
+DESPLAZAMIENTO_SIN_ENCABEZADO = 0
+INDICE_BASE_DE_FILA = 1
+INDICE_BASE_DE_FILA_ARCHIVO = 0
 
 
 # --- MODELS ---------------------------------------------------------------
 
-# Resultado del análisis: estado, lo que falta decidir y, si todo está claro, el mapeo y el informe.
+# Analysis result with pending decisions, proposed mapping, and validation report.
 @dataclass(frozen=True)
 class ResultadoDeAnalisis:
     estado: str
@@ -36,14 +43,14 @@ class ResultadoDeAnalisis:
 
 # --- HELPERS --------------------------------------------------------------
 
-# Nombra las columnas columna_1..n cuando el archivo no trae encabezado.
+# Names columns columna_1..n when the file has no header row.
 def _encabezados_genericos(cantidad: int) -> list[str]:
-    return [f"{PREFIJO_COLUMNA_SIN_NOMBRE}{numero}" for numero in range(1, cantidad + 1)]
+    return [f"{PREFIJO_COLUMNA_SIN_NOMBRE}{numero}" for numero in range(PRIMER_NUMERO_DE_COLUMNA, cantidad + PRIMER_NUMERO_DE_COLUMNA)]
 
 
 # --- MAIN -----------------------------------------------------------------
 
-# Analiza un CSV o XLSX y devuelve el mapeo propuesto, el informe de calidad y las filas normalizadas, sin guardar nada.
+# Analyzes a CSV or XLSX and returns its mapping and quality report without storing data.
 def analizar_archivo(
     nombre_archivo: str,
     contenido: bytes,
@@ -64,14 +71,14 @@ def analizar_archivo(
         raise ArchivoInvalido(MENSAJE_SIN_FILAS)
     # 3. Decide whether the first row is a header; if it looks like data, ask instead of guessing.
     columnas = max(len(fila) for fila in tabla.filas)
-    es_encabezado = parece_encabezado(tabla.filas[0]) if primera_fila_es_encabezado is None else primera_fila_es_encabezado
+    es_encabezado = parece_encabezado(tabla.filas[PRIMER_INDICE_DE_FILA]) if primera_fila_es_encabezado is None else primera_fila_es_encabezado
     if primera_fila_es_encabezado is None and not es_encabezado:
         return ResultadoDeAnalisis(
             ESTADO_REQUIERE_ENCABEZADO, tabla.hojas, tabla.hoja, _encabezados_genericos(columnas)
         )
-    encabezados = tabla.filas[0] if es_encabezado else _encabezados_genericos(columnas)
-    registros = tabla.filas[1:] if es_encabezado else tabla.filas
-    desplazamiento = 1 if es_encabezado else 0
+    encabezados = tabla.filas[PRIMER_INDICE_DE_FILA] if es_encabezado else _encabezados_genericos(columnas)
+    registros = tabla.filas[INDICE_PRIMER_DATO:] if es_encabezado else tabla.filas
+    desplazamiento = DESPLAZAMIENTO_CON_ENCABEZADO if es_encabezado else DESPLAZAMIENTO_SIN_ENCABEZADO
     if not registros:
         raise ArchivoInvalido(MENSAJE_SIN_FILAS)
     # 4. Propose the mapping with rules and let the person's edits replace it.
@@ -82,9 +89,9 @@ def analizar_archivo(
     if propuesta.conflictos:
         return ResultadoDeAnalisis(ESTADO_REQUIERE_RESOLVER_MAPEO, tabla.hojas, tabla.hoja, encabezados, propuesta)
     # 6. Normalize and validate; flagged formula rows are shifted to match the data rows.
-    normalizadas = [normalizar_fila(posicion + 1, fila, propuesta) for posicion, fila in enumerate(registros)]
+    normalizadas = [normalizar_fila(posicion + INDICE_BASE_DE_FILA, fila, propuesta) for posicion, fila in enumerate(registros)]
     con_formula = frozenset(
-        indice - desplazamiento for indice in tabla.filas_con_formula_sin_valor if indice - desplazamiento >= 0
+        indice - desplazamiento for indice in tabla.filas_con_formula_sin_valor if indice - desplazamiento >= INDICE_BASE_DE_FILA_ARCHIVO
     )
     informe = validar_filas(normalizadas, certeza_fuente, con_formula)
     return ResultadoDeAnalisis(ESTADO_LISTO, tabla.hojas, tabla.hoja, encabezados, propuesta, informe)

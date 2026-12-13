@@ -17,7 +17,7 @@ MENSAJE_CSV_ILEGIBLE = "No se pudo leer el archivo CSV; revise su formato."
 
 # --- HELPERS --------------------------------------------------------------
 
-# Decodifica los bytes: UTF-8 (con BOM si lo trae) y, si no encaja, Latin-1.
+# Decodes UTF-8 bytes, including a BOM, and falls back to Latin-1.
 def _decodificar(contenido: bytes) -> str:
     try:
         return contenido.decode("utf-8-sig")
@@ -25,7 +25,7 @@ def _decodificar(contenido: bytes) -> str:
         return contenido.decode("latin-1")
 
 
-# Elige el separador que más aparece en la primera línea con texto.
+# Chooses the delimiter that appears most often in the first non-empty line.
 def _elegir_separador(texto: str) -> str:
     primera_linea = next((linea for linea in texto.splitlines() if linea.strip()), "")
     cuentas = {separador: primera_linea.count(separador) for separador in SEPARADORES}
@@ -35,7 +35,7 @@ def _elegir_separador(texto: str) -> str:
 
 # --- MAIN -----------------------------------------------------------------
 
-# Lee un CSV a filas de texto; las celdas siempre son texto, así que una fórmula nunca se evalúa.
+# Reads CSV rows as text, so formulas are never evaluated.
 def leer_csv(contenido: bytes) -> TablaLeida:
     # 1. Decode and pick the separator from the first line.
     texto = _decodificar(contenido)

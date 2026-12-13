@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
-# Tabla leída de un archivo: filas de texto, hojas disponibles y filas con fórmula sin valor guardado.
+# Shared CSV and XLSX result with rows, sheet names, and formulas without cached values.
 @dataclass(frozen=True)
 class TablaLeida:
     filas: list[list[str]]

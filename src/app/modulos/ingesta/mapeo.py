@@ -33,6 +33,10 @@ ESTADO_EXACTO = "exacto"
 ESTADO_DUDOSO = "dudoso"
 ESTADO_SIN_CLASIFICAR = "sin_clasificar"
 MUESTRA_DE_FILAS = 20
+LONGITUD_MINIMA_SINONIMO_PARCIAL = 3
+MAX_CANDIDATOS_CATALOGO = 1
+INDICE_PRIMER_CANDIDATO = 0
+MARGEN_UMBRAL_CATALOGO = 0.1
 _PATRON_FECHA = re.compile(r"\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}")
 _PATRON_TELEFONO = re.compile(r"\+?\d[\d\s\-().]{6,}")
 _PATRON_CORREO = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -42,7 +46,7 @@ _PATRON_MONTO = re.compile(r"[$\s]*\d[\d.,\s]*")
 
 # --- MODELS ---------------------------------------------------------------
 
-# Un campo de TRAZA al que puede apuntar una columna, con los nombres con que suele llegar.
+# A TRAZA destination field with common source header names.
 @dataclass(frozen=True)
 class CampoDestino:
     nombre: str
@@ -70,7 +74,7 @@ CAMPOS_DESTINO: tuple[CampoDestino, ...] = (
 CAMPOS_POR_NOMBRE = {campo.nombre: campo for campo in CAMPOS_DESTINO}
 
 
-# Qué campo recibe una columna del archivo, con su certeza y quién lo decidió.
+# The destination field, confidence, and decision source for a file column.
 @dataclass(frozen=True)
 class AsignacionDeColumna:
     columna: int
@@ -80,17 +84,17 @@ class AsignacionDeColumna:
     origen: str = ORIGEN_REGLAS
 
 
-# Mapeo propuesto para todo el archivo; una columna sin certeza queda con campo None.
+# Proposed file mapping; columns without enough confidence remain unmapped.
 @dataclass(frozen=True)
 class PropuestaDeMapeo:
     asignaciones: tuple[AsignacionDeColumna, ...]
 
-    # Columnas que no recibieron campo y esperan a que la persona las asigne.
+    # Columns without a destination field that need a person to assign one.
     @property
     def columnas_sin_mapear(self) -> list[AsignacionDeColumna]:
         return [asignacion for asignacion in self.asignaciones if asignacion.campo is None]
 
-    # Campos que reclaman dos o más columnas y exigen que la persona resuelva.
+    # Destination fields claimed by multiple columns that need resolution.
     @property
     def conflictos(self) -> dict[str, list[int]]:
         columnas_por_campo: dict[str, list[int]] = {}
@@ -99,12 +103,12 @@ class PropuestaDeMapeo:
                 columnas_por_campo.setdefault(asignacion.campo, []).append(asignacion.columna)
         return {campo: columnas for campo, columnas in columnas_por_campo.items() if len(columnas) > 1}
 
-    # Campo asignado a cada columna, útil para normalizar y enmascarar filas.
+    # Destination field for each column, used by normalization and masking.
     @property
     def campo_por_columna(self) -> dict[int, str | None]:
         return {asignacion.columna: asignacion.campo for asignacion in self.asignaciones}
 
-    # Aplica las ediciones de la persona; reemplazan lo propuesto y quedan con certeza completa.
+    # Applies a person’s edits, replacing proposals with confirmed assignments.
     def con_ediciones(self, ediciones: dict[int, str | None]) -> PropuestaDeMapeo:
         # 1. Reject edits that point to a column or a field that does not exist.
         columnas = {asignacion.columna for asignacion in self.asignaciones}
@@ -123,18 +127,18 @@ class PropuestaDeMapeo:
         return PropuestaDeMapeo(nuevas)
 
 
-# Resultado de comparar un valor con el catálogo de TRAZA.
+# Result of comparing a value with the TRAZA catalog.
 @dataclass(frozen=True)
 class Emparejamiento:
     valor: str | None
-    estado: str  # "exacto", "dudoso" o "sin_clasificar"
+    estado: str  # 1. Allowed states are exact, uncertain, or unclassified.
     candidato: str | None = None
 
 
 
 # --- HELPERS --------------------------------------------------------------
 
-# Puntúa qué tan bien un encabezado coincide con los nombres de un campo.
+# Scores how closely a header matches a field name.
 def _certeza_de_encabezado(encabezado: str, campo: CampoDestino) -> float:
     clave = clave_de_comparacion(encabezado)
     mejor = 0.0
@@ -142,14 +146,14 @@ def _certeza_de_encabezado(encabezado: str, campo: CampoDestino) -> float:
         clave_sinonimo = clave_de_comparacion(sinonimo)
         if clave == clave_sinonimo:
             return CERTEZA_ENCABEZADO_EXACTO
-        if len(clave_sinonimo) > 2 and clave_sinonimo in clave:
+        if len(clave_sinonimo) >= LONGITUD_MINIMA_SINONIMO_PARCIAL and clave_sinonimo in clave:
             mejor = max(mejor, CERTEZA_ENCABEZADO_PARCIAL)
         elif difflib.SequenceMatcher(None, clave, clave_sinonimo).ratio() >= UMBRAL_DE_PARECIDO:
             mejor = max(mejor, CERTEZA_ENCABEZADO_PARECIDO)
     return mejor
 
 
-# Dice si los valores de muestra de una columna tienen la forma que el campo espera.
+# Checks whether sample values match the expected field shape.
 def _valores_con_la_forma(valores: list[str], campo: CampoDestino) -> bool:
     if campo.forma is None:
         return True
@@ -160,13 +164,13 @@ def _valores_con_la_forma(valores: list[str], campo: CampoDestino) -> bool:
     return coinciden / len(con_texto) >= PROPORCION_MINIMA_DE_FORMA
 
 
-# Elige el mejor campo para una columna, o ninguno si la certeza no alcanza el umbral.
+# Chooses the best field or leaves the column unmapped below the confidence threshold.
 def _asignar_columna(columna: int, encabezado: str, valores: list[str]) -> AsignacionDeColumna:
     mejor_campo: str | None = None
     mejor_certeza = 0.0
     for campo in CAMPOS_DESTINO:
         certeza = _certeza_de_encabezado(encabezado, campo)
-        # 1. A header that fits but values that do not (a "Teléfono" full of names) halves the certainty.
+        # 1. A header that fits but values that do not (a "Phone" column full of names) halves the certainty.
         if certeza and not _valores_con_la_forma(valores, campo):
             certeza *= FACTOR_FORMA_CONTRADICTORIA
         if certeza > mejor_certeza:
@@ -179,7 +183,7 @@ def _asignar_columna(columna: int, encabezado: str, valores: list[str]) -> Asign
 
 # --- MAIN -----------------------------------------------------------------
 
-# Propone el mapeo de todas las columnas usando solo reglas de encabezado y forma, sin red ni modelo.
+# Maps columns with header and shape rules only, without network or model calls.
 def proponer_mapeo(encabezados: list[str], filas: list[list[str]]) -> PropuestaDeMapeo:
     asignaciones = []
     for columna, encabezado in enumerate(encabezados):
@@ -189,7 +193,7 @@ def proponer_mapeo(encabezados: list[str], filas: list[list[str]]) -> PropuestaD
     return PropuestaDeMapeo(tuple(asignaciones))
 
 
-# Compara un valor del archivo solo contra el catálogo de TRAZA; el valor del archivo nunca sale del servidor.
+# Matches a file value against the TRAZA catalog locally; file values never leave the server.
 def emparejar_con_catalogo(valor: str, catalogo: tuple[str, ...]) -> Emparejamiento:
     clave = clave_de_comparacion(valor)
     if not clave:
@@ -199,8 +203,13 @@ def emparejar_con_catalogo(valor: str, catalogo: tuple[str, ...]) -> Emparejamie
     if clave in por_clave:
         return Emparejamiento(por_clave[clave], ESTADO_EXACTO)
     # 2. A close spelling is only a suggestion; a person must confirm it.
-    parecido = difflib.get_close_matches(clave, list(por_clave), n=1, cutoff=UMBRAL_DE_PARECIDO - 0.1)
+    parecido = difflib.get_close_matches(
+        clave,
+        list(por_clave),
+        n=MAX_CANDIDATOS_CATALOGO,
+        cutoff=UMBRAL_DE_PARECIDO - MARGEN_UMBRAL_CATALOGO,
+    )
     if parecido:
-        return Emparejamiento(None, ESTADO_DUDOSO, por_clave[parecido[0]])
+        return Emparejamiento(None, ESTADO_DUDOSO, por_clave[parecido[INDICE_PRIMER_CANDIDATO]])
     # 3. Nothing close: leave it unclassified, never invent a value.
     return Emparejamiento(None, ESTADO_SIN_CLASIFICAR)

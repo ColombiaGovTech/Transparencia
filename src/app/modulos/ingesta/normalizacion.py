@@ -28,11 +28,13 @@ _PATRON_CORREO = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 _PATRON_MONTO = re.compile(r"[^\d]")
 LARGO_MINIMO_DOCUMENTO = 8
 LARGO_MAXIMO_DOCUMENTO = 11
+INDICE_PRIMER_COMPONENTE = 0
+SEPARADOR_DECIMAL_CSV = ","
 
 
 # --- MODELS ---------------------------------------------------------------
 
-# Una fila ya normalizada: valores limpios, su original enmascarado y los problemas que encontró.
+# A normalized row with cleaned values, a masked original, and detected issues.
 @dataclass
 class FilaNormalizada:
     indice: int
@@ -43,7 +45,7 @@ class FilaNormalizada:
 
 # --- HELPERS --------------------------------------------------------------
 
-# Dice si un texto parece un documento o un teléfono (8 a 11 dígitos o con +57).
+# Checks whether text resembles an identity number or phone number.
 def _parece_documento_o_telefono(texto: str) -> bool:
     valor = texto.strip()
     if valor.startswith("+57"):
@@ -52,7 +54,7 @@ def _parece_documento_o_telefono(texto: str) -> bool:
     return digitos.isdigit() and LARGO_MINIMO_DOCUMENTO <= len(digitos) <= LARGO_MAXIMO_DOCUMENTO
 
 
-# Cruza ciudad o tipo de apoyo con el catálogo de TRAZA y anota lo dudoso o sin clasificar.
+# Matches a city or support type against the TRAZA catalog and flags uncertain values.
 def _normalizar_con_catalogo(resultado: FilaNormalizada, campo: str, celda: str) -> None:
     catalogo = CIUDADES if campo == "ciudad" else TIPOS_DE_APOYO
     etiqueta = "ciudad" if campo == "ciudad" else "tipo de apoyo"
@@ -67,7 +69,7 @@ def _normalizar_con_catalogo(resultado: FilaNormalizada, campo: str, celda: str)
 
 # --- MAIN -----------------------------------------------------------------
 
-# Lee una fecha DD/MM/AAAA o ISO; devuelve None si no es una fecha real (31/02/2026, texto).
+# Parses a day-first or ISO date and returns None for invalid dates or text.
 def normalizar_fecha(texto: str) -> date | None:
     valor = str(texto or "").strip()
     # 1. ISO first, because 2026-04-03 must never be read as day-month.
@@ -87,7 +89,7 @@ def normalizar_fecha(texto: str) -> date | None:
         return None
 
 
-# Deja el teléfono solo con dígitos (sin indicativo 57) o None si no es válido.
+# Normalizes a phone number to digits without country code or returns None.
 def normalizar_telefono_de_celda(texto: str) -> str | None:
     try:
         return normalizar_telefono(texto)
@@ -95,7 +97,7 @@ def normalizar_telefono_de_celda(texto: str) -> str | None:
         return None
 
 
-# Limpia espacios y mayúsculas de un nombre, dejando las partículas (de, del, la) en minúscula.
+# Normalizes name spacing and capitalization while lowercasing common particles.
 def normalizar_nombre(texto: str) -> str:
     palabras = str(texto or "").split()
     resultado = []
@@ -105,13 +107,13 @@ def normalizar_nombre(texto: str) -> str:
     return " ".join(resultado)
 
 
-# Deja el monto como entero en pesos, o None si no tiene dígitos.
+# Converts a monetary amount to an integer or returns None without digits.
 def normalizar_monto(texto: str) -> int | None:
-    digitos = _PATRON_MONTO.sub("", str(texto or "").split(",")[0].replace(".", ""))
+    digitos = _PATRON_MONTO.sub("", str(texto or "").split(SEPARADOR_DECIMAL_CSV)[INDICE_PRIMER_COMPONENTE].replace(".", ""))
     return int(digitos) if digitos else None
 
 
-# Cambia por el marcador toda celda de documento, teléfono o correo, también en columnas sin mapear.
+# Masks identity, phone, and email cells, including unmapped columns.
 def enmascarar_fila(fila: list[str], mapeo: PropuestaDeMapeo) -> list[str]:
     campos = mapeo.campo_por_columna
     enmascarada = []
@@ -131,7 +133,7 @@ def enmascarar_fila(fila: list[str], mapeo: PropuestaDeMapeo) -> list[str]:
     return enmascarada
 
 
-# Normaliza una fila completa según el mapeo; deja vacío lo que falta y anota cada problema.
+# Normalizes a row using its mapping, leaving missing values empty and recording issues.
 def normalizar_fila(indice: int, fila: list[str], mapeo: PropuestaDeMapeo) -> FilaNormalizada:
     resultado = FilaNormalizada(indice=indice, original_enmascarado=enmascarar_fila(fila, mapeo))
     for columna, campo in mapeo.campo_por_columna.items():

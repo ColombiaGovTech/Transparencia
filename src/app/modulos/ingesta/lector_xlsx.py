@@ -37,7 +37,15 @@ RUTA_RELACIONES = "xl/_rels/workbook.xml.rels"
 RUTA_TEXTOS = "xl/sharedStrings.xml"
 RUTA_ESTILOS = "xl/styles.xml"
 EPOCA_EXCEL = date(1899, 12, 30)
-FORMATOS_DE_FECHA_INCORPORADOS = frozenset(range(14, 23)) | {45, 46, 47}
+PRIMER_FORMATO_FECHA_INCORPORADO = 14
+FIN_FORMATOS_FECHA_INCORPORADOS = 23
+FORMATOS_FECHA_HORA_INCORPORADOS = frozenset({45, 46, 47})
+FORMATOS_DE_FECHA_INCORPORADOS = frozenset(range(PRIMER_FORMATO_FECHA_INCORPORADO, FIN_FORMATOS_FECHA_INCORPORADOS)) | FORMATOS_FECHA_HORA_INCORPORADOS
+INDICE_PRIMER_ELEMENTO = 0
+INDICE_INICIAL_EXCEL = 1
+INDICE_SIN_COLUMNA = -1
+VALOR_INICIAL_COLUMNA = 0
+TAMANO_VACIO = 0
 PATRON_FORMATO_DE_FECHA = re.compile(r"[dmy]", re.IGNORECASE)
 PATRON_REFERENCIA = re.compile(r"([A-Z]+)")
 LETRAS_DEL_ALFABETO = 26
@@ -46,7 +54,7 @@ VALORES_BOOLEANOS = {"0": "FALSE", "1": "TRUE"}
 
 # --- HELPERS --------------------------------------------------------------
 
-# Revisa el zip antes de descomprimir: firma, cantidad de entradas, razón de compresión y entradas prohibidas.
+# Checks the ZIP signature, entry count, compression ratio, and prohibited entries before extraction.
 def _revisar_zip(archivo: zipfile.ZipFile) -> None:
     entradas = archivo.infolist()
     # 1. Too many entries is a classic zip-bomb shape.
@@ -61,7 +69,7 @@ def _revisar_zip(archivo: zipfile.ZipFile) -> None:
         # 3. Cap each entry and reject high compression ratios before reading its payload.
         if entrada.file_size > MAX_BYTES_POR_ENTRADA:
             raise ArchivoInvalido(MENSAJE_XLSX_PELIGROSO)
-        if entrada.file_size and (
+        if entrada.file_size > TAMANO_VACIO and (
             entrada.compress_size == 0 or entrada.file_size / entrada.compress_size > MAX_RAZON_DE_COMPRESION
         ):
             raise ArchivoInvalido(MENSAJE_XLSX_PELIGROSO)
@@ -71,7 +79,7 @@ def _revisar_zip(archivo: zipfile.ZipFile) -> None:
         raise ArchivoInvalido(MENSAJE_XLSX_PELIGROSO)
 
 
-# Lee una entrada del zip con tope real de bytes y rechaza DTD o entidades.
+# Reads one ZIP entry within the byte limit and rejects DTDs and entities.
 def _leer_entrada(archivo: zipfile.ZipFile, nombre: str, *, obligatoria: bool = True) -> bytes | None:
     try:
         with archivo.open(nombre) as entrada:
@@ -90,12 +98,12 @@ def _leer_entrada(archivo: zipfile.ZipFile, nombre: str, *, obligatoria: bool = 
     return datos
 
 
-# Convierte el XML en un iterador de eventos de fin de elemento.
+# Creates an iterator of XML end events.
 def _eventos_xml(datos: bytes):
     return ElementTree.iterparse(io.BytesIO(datos), events=("end",))
 
 
-# Junta todo el texto de un elemento <si> o <is>, ignorando la pronunciación fonética.
+# Joins text from an <si> or <is> element and ignores phonetic annotations.
 def _texto_de_cadena(elemento: ElementTree.Element) -> str:
     partes = []
     for hijo in elemento:
@@ -106,7 +114,7 @@ def _texto_de_cadena(elemento: ElementTree.Element) -> str:
     return "".join(partes)
 
 
-# Carga las cadenas compartidas del libro, en orden.
+# Loads shared workbook strings in order.
 def _cargar_textos(archivo: zipfile.ZipFile) -> list[str]:
     datos = _leer_entrada(archivo, RUTA_TEXTOS, obligatoria=False)
     if datos is None:
@@ -114,7 +122,7 @@ def _cargar_textos(archivo: zipfile.ZipFile) -> list[str]:
     return [_texto_de_cadena(elemento) for _, elemento in _eventos_xml(datos) if elemento.tag == f"{NS_HOJA}si"]
 
 
-# Devuelve los índices de estilo cuyo formato es de fecha.
+# Returns style indexes that use date formats.
 def _cargar_estilos_de_fecha(archivo: zipfile.ZipFile) -> frozenset[int]:
     datos = _leer_entrada(archivo, RUTA_ESTILOS, obligatoria=False)
     if datos is None:
@@ -135,14 +143,14 @@ def _cargar_estilos_de_fecha(archivo: zipfile.ZipFile) -> frozenset[int]:
     )
 
 
-# Dice si un formato numérico es de fecha, sea incorporado o propio.
+# Checks whether a number format is a built-in or custom date format.
 def _es_formato_de_fecha(formato: int, formatos_propios: dict[int, str]) -> bool:
     if formato in FORMATOS_DE_FECHA_INCORPORADOS:
         return True
     return bool(PATRON_FORMATO_DE_FECHA.search(formatos_propios.get(formato, "")))
 
 
-# Lista las hojas del libro como pares (nombre, ruta dentro del zip).
+# Lists workbook sheets as name and ZIP-path pairs.
 def _listar_hojas(archivo: zipfile.ZipFile) -> list[tuple[str, str]]:
     libro = _leer_entrada(archivo, RUTA_LIBRO)
     relaciones = _leer_entrada(archivo, RUTA_RELACIONES)
@@ -161,18 +169,18 @@ def _listar_hojas(archivo: zipfile.ZipFile) -> list[tuple[str, str]]:
     return hojas
 
 
-# Convierte la referencia de columna de una celda (por ejemplo "C5") en un índice desde 0.
+# Converts a cell column reference such as C5 to a zero-based index.
 def _indice_de_columna(referencia: str) -> int:
     letras = PATRON_REFERENCIA.match(referencia or "")
     if not letras:
         return -1
-    indice = 0
+    indice = VALOR_INICIAL_COLUMNA
     for letra in letras.group(1):
-        indice = indice * LETRAS_DEL_ALFABETO + (ord(letra) - ord("A") + 1)
-    return indice - 1
+        indice = indice * LETRAS_DEL_ALFABETO + (ord(letra) - ord("A") + INDICE_INICIAL_EXCEL)
+    return indice - INDICE_INICIAL_EXCEL
 
 
-# Pasa un número de serie de Excel a fecha ISO.
+# Converts an Excel serial date to an ISO date.
 def _serie_a_fecha(valor: str) -> str:
     try:
         return (EPOCA_EXCEL + timedelta(days=int(float(valor)))).isoformat()
@@ -180,7 +188,7 @@ def _serie_a_fecha(valor: str) -> str:
         return valor
 
 
-# Lee el valor de una celda y dice si era una fórmula sin valor guardado.
+# Reads a cell value and reports whether its formula has no cached value.
 def _valor_de_celda(
     celda: ElementTree.Element, textos: list[str], estilos_de_fecha: frozenset[int]
 ) -> tuple[str, bool]:
@@ -199,12 +207,12 @@ def _valor_de_celda(
     if tipo == "b":
         return VALORES_BOOLEANOS.get(texto, texto), False
     # 2. Numbers in a date-formatted cell become ISO dates; everything else stays literal text.
-    if tipo == "n" and texto and int(celda.get("s", "-1")) in estilos_de_fecha:
+    if tipo == "n" and texto and int(celda.get("s", str(INDICE_SIN_COLUMNA))) in estilos_de_fecha:
         return _serie_a_fecha(texto), False
     return texto, False
 
 
-# Lee las filas de una hoja a texto, rellenando huecos de columnas y marcando fórmulas sin valor.
+# Reads worksheet rows as text, fills column gaps, and marks formulas without cached values.
 def _leer_hoja(
     datos: bytes, textos: list[str], estilos_de_fecha: frozenset[int]
 ) -> tuple[list[list[str]], frozenset[int]]:
@@ -221,8 +229,8 @@ def _leer_hoja(
                 raise ArchivoInvalido(MENSAJE_MUCHAS_COLUMNAS)
             valor, formula_vacia = _valor_de_celda(celda, textos, estilos_de_fecha)
             sin_valor = sin_valor or formula_vacia
-            posicion = columna if columna >= 0 else len(fila)
-            fila.extend([""] * (posicion + 1 - len(fila)))
+            posicion = columna if columna >= VALOR_INICIAL_COLUMNA else len(fila)
+            fila.extend([""] * (posicion + INDICE_INICIAL_EXCEL - len(fila)))
             fila[posicion] = valor
         elemento.clear()
         if not any(celda.strip() for celda in fila) and not sin_valor:
@@ -237,7 +245,7 @@ def _leer_hoja(
 
 # --- MAIN -----------------------------------------------------------------
 
-# Lee una hoja de un XLSX; si hay varias hojas y no se eligió una, devuelve la lista para que la persona elija.
+# Reads an XLSX sheet or returns available sheets when a choice is required.
 def leer_xlsx(contenido: bytes, hoja: str | None = None) -> TablaLeida:
     # 1. Check the zip signature first, so a renamed pdf or xls fails with a clear message.
     if not contenido.startswith(FIRMA_ZIP):
@@ -251,7 +259,7 @@ def leer_xlsx(contenido: bytes, hoja: str | None = None) -> TablaLeida:
             if not hojas:
                 raise ArchivoInvalido(MENSAJE_XLSX_ILEGIBLE)
             # 3. Several sheets and no choice yet: hand the list back, never guess.
-            elegida = hoja if hoja is not None else (nombres[0] if len(hojas) == 1 else None)
+            elegida = hoja if hoja is not None else (nombres[INDICE_PRIMER_ELEMENTO] if len(hojas) == INDICE_INICIAL_EXCEL else None)
             if elegida is None:
                 return TablaLeida(filas=[], hojas=nombres, requiere_elegir_hoja=True)
             if elegida not in nombres:

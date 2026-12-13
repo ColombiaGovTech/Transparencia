@@ -22,12 +22,12 @@ ESTILOS_CON_FECHA = (
 
 # --- HELPERS --------------------------------------------------------------
 
-# Arma el XML de una celda de texto en línea (siempre texto, aunque empiece por "=").
+# Builds an inline-string XML cell, including values that start with an equals sign.
 def _celda_texto(referencia: str, valor: str) -> str:
     return f'<c r="{referencia}" t="inlineStr"><is><t>{escape(valor)}</t></is></c>'
 
 
-# Arma el XML de una hoja a partir de filas; una celda puede ser texto, ("f", None) fórmula sin valor o ("fecha", serie).
+# Builds worksheet XML from rows with text, uncached formulas, or date serials.
 def _xml_de_hoja(filas: list[list[object]]) -> str:
     xml_filas = []
     for numero, fila in enumerate(filas, start=1):
@@ -46,7 +46,7 @@ def _xml_de_hoja(filas: list[list[object]]) -> str:
 
 # --- MAIN -----------------------------------------------------------------
 
-# Construye un XLSX ficticio con una o más hojas {nombre: filas}.
+# Builds a fictional XLSX workbook with one or more named sheets.
 def construir_xlsx(hojas: dict[str, list[list[object]]], *, extra: dict[str, bytes] | None = None) -> bytes:
     salida = io.BytesIO()
     with zipfile.ZipFile(salida, "w", zipfile.ZIP_DEFLATED) as archivo:
@@ -69,6 +69,6 @@ def construir_xlsx(hojas: dict[str, list[list[object]]], *, extra: dict[str, byt
     return salida.getvalue()
 
 
-# Construye un CSV ficticio en bytes con el separador y la codificación pedidos.
+# Builds fictional CSV bytes with the requested delimiter and encoding.
 def construir_csv(filas: list[list[str]], *, separador: str = ",", codificacion: str = "utf-8") -> bytes:
     return "\n".join(separador.join(fila) for fila in filas).encode(codificacion)

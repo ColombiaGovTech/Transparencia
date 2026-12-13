@@ -29,14 +29,14 @@ MENSAJE_XLSX_ILEGIBLE = "No se pudo leer el archivo Excel; revise que sea un .xl
 
 # --- MODELS ---------------------------------------------------------------
 
-# Error de un archivo que no se puede leer; su mensaje se le muestra tal cual a la persona.
+# An unreadable file error whose message is shown to the user.
 class ArchivoInvalido(ValueError):
     pass
 
 
 # --- HELPERS --------------------------------------------------------------
 
-# Revisa extensión y peso antes de leer nada y devuelve la extensión en minúsculas.
+# Checks the extension and size before parsing and returns the lowercase extension.
 def validar_archivo(nombre_archivo: str, contenido: bytes) -> str:
     # 1. Look at the name only, so a path like "../x.csv" cannot change the check.
     extension = PurePath(str(nombre_archivo or "")).suffix.lower()
@@ -49,7 +49,7 @@ def validar_archivo(nombre_archivo: str, contenido: bytes) -> str:
     return extension
 
 
-# Revisa filas, columnas y largo de celda de una tabla ya leída.
+# Checks row count, column count, and cell length in a parsed table.
 def validar_tabla(filas: list[list[str]]) -> None:
     # 1. Rows first, it is the cheapest check.
     if len(filas) > MAX_FILAS:
