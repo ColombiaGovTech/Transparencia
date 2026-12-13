@@ -361,7 +361,7 @@ export default function Chat() {
               </p>
             </div>
           )}
-          <Procedencia>Datos ficticios. El chat no guarda el audio; el registro solo se crea cuando usted confirma.</Procedencia>
+          <Procedencia>El chat no guarda el audio; el registro solo se crea cuando usted confirma.</Procedencia>
           <div ref={fin} aria-hidden="true" />
         </>
       )}

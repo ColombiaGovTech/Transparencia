@@ -51,9 +51,6 @@
 import { API_BASE_URL } from "./entorno.js";
 import { PERSONAS } from "./personas-ficticias.js";
 
-// En production no hay sesión simulada: el rótulo habla solo de los datos.
-export const ROTULO = "Datos ficticios";
-
 const LLAVE = "traza.sesion-simulada";
 const LLAVE_REAL = "traza.sesion";
 const RUTA_SESION = "/api/identidad/sesion";

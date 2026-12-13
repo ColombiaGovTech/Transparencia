@@ -209,7 +209,7 @@ export default function MapaOperativoPagina() {
             </table>
           </div>
           <Procedencia>
-            Fuente: API de TRAZA, GET {RUTAS.entregas}, {RUTAS.negocios} y {RUTAS.jornadas}. Datos ficticios. Consultado el {formatearFechaHora(actualizado)} (hora de Bogotá). Mapa: © colaboradores de OpenStreetMap.
+            Fuente: API de TRAZA, GET {RUTAS.entregas}, {RUTAS.negocios} y {RUTAS.jornadas}. Consultado el {formatearFechaHora(actualizado)} (hora de Bogotá). Mapa: © colaboradores de OpenStreetMap.
           </Procedencia>
         </>
       )}

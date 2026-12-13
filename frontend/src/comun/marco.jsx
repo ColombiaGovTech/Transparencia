@@ -1,11 +1,10 @@
-// Marco de toda pantalla: franja negra con la marca, el rótulo de datos ficticios, el entorno
+// Marco de toda pantalla: franja negra con la marca, el entorno
 // (si no es production) y la persona; navegación por área en un menú lateral plegable que recuerda
 // su estado (en celular es un cajón cerrado al llegar); y el contenido. La franja con el rótulo
 // está en TODAS las pantallas, también en la entrada y en lo público.
 import { useEffect, useRef, useState } from "react";
 import { ENTORNO } from "./entorno.js";
 import { nombreDeRol } from "./roles.js";
-import { ROTULO } from "./sesion.js";
 import { Boton } from "./ui/boton.jsx";
 import { cn } from "./ui/cn.js";
 
@@ -93,12 +92,6 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
           <span aria-hidden="true" className="inline-block size-2 rounded-pildora bg-cielo" />
           TRAZA
         </span>
-        {ENTORNO !== "production" && (
-          <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs">
-            <span className="md:hidden">Datos ficticios</span>
-            <span className="max-md:hidden">{ROTULO}</span>
-          </span>
-        )}
         {ENTORNO !== "production" && <span className="rounded-pildora border border-inverso px-3 py-0.5 text-xs max-md:hidden">Entorno: {ENTORNO}</span>}
         {publico && (
           <nav aria-label="Secciones públicas" className="ml-auto flex items-center gap-1 max-md:hidden">
@@ -150,10 +143,7 @@ export function Marco({ sesion, areas, actual, alSalir, children }) {
                   {sesion.nombre} · {nombreDeRol(sesion.rol)}
                 </p>
               )}
-              <p className="m-0 text-secundario">
-                {ROTULO}
-                {ENTORNO !== "production" && ` · Entorno: ${ENTORNO}`}
-              </p>
+              {ENTORNO !== "production" && <p className="m-0 text-secundario">Entorno: {ENTORNO}</p>}
             </div>
           )}
           {enMenu.map((area, i) => (

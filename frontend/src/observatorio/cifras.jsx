@@ -258,7 +258,7 @@ export default function Cifras() {
           </Suspense>
 
           <Procedencia>
-            Fuente: TRAZA, GET {RUTA} · datos ficticios · corte {formatearFechaHora(corte.generado_en)} Bogotá · {ciudadActiva} · geometría {corte.geometria ?? "sin dato"} · consultado {formatearFechaHora(consultadoEn)}. Mapa: © colaboradores de OpenStreetMap.
+            Fuente: TRAZA, GET {RUTA} · corte {formatearFechaHora(corte.generado_en)} Bogotá · {ciudadActiva} · geometría {corte.geometria ?? "sin dato"} · consultado {formatearFechaHora(consultadoEn)}. Mapa: © colaboradores de OpenStreetMap.
             {fuenteLimite && ` Límite municipal de ${fuenteLimite.municipio} (DIVIPOLA ${fuenteLimite.divipola}): ${fuenteLimite.fuente}, consultado el ${fuenteLimite.consultado}, simplificado (${fuenteLimite.simplificacion}).`}
           </Procedencia>
 

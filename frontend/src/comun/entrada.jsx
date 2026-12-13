@@ -56,8 +56,8 @@ export function Entrada({ aviso, alEntrar }) {
 
         {ENTORNO !== "production" && (
           <>
-            <h2>Sesión simulada</h2>
-            <p className="text-sm text-secundario">Solo con datos ficticios: cada persona ve lo que su rol permite en la API.</p>
+            <h2>Ingresar como</h2>
+            <p className="text-sm text-secundario">Cada persona ve lo que su rol permite en la API.</p>
             <ul className="m-0 list-none border-t border-regla p-0">
               {personasDisponibles().map((p) => (
                 <li key={p.id} className="border-b border-regla">

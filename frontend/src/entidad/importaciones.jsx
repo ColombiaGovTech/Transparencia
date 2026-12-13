@@ -221,7 +221,7 @@ export default function Importaciones() {
       )}
       {datos && estado !== "error" && (
         <Procedencia>
-          Fuente: API de TRAZA, GET {RUTA}, agrupado por archivo de origen. Datos ficticios. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).
+          Fuente: API de TRAZA, GET {RUTA}, agrupado por archivo de origen. Consultado el {formatearFechaHora(consultadoEn)} (hora de Bogotá).
         </Procedencia>
       )}
     </section>
