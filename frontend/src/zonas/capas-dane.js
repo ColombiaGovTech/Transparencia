@@ -15,8 +15,7 @@ export const NOTA_ESCALAS =
   "La GEIH describe el área metropolitana y el IPM, el municipio: no se suman ni se comparan entre sí.";
 export const CIUDADES_DANE = ["Cali", "Pereira", "Manizales"];
 
-// Colores: solo los tokens de docs/diseno/tokens.css (cielo, marca, neutros y alarma).
-const ALARMA = "#a52a36"; // --tr-alarma
+// Colores: solo los tokens de docs/diseno/tokens.css (cielo, marca y neutros). El rojo de alarma queda para lo anormal.
 const CIELO = ["#eaf6fd", "#8fcdef", "#3d9bd1", "#0b6a9a", "#064263"]; // cielo-fondo, cielo, cielo-medio, cielo-tinta, marca-activa
 const NEUTROS = ["#d2d4d4", "#747878", "#555959", "#171919"]; // regla, control, secundario, tinta
 const BORDE_CIELO = "#0b6a9a";
@@ -57,9 +56,9 @@ export const CAPAS = [
     titulo: "Pobreza multidimensional por zona",
     unidad: "% (IPM promedio de las manzanas de la zona)",
     borde: BORDE_NEUTRO,
-    clases: desdeAntes([5, 10, 20, 30, Infinity], ["Menos de 5 %", "5 a 9,9 %", "10 a 19,9 %", "20 a 29,9 %", "30 % o más"], Array(5).fill(ALARMA), [0.15, 0.3, 0.5, 0.7, 0.9]),
+    clases: desdeAntes([5, 10, 20, 30, Infinity], ["Menos de 5 %", "5 a 9,9 %", "10 a 19,9 %", "20 a 29,9 %", "30 % o más"], Array(5).fill(CIELO[3]), [0.15, 0.3, 0.5, 0.7, 0.9]),
     sinDato: { ...SIN_DATO, etiqueta: "Sin IPM en las manzanas de la zona" },
-    aviso: "Promedio del IPM de las manzanas de la zona, ponderado por las personas del censo de 2018; las manzanas sin IPM no entran. El puntaje de prioridad usa la categoría de vulnerabilidad del DANE; esta capa muestra el promedio del IPM.",
+    aviso: "Promedio del IPM de las manzanas de la zona, ponderado por las personas del censo de 2018; las manzanas sin IPM no entran. El puntaje de prioridad usa la categoría de vulnerabilidad del DANE; esta capa muestra el promedio del IPM. No es la cifra municipal de la tarjeta de la ciudad, que sale del IPM del municipio.",
     fuente: "DANE, IPM por manzana, censo 2018 (geoportal), descargado el 12/12/2026.",
   },
   {

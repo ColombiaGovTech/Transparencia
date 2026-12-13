@@ -73,7 +73,7 @@ export function agregarCapasDane(mapa, selector, { prioridad, datos, limite }, {
     trazo = L.geoJSON(limite, {
       pane: "limite-dane",
       interactive: false,
-      style: { color: "#1c2b2a", weight: 2, opacity: 0.8, fill: false, dashArray: "6 4" },
+      style: { color: "#171919", /* --tr-tinta */ weight: 2, opacity: 0.8, fill: false, dashArray: "6 4" },
     }).addTo(mapa);
     selector.addOverlay(trazo, "Límite municipal (DANE)");
   }
