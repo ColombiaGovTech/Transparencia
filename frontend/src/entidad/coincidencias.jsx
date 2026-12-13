@@ -10,6 +10,7 @@ import { abreviarCodigo, formatearFechaHora, formatearNumero, SIN_DATO } from ".
 import { importacionesRecientes } from "./importaciones-recientes.js";
 import { TEXTOS } from "./roles.js";
 import { Encabezado } from "./encabezado.jsx";
+import { motivosLegibles } from "./coincidencias-datos.js";
 
 export default function Coincidencias() {
   const rol = sesionActual()?.rol;
@@ -178,7 +179,7 @@ export default function Coincidencias() {
                     <p className="m-0 font-semibold">
                       Banda {c.banda ?? SIN_DATO} · puntaje <span className="cifras">{c.puntaje != null ? formatearNumero(c.puntaje, 2) : SIN_DATO}</span>
                     </p>
-                    <p className="m-0 text-sm text-secundario">Motivos: {(c.motivos || []).join("; ") || "sin detalle"}</p>
+                    <p className="m-0 text-sm text-secundario">Motivos: {motivosLegibles(c.motivos).join("; ") || "sin detalle"}</p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="rounded-chip border border-control px-2 py-0.5 text-xs font-semibold">{RESOLUCION[c.estado ?? "pendiente"] ?? c.estado}</span>

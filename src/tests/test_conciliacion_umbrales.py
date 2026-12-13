@@ -19,12 +19,12 @@ pytestmark = pytest.mark.usefixtures("llaves_de_ejemplo")
 # --- CONSTANTS ------------------------------------------------------------
 
 INICIALES = {"muy_alta": 0.85, "media": 0.60}
-FECHAS = ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04")
+FECHAS = ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-07")
 
 
 # --- HELPERS --------------------------------------------------------------
 
-# Bands of the four records of the base scenario, in the order of FECHAS.
+# Bands of the five records of the base scenario, in the order of FECHAS.
 def _bandas(s, importacion: UUID) -> list[str]:
     por_fecha = _por_fecha(s, importacion)
     return [por_fecha[f]["banda"] for f in FECHAS]
@@ -49,10 +49,10 @@ def test_los_umbrales_iniciales_son_visibles(personas):
 def test_cambiar_un_umbral_mueve_las_bandas_y_deja_quien_y_cuando(personas):
     importacion, _ = _escenario_rosalba(personas)
     with datos.sesion(personas["entidad_a"]) as s:
-        assert _bandas(s, importacion) == ["muy alta", "media", "media", "baja"]
+        assert _bandas(s, importacion) == ["muy alta", "muy alta", "muy alta", "baja", "media"]
         nuevos = conciliacion.cambiar_umbrales(s, muy_alta=0.80, media=0.45)
         assert (nuevos["muy_alta"], nuevos["media"]) == (0.80, 0.45)
-        assert _bandas(s, importacion) == ["muy alta", "muy alta", "muy alta", "media"]
+        assert _bandas(s, importacion) == ["muy alta", "muy alta", "muy alta", "media", "media"]
         assert {c["umbrales"]["muy_alta"] for c in conciliacion.buscar_coincidencias(s, importacion)} == {0.80}
     with datos.sesion(personas["entidad_a"]) as s:  # otra transacción: el cambio persiste
         assert conciliacion.umbrales_vigentes(s)["muy_alta"] == 0.80
@@ -69,7 +69,8 @@ def test_un_cambio_repetido_no_deja_registro_y_volver_atras_si(personas):
         conciliacion.cambiar_umbrales(s, muy_alta=0.85, media=0.60)
         assert len(_hechos_de_umbral(personas)) == 0
         conciliacion.cambiar_umbrales(s, muy_alta=0.95, media=0.70)
-        assert _bandas(s, importacion) == ["muy alta", "media", "media", "baja"]
+        # The same phone, local and address (score 0.937) fall to the middle band under a stricter very high threshold.
+        assert _bandas(s, importacion) == ["muy alta", "media", "media", "baja", "media"]
         assert conciliacion.cambiar_umbrales(s, muy_alta=0.95, media=0.70)["media"] == 0.70
         conciliacion.cambiar_umbrales(s, muy_alta=0.85, media=0.60)
     assert len(_hechos_de_umbral(personas)) == 2

@@ -2,7 +2,7 @@
 
 - **Estado:** Aceptado
 - **Fecha:** 2026-12-12
-- **Issue / PR:** #9
+- **Issue / PR:** #9, #109
 
 ## Contexto
 
@@ -21,7 +21,7 @@ Según la documentación de rapidfuzz, consultada el 2026-12-12, sus comparadore
    - Ubicación: la base calcula la distancia en metros entre los puntos de los dos negocios con `ST_Distance` sobre el sistema de coordenadas proyectado de la ciudad, en metros: la función devuelve la distancia plana en las unidades de ese sistema ([documentación](https://postgis.net/docs/ST_Distance.html), [ADR 0009](./0009-mapas-y-graficas.md)). La señal baja a medida que crece la distancia y vale 0 pasado un umbral configurable. La pantalla de revisión muestra la distancia, no las coordenadas.
    - Identificadores de la fuente: los códigos que el archivo de una entidad asigna al beneficiario o al negocio, por ejemplo un número de registro propio. Dos registros coinciden por este código solo si vienen de la misma entidad, porque otra entidad puede usar el mismo código para otra persona.
    Ninguna de las dos basta por sí sola: sin evidencia exacta ni similitud del nombre del negocio o del representante, la coincidencia no pasa de la banda baja. Pesan menos que el documento y el teléfono.
-5. El puntaje de coincidencia va de 0 a 1 (las similitudes de rapidfuzz, de 0 a 100, se reescalan) y combina la evidencia exacta, la similitud de cada campo y las señales de apoyo, con pesos configurables. El documento pesa más que el teléfono, porque un teléfono compartido no prueba identidad. Se guarda con sus motivos, y el módulo de puntaje lo usa como certeza de la evidencia mientras la coincidencia no se confirma ([ADR 0007](./0007-calculo-del-puntaje-de-recepcion-previa.md)).
+5. El puntaje de coincidencia va de 0 a 1 (las similitudes de rapidfuzz, de 0 a 100, se reescalan) y combina la evidencia exacta, la similitud de cada campo y las señales de apoyo, con pesos configurables. El documento pesa más que el teléfono, porque un teléfono compartido no prueba identidad. El mismo teléfono con el mismo nombre de local (similitud de al menos 0,90 tras normalizar) suma además una evidencia propia, con el motivo escrito "mismo teléfono y mismo local" y un peso de 0,60, menor que el del documento. El supuesto es que compartir teléfono y local a la vez es mucho menos frecuente que compartir solo uno de los dos; no está medido. Con los pesos iniciales esa pareja puntúa 0,91 y queda en la banda muy alta; antes de sumar la evidencia propia puntuaba 0,775 y quedaba en la media (#109). El peso y el umbral quedan sin calibrar, como el resto. El teléfono solo o el nombre del local solo no llegan a la banda muy alta. Se guarda con sus motivos, y el módulo de puntaje lo usa como certeza de la evidencia mientras la coincidencia no se confirma ([ADR 0007](./0007-calculo-del-puntaje-de-recepcion-previa.md)).
 6. Hay tres bandas, muy alta, media y baja, con umbrales configurables y visibles en la pantalla de revisión; cada cambio queda en la auditoría. La muy alta propone la vinculación bajo reglas estrictas, la media va a revisión humana y la baja mantiene los registros separados.
 7. Ninguna banda vincula por sí sola: toda vinculación la confirma una persona (regla 1). El módulo emite un evento cuando propone una coincidencia y otro cuando una persona la resuelve, confirmada o rechazada, y el módulo de puntaje los consume.
 8. El cruce entre entidades devuelve solo "posible duplicado" (el mismo beneficiario con el mismo tipo de apoyo en otra entidad) o "posible complemento" (con otro tipo), sin entidad, apoyo ni puntaje, y solo sobre registros del padrón de la propia entidad. La línea "evidencia de otra entidad" que el [ADR 0007](./0007-calculo-del-puntaje-de-recepcion-previa.md) muestra en los motivos del puntaje revela lo mismo que la clase "posible duplicado", y nada más.
@@ -45,6 +45,7 @@ Según la documentación de rapidfuzz, consultada el 2026-12-12, sus comparadore
 - Comparar nombres y direcciones obliga a descifrarlos en la memoria del servidor.
 
 ### Riesgos o acciones de seguimiento
+- Revisar con pares verificados por personas el peso de 0,60 y el umbral de 0,90 de "mismo local": un teléfono compartido por dos negocios de nombre genérico ("Tienda", "Panadería") puede proponer una vinculación que una persona debe rechazar.
 - Calibrar umbrales y pesos con pares verificados por personas antes de un piloto: umbrales bajos llenan la revisión y altos dejan pasar duplicados. Mientras no se calibre, el puntaje de coincidencia es una similitud y no una probabilidad, aunque el [ADR 0007](./0007-calculo-del-puntaje-de-recepcion-previa.md) lo use como certeza.
 - Definir cómo se acotan los candidatos (por ciudad, por ejemplo) antes del primer archivo grande, porque comparar cada registro con todos crece con el volumen.
 - Escribir pruebas que intenten obtener del cruce entre entidades algo más que la clase.

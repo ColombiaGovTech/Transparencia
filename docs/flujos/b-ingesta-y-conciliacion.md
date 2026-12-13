@@ -31,6 +31,7 @@ La conciliación corre en el servidor y sin modelo de lenguaje (ADR [0006](../ad
 |---|---|
 | Reglas exactas | Seudónimo del documento y teléfono normalizado |
 | Comparación difusa (rapidfuzz) | Nombre del negocio, representante y dirección |
+| Combinación | Mismo teléfono y mismo nombre de local: una evidencia propia, con el motivo "mismo teléfono y mismo local", que lleva la coincidencia a la banda muy alta. El teléfono solo o el local solo no llegan a ella |
 | Señales de apoyo | Distancia en metros entre los puntos de ubicación de los dos negocios, e identificadores que el archivo de una entidad asigna al beneficiario o al negocio, que solo coinciden entre registros de la misma entidad. Pesan menos que el documento y el teléfono, y sin evidencia exacta ni similitud de nombre la coincidencia no pasa de la banda baja |
 
 El resultado es un puntaje de coincidencia que se clasifica en tres bandas. Los umbrales entre bandas son configurables y la entidad los ve junto a cada propuesta.

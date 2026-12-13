@@ -73,7 +73,8 @@ def _por_fecha(s: Any, importacion: UUID) -> dict[str, dict[str, Any]]:
     return {registros[c["registro_ayuda_id"]]: c for c in conciliacion.buscar_coincidencias(s, importacion)}
 
 
-# Base scenario: Rosalba (padrón) and four records that point at her by different evidence.
+# Base scenario: Rosalba (padrón) and five records that point at her by different evidence: the document, the same phone
+# and the same local (twice, written differently), the phone alone, and the phone with the same person but no local.
 def _escenario_rosalba(personas: dict[str, Claims]) -> tuple[UUID, dict[str, Any]]:
     with datos.sesion(personas["entidad_a"]) as s:
         rosalba = _miembro(s, "2000000001", "Rosalba Mejía Ocampo", "+57 300 999 0001",
@@ -83,6 +84,7 @@ def _escenario_rosalba(personas: dict[str, Claims]) -> tuple[UUID, dict[str, Any
             _fila("2026-11-02", nombre="Hernán Pardo", telefono="300-999-0001", negocio="PANADERIA  LA 5TA", direccion="Cl 5 Cra 10"),
             _fila("2026-11-03", nombre="Hernán Pardo", telefono="3009990001", negocio="Panadería La 5ta", direccion="Calle 5 Carrera 10"),
             _fila("2026-11-04", nombre="Otra Persona", telefono="3009990001"),
+            _fila("2026-11-07", nombre="Rosalba Mejía Ocampo", telefono="+57 300 999 0001"),
         ])
     return importacion, rosalba
 
@@ -167,10 +169,11 @@ def test_cada_coincidencia_queda_en_una_banda_con_su_accion(personas):
     importacion, rosalba = _escenario_rosalba(personas)
     with datos.sesion(personas["entidad_a"]) as s:
         por_fecha = _por_fecha(s, importacion)
-    assert [por_fecha[f]["banda"] for f in ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04")] == [
-        "muy alta", "media", "media", "baja"]
-    assert por_fecha["2026-11-01"]["accion"] == "proponer_vinculacion"
-    assert por_fecha["2026-11-02"]["accion"] == por_fecha["2026-11-03"]["accion"] == "revision_humana"
+    assert [por_fecha[f]["banda"] for f in ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-07")] == [
+        "muy alta", "muy alta", "muy alta", "baja", "media"]
+    # CL-5: three very high matches point at Rosalba, so none is a direct proposal; the middle band is reviewed too.
+    assert {por_fecha[f]["accion"] for f in ("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-07")} == {"revision_humana"}
+    assert por_fecha["2026-11-04"]["accion"] == "mantener_separados"
     assert {c["beneficiario_id"] for c in por_fecha.values()} == {rosalba["id"]}
     assert all(0 <= c["puntaje"] <= 1 and c["umbrales"] == {"muy_alta": 0.85, "media": 0.60} for c in por_fecha.values())
 
@@ -181,12 +184,45 @@ def test_el_detalle_muestra_umbrales_puntaje_banda_y_valores_propios(personas):
     with datos.sesion(personas["entidad_a"]) as s:
         lista = _por_fecha(s, importacion)["2026-11-02"]
         detalle = conciliacion.detalle_de_coincidencia(s, UUID(lista["id"]))
-    assert (detalle["puntaje"], detalle["banda"], detalle["umbrales"]) == (lista["puntaje"], "media", {"muy_alta": 0.85, "media": 0.60})
+    assert (detalle["puntaje"], detalle["banda"], detalle["umbrales"]) == (lista["puntaje"], "muy alta", {"muy_alta": 0.85, "media": 0.60})
     motivos = _tabla_de_motivos(detalle)
+    assert motivos["telefono_y_local"]["texto"] == "mismo teléfono y mismo local" and motivos["telefono_y_local"]["tipo"] == "combinada"
     assert (motivos["nombre_negocio"]["valor_registro"], motivos["nombre_negocio"]["valor_padron"]) == ("Panaderia la 5ta", "Panadería La 5ta")
     assert (motivos["direccion"]["valor_registro"], motivos["direccion"]["valor_padron"]) == ("Cl 5 Cra 10", "Calle 5 Carrera 10")
     assert "valor_registro" not in motivos["telefono"] and "valor_padron" not in motivos["telefono"]
     assert all("valor_registro" not in m for m in lista["motivos"]), "la lista no lleva valores personales"
+
+
+# #109 CA-1 to CA-3: the same phone and the same local is a very high match with its written reason; the phone alone or
+# the local alone is not; and the match only proposes: nobody is linked or left out until a person decides, on record.
+def test_mismo_telefono_y_mismo_local_es_muy_alta_y_la_decide_una_persona(personas):
+    recibidos: list[Any] = []
+    eventos.suscribir(eventos.CoincidenciaResuelta, lambda e, s: recibidos.append(e.resolucion))
+    with datos.sesion(personas["entidad_a"]) as s:
+        juan = _miembro(s, "2000000090", "Juan Pérez", "3009990090", negocio="Donde Juancho")
+        importacion = _importar(s, [
+            _fila("2026-11-30", nombre="Juan P.", telefono="300 999 0090", negocio="DONDE JUANCHO"),
+            _fila("2026-12-01", nombre="Otra Persona", telefono="3009990090", negocio="Un Local Distinto"),
+            _fila("2026-12-02", nombre="Otra Persona", telefono="3009990099", negocio="Donde Juancho"),
+        ])
+        por_fecha = _por_fecha(s, importacion)
+        mismo = por_fecha["2026-11-30"]
+        # CA-1: very high, with the reason written next to the phone and the name of the local.
+        assert (mismo["beneficiario_id"], mismo["banda"], mismo["estado"]) == (juan["id"], "muy alta", "pendiente")
+        combinado = _tabla_de_motivos(mismo)["telefono_y_local"]
+        assert combinado["texto"] == "mismo teléfono y mismo local" and combinado["aporte"] > 0
+        assert {"telefono", "nombre_negocio"} <= set(_tabla_de_motivos(mismo))
+        # CA-2: only the phone, or only the local, never reaches the very high band and carries no combined reason.
+        assert por_fecha["2026-12-01"]["banda"] != "muy alta" and "telefono_y_local" not in _tabla_de_motivos(por_fecha["2026-12-01"])
+        assert "2026-12-02" not in por_fecha or por_fecha["2026-12-02"]["banda"] != "muy alta"
+        # CA-3: the search leaves everybody unlinked and no event; only a person's resolution links, and it is audited.
+        assert all(r["beneficiario_id"] is None for r in ingesta.registros_de_importacion(s, importacion)) and recibidos == []
+        confirmada = conciliacion.resolver_coincidencia(s, UUID(mismo["id"]), "confirmada")
+        assert confirmada["estado"] == "confirmada" and recibidos == ["confirmada"]
+        assert [r["fecha"] for r in ingesta.registros_de_ayuda_de(s, UUID(juan["id"]))] == ["2026-11-30"]
+    with datos.sesion(personas["admin_a"]) as s:
+        hechos = [h for h in auditoria.consultar(s) if h["accion"] == "coincidencia.resolver"]
+    assert [(h["detalle"], h["usuario_id"]) for h in hechos] == [({"resolucion": "confirmada"}, str(personas["entidad_a"].usuario_id))]
 
 
 # CA-8 and CA-17: with a location on both sides the reason shows meters and never the coordinates.
@@ -392,7 +428,7 @@ def test_el_rol_consulta_lee_y_no_resuelve(personas):
     consulta = Claims(personas["entidad_a"].usuario_id, personas["entidad_a"].organizacion_id, "consulta")
     with datos.sesion(consulta) as s:
         coincidencias = conciliacion.buscar_coincidencias(s, importacion)
-        assert len(coincidencias) == 4
+        assert len(coincidencias) == 5
         with pytest.raises(Prohibido):
             conciliacion.resolver_coincidencia(s, UUID(coincidencias[0]["id"]), "rechazada")
 

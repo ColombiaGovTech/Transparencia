@@ -110,6 +110,24 @@ def test_el_registro_ciudadano_aparece_como_senal_al_importar_el_archivo_que_lo_
         assert dato not in json.dumps(senales)
 
 
+# #109: the recorrido of Juan. He registers on his own; the foundation's file has his phone and his local but no document.
+# With only the exact document as signal, the entity is not told that a record that may be Juan's exists.
+@pytest.mark.xfail(strict=True, reason=(
+    "Pedido al carril 1 (#109): la señal del registro ciudadano solo cruza por documento exacto (nucleo.cruce). Con "
+    "teléfono y local hace falta una función con permisos propios que compare en la base y devuelva solo el "
+    "identificador y la clase."))
+def test_la_senal_del_registro_ciudadano_tambien_nace_del_telefono_y_el_local(personas):
+    with datos.sesion(Claims(uuid4(), None, "comerciante")) as s:
+        juan = registro.registrar_comerciante(
+            s, tipo_documento="CC", numero_documento="2000000060", contacto={"nombre": "Juan Pérez", "telefono": "3009990060"},
+            negocio={"nombre": "Donde Juancho", "ubicacion": {"type": "Point", "coordinates": [-76.5309, 3.4512]}},
+            acepta_tratamiento=True)
+    with datos.sesion(personas["entidad_a"]) as s:
+        _importar(s, [_fila("2026-11-22", nombre="Juan P.", telefono="300 999 0060", negocio="Donde Juancho")])
+        senales = {f["registro_ciudadano_id"] for f in conciliacion.senales_de_registro_ciudadano(s)}
+    assert juan["beneficiario_id"] in senales
+
+
 # CA-15: someone with matches in all three bands stays available for a jornada and can be included.
 def test_una_coincidencia_en_cualquier_banda_no_saca_a_nadie_de_la_jornada(personas, ids):
     importacion, rosalba = _escenario_rosalba(personas)

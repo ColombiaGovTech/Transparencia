@@ -18,6 +18,8 @@ const { resolver, areasVisibles } = await importar("comun", "rutas.js");
 const { agruparPorArchivo, RUTA_PREVIA, RUTA_IMPORTAR, CAMPOS_DESTINO, mapeoInicial, cuerpoDelMapeo, certezaAcotada, camposDelEnvio } =
   await importar("entidad", "importaciones-datos.js");
 
+const { motivoLegible, motivosLegibles } = await importar("entidad", "coincidencias-datos.js");
+
 const AREAS = [area];
 const sesion = (rol) => ({ nombre: "Persona ficticia", rol });
 const menu = (rol) => (areasVisibles(AREAS, sesion(rol))[0]?.paginas ?? []).map((p) => p.ruta);
@@ -104,4 +106,20 @@ test("importaciones usa las rutas, los campos y el mapeo de la API de ingesta", 
   assert.deepEqual(campos.map(([k]) => k), ["archivo", "hoja", "mapeo", "certeza_fuente"]);
   assert.equal(campos[3][1], "0.8");
   assert.deepEqual(camposDelEnvio({ archivo: "A", mapeo: {} }).map(([k]) => k), ["archivo"]);
+});
+
+// Los motivos de una coincidencia llegan como objetos (conciliacion/contrato.py) y se muestran en palabras.
+test("coincidencias muestra los motivos en palabras y no como objetos", () => {
+  const motivos = [
+    { campo: "telefono_y_local", similitud: 1, aporte: 0.6, texto: "mismo teléfono y mismo local" },
+    { campo: "telefono", similitud: 1, aporte: 0.25 },
+    { campo: "nombre_negocio", similitud: 0.93, aporte: 0.06 },
+    { campo: "ubicacion", similitud: 0.8, aporte: 0.02, distancia_m: 41.6 },
+    { campo: "documento", similitud: 0, aporte: 0 },
+  ];
+  const texto = motivosLegibles(motivos).join("; ");
+  assert.equal(texto, "mismo teléfono y mismo local; mismo teléfono; nombre del local (93 % parecido); ubicación cercana (42 m)");
+  assert.ok(!texto.includes("[object Object]"));
+  assert.equal(motivoLegible("texto plano"), "texto plano");
+  assert.deepEqual(motivosLegibles(undefined), []);
 });
