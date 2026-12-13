@@ -68,6 +68,8 @@ class AlmacenDeRegistros:
     ya_existian: int = 0
     con_motivo: list[FilaConMotivo] = field(default_factory=list)
     omitidas_con_motivo: int = 0
+    # Id of the first ready row of this import: the summary checks it to know the import was really saved.
+    registro_testigo: str | None = None
     _avance: AvanceDeImportacion | None = field(default=None, init=False, repr=False)
     _partes: set[int] = field(default_factory=set, init=False, repr=False)
 
@@ -104,6 +106,8 @@ class AlmacenDeRegistros:
     # Inserts one ready row, or counts it as already there when a previous attempt saved it.
     def _guardar_fila(self, fila: FilaValidada) -> None:
         identificador = id_de_registro(self.importacion_id, fila.fila.indice)
+        if self.registro_testigo is None:
+            self.registro_testigo = identificador
         existente = self.repo.obtener(TABLA_DE_REGISTROS, identificador)
         # 1. A row saved before (retry or resume) is skipped; one that was annulled is never reopened.
         if existente is not None:
@@ -152,9 +156,14 @@ def _contacto_cifrado(fila: FilaValidada, identificador: str) -> bytes | None:
 
 # --- MAIN -----------------------------------------------------------------
 
-# Stable id of an import: same organization, file name, content and sheet always give the same id.
-def id_de_importacion(organizacion_id: UUID, nombre_archivo: str, suma_de_verificacion: str, hoja: str | None) -> UUID:
-    return uuid5(ESPACIO_IMPORTACION, f"{organizacion_id}|{nombre_archivo}|{suma_de_verificacion}|{hoja or ''}")
+# Stable id of an import: same organization, file name, content, sheet and generation give the same id.
+# Generation 0 is the first import of the file; each discard opens the next one, so a corrected import
+# gets its own records and never touches the annulled ones.
+def id_de_importacion(
+    organizacion_id: UUID, nombre_archivo: str, suma_de_verificacion: str, hoja: str | None, generacion: int = 0
+) -> UUID:
+    base = f"{organizacion_id}|{nombre_archivo}|{suma_de_verificacion}|{hoja or ''}"
+    return uuid5(ESPACIO_IMPORTACION, base if generacion == 0 else f"{base}|g{generacion}")
 
 
 # Stable id of the record made from one row of an import.

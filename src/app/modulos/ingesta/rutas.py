@@ -5,7 +5,7 @@ from uuid import UUID
 from fastapi import Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
-from ...nucleo import datos
+from ...nucleo import datos, simulacion
 from ...nucleo.claims import Claims
 from ...nucleo.datos.protocolo import NoEncontrado, ValorInvalido
 from ...nucleo.lectura import errores_http, router_de_lectura
@@ -67,17 +67,21 @@ def importar(
     hoja: str | None = Form(None),
     primera_fila_es_encabezado: bool | None = Form(None),
     mapeo: str | None = Form(None),
+    confirmar_repeticion: bool = Form(False),
     claims: Claims = Depends(claims_actuales),
 ) -> dict[str, Any]:
     """Una persona de la entidad confirma la importación: guarda las filas listas y resume el resto.
 
-    Guarda con el mapeo que la persona dejó. Repetir el mismo archivo no duplica registros. SIMULADO (issue 15).
+    Guarda con el mapeo que la persona dejó. Repetir el mismo archivo con las mismas decisiones no duplica
+    registros; con otro mapeo o certeza es un conflicto (se descarta y se vuelve a cargar). El mismo
+    contenido con otro nombre pide `confirmar_repeticion`. SIMULADO (issue 15).
     """
     contenido = _leer(archivo)
     with errores_http(), datos.sesion(claims) as s:
         importacion = contrato.confirmar_importacion(
             s, nombre_archivo=archivo.filename or "", contenido=contenido, certeza_fuente=certeza_fuente,
             hoja=hoja or None, primera_fila_es_encabezado=primera_fila_es_encabezado, mapeo=_mapeo_de(mapeo),
+            confirmar_repeticion=confirmar_repeticion,
         )
         resumen = contrato.resumen_importacion(s, importacion) or {}
     return {"importacion_id": str(importacion), "simulado": True, **{k: v for k, v in resumen.items() if k != "importacion_id"}}
@@ -85,8 +89,12 @@ def importar(
 
 @router.get("/importaciones/{id}")
 def resumen_de_importacion(id: UUID, claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
-    """Qué se leyó, qué se guardó y qué filas quedaron con problemas, sin datos personales. SIMULADO (issue 15)."""
+    """Qué se leyó, qué se guardó y qué filas quedaron con problemas, sin datos personales. SIMULADO (issue 15).
+
+    Solo las personas de una entidad lo leen: un comerciante o un entregador de la misma organización recibe 403.
+    """
     with errores_http(), datos.sesion(claims) as s:
+        simulacion.exigir_entidad(s, "Ver una importación")
         encontrado = contrato.resumen_importacion(s, id)
         if encontrado is None:
             raise NoEncontrado("La importación no existe o la sesión no puede verla.")

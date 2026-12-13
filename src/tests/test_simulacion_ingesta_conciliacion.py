@@ -99,15 +99,15 @@ def test_los_errores_tipicos_se_nombran_con_su_motivo(personas):
         return {m for e in por_archivo[nombre]["filas_con_problemas"] for m in e["motivos"]}
 
     assert motivos(COMA) == {
-        "La fecha «31/02/2026» no es válida.", "El monto no es válido.", "Falta la ciudad.", "Falta el tipo de apoyo.",
+        "La fecha no es válida.", "El monto no es válido.", "Falta la ciudad.", "Falta el tipo de apoyo.",
         "El documento no es válido.", "El teléfono no es válido.", "Duplicada de la fila 4.",
     }
     assert motivos(PUNTO_Y_COMA) == {
-        "El tipo de documento «X» no es válido.", "El documento no es válido.", "La fecha «ayer» no es válida.",
+        "El tipo de documento no es válido.", "El documento no es válido.", "La fecha no es válida.",
         "El monto no es válido.",
     }
     assert motivos(XLSX) == {
-        "La fecha «pronto» no es válida.", "Falta el tipo de apoyo.", "El documento no es válido.", "Duplicada de la fila 1.",
+        "La fecha no es válida.", "Falta el tipo de apoyo.", "El documento no es válido.", "Duplicada de la fila 1.",
     }
 
 

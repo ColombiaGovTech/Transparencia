@@ -604,8 +604,11 @@ def test_descartar_anula_los_registros_con_su_motivo_y_no_borra_nada(personas):
     anulados = [r for r in _todos(entidad) if r["archivo_origen"] == "descartar.csv"]
     assert len(anulados) == 2 and all(r["anulado_motivo"] == "Importación descartada: Archivo equivocado" for r in anulados)
     assert len(_hechos(personas, "importacion.descartar")) == 1
-    with datos.sesion(entidad) as s, pytest.raises(Conflicto, match="se descartó el"):
-        ingesta.importar_archivo(s, nombre_archivo="descartar.csv", contenido=contenido, certeza_fuente=CERTEZA)
+    # The discarded import stays as it was and the same file can be imported again as a new one.
+    nueva = _importar(entidad, "descartar.csv", contenido)
+    assert nueva != importacion and len(_registros(entidad, nueva)) == 2 and _registros(entidad, importacion) == []
+    assert _resumen(entidad, importacion)["estado"] == "descartada" and _resumen(entidad, nueva)["estado"] == "confirmada"
+    assert len([r for r in _todos(entidad) if r["archivo_origen"] == "descartar.csv"]) == 4
 
 
 # Discarding needs a reason and a known import; one only uploaded has nothing to annul.
@@ -618,7 +621,11 @@ def test_descartar_exige_motivo_y_una_importacion_conocida(personas):
         with pytest.raises(NoEncontrado):
             ingesta.descartar_importacion(s, UUID(int=5), "no existe")
         assert ingesta.descartar_importacion(s, UUID(previa["importacion_id"]), "La subí por error")["anuladas"] == 0
-    assert _previa(entidad, "subida.csv", _csv([_fila(1)]))["estado_de_la_importacion"] == "descartada"
+    # A discarded upload does not lock the file: the next upload is a new import.
+    de_nuevo = _previa(entidad, "subida.csv", _csv([_fila(1)]))
+    assert de_nuevo["estado_de_la_importacion"] == "subida" and de_nuevo["importacion_id"] != previa["importacion_id"]
+    assert _resumen(entidad, UUID(previa["importacion_id"]))["estado"] == "descartada"
+    assert len(_registros(entidad, _importar(entidad, "subida.csv", _csv([_fila(1)])))) == 1
 
 
 # A record already linked to a beneficiary blocks the discard, and nothing is annulled.

@@ -63,15 +63,17 @@ def _parece_documento_o_telefono(texto: str) -> bool:
 
 
 # Matches a city or support type against the TRAZA catalog and flags uncertain values.
+# The reasons never repeat the cell: a misplaced column would copy a name or an address into them.
 def _normalizar_con_catalogo(resultado: FilaNormalizada, campo: str, celda: str) -> None:
     etiqueta = "ciudad" if campo == "ciudad" else "tipo de apoyo"
     emparejamiento = emparejar_con_catalogo(celda, CIUDADES) if campo == "ciudad" else emparejar_tipo_de_apoyo(celda)
     if emparejamiento.estado == ESTADO_EXACTO:
         resultado.valores[campo] = emparejamiento.valor
     elif emparejamiento.estado == ESTADO_DUDOSO:
-        resultado.problemas.append(f"El {etiqueta} «{celda}» es dudoso; ¿es «{emparejamiento.candidato}»?")
+        # The candidate comes from the catalog, never from the file.
+        resultado.problemas.append(f'El {etiqueta} es dudoso; ¿es "{emparejamiento.candidato}"?')
     else:
-        resultado.problemas.append(f"El {etiqueta} «{celda}» no se pudo clasificar.")
+        resultado.problemas.append(f"El {etiqueta} no se pudo clasificar.")
 
 
 # --- MAIN -----------------------------------------------------------------
@@ -187,7 +189,7 @@ def normalizar_fila(indice: int, fila: list[str], mapeo: PropuestaDeMapeo) -> Fi
         if campo == "fecha":
             fecha = normalizar_fecha(celda)
             if fecha is None:
-                resultado.problemas.append(f"La fecha «{celda}» no es válida.")
+                resultado.problemas.append("La fecha no es válida.")
             else:
                 resultado.valores[campo] = fecha.isoformat()
         elif campo == "telefono":
@@ -219,7 +221,7 @@ def normalizar_fila(indice: int, fila: list[str], mapeo: PropuestaDeMapeo) -> Fi
         elif campo == "tipo_documento":
             tipo = normalizar_tipo_de_documento(celda)
             if tipo is None:
-                resultado.problemas.append(f"El tipo de documento «{celda}» no es válido.")
+                resultado.problemas.append("El tipo de documento no es válido.")
             else:
                 resultado.valores[campo] = tipo
         elif campo in ("nombre_beneficiario", "nombre_negocio"):

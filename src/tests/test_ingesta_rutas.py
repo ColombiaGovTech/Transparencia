@@ -134,6 +134,29 @@ def test_el_resumen_lo_ve_solo_su_organizacion(api, personas):
     assert api.get(f"/api/ingesta/importaciones/{creada['importacion_id']}").status_code == 401
 
 
+# The summary is for the people of the entity: a merchant or a deliverer of the same organization gets a 403.
+def test_el_resumen_no_lo_leen_el_comerciante_ni_el_entregador_de_la_misma_organizacion(api, personas):
+    contenido = construir_csv([ENCABEZADOS, _fila(1)])
+    creada = api.post("/api/ingesta/importaciones", headers=cab(personas["entidad_a"]), data={"certeza_fuente": "0.8"}, files=_archivo("p.csv", contenido)).json()
+    ruta = f"/api/ingesta/importaciones/{creada['importacion_id']}"
+    for quien in ("comerciante_a", "entregador_a"):
+        assert api.get(ruta, headers=cab(personas[quien])).status_code == 403, quien
+    consulta = Claims(personas["entidad_a"].usuario_id, personas["entidad_a"].organizacion_id, "consulta")
+    assert api.get(ruta, headers=cab(consulta)).status_code == 200
+
+
+# The same content under another name asks for a yes (CL-13); with it, the file is saved again.
+def test_el_mismo_contenido_con_otro_nombre_pide_confirmar_la_repeticion(api, personas):
+    contenido = construir_csv([ENCABEZADOS, _fila(1)])
+    cabeceras = cab(personas["entidad_a"])
+    datos = {"certeza_fuente": "0.8"}
+    api.post("/api/ingesta/importaciones", headers=cabeceras, data=datos, files=_archivo("uno.csv", contenido))
+    sin_si = api.post("/api/ingesta/importaciones", headers=cabeceras, data=datos, files=_archivo("dos.csv", contenido))
+    assert sin_si.status_code == 409 and "confirme la repetición" in sin_si.json()["detail"]
+    con_si = api.post("/api/ingesta/importaciones", headers=cabeceras, data={**datos, "confirmar_repeticion": "true"}, files=_archivo("dos.csv", contenido))
+    assert con_si.status_code == 201 and con_si.json()["guardadas"] == 1
+
+
 # Discarding annuls the records with the reason; it needs a reason and the right person.
 def test_el_descarte_anula_los_registros_y_pide_motivo_y_permiso(api, personas):
     contenido = construir_csv([ENCABEZADOS, _fila(1), _fila(2)])
@@ -148,8 +171,11 @@ def test_el_descarte_anula_los_registros_y_pide_motivo_y_permiso(api, personas):
     assert api.get(f"/api/ingesta/importaciones/{creada['importacion_id']}", headers=cabeceras).json()["estado"] == "descartada"
     registros = api.get("/api/ingesta/registros-ayuda", headers=cabeceras).json()["datos"]
     assert not any(x["archivo_origen"] == "d.csv" for x in registros)
+    # Discarding does not lock the file: the same file is a new import with its own records.
     de_nuevo = api.post("/api/ingesta/importaciones", headers=cabeceras, data={"certeza_fuente": "0.8"}, files=_archivo("d.csv", contenido))
-    assert de_nuevo.status_code == 409 and "se descartó el" in de_nuevo.json()["detail"]
+    assert de_nuevo.status_code == 201 and de_nuevo.json()["importacion_id"] != creada["importacion_id"] and de_nuevo.json()["guardadas"] == 2
+    registros = api.get("/api/ingesta/registros-ayuda", headers=cabeceras).json()["datos"]
+    assert sum(1 for x in registros if x["archivo_origen"] == "d.csv") == 2
 
 
 # --- LIMITS AND PERMISSION --------------------------------------------------

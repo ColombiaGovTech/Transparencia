@@ -62,7 +62,7 @@ def test_documento_tipo_y_correo_invalidos_dejan_la_fila_por_revisar() -> None:
     mapeo = proponer_mapeo(ENCABEZADOS, [FILA])
     malas = {
         "El documento no es válido.": ["CC", "N/A", *FILA[2:]],
-        "El tipo de documento «X» no es válido.": ["X", *FILA[1:]],
+        "El tipo de documento no es válido.": ["X", *FILA[1:]],
         "El correo no es válido.": [*FILA[:4], "sin arroba", *FILA[5:]],
         "El monto no es válido.": [*FILA[:7], "150.000,75"],
     }
@@ -125,6 +125,6 @@ def test_el_tipo_de_apoyo_sale_con_el_valor_canonico_del_catalogo_unico(texto: s
 def test_un_tipo_de_apoyo_parecido_se_sugiere_y_uno_desconocido_no_se_adivina() -> None:
     mapeo = proponer_mapeo(["Ciudad", "Tipo de ayuda"], [["Cali", "kit de alimentos"]])
     parecido = normalizar_fila(1, ["Cali", "kit de alimento"], mapeo)
-    assert "tipo_apoyo" not in parecido.valores and parecido.problemas == ["El tipo de apoyo «kit de alimento» es dudoso; ¿es «kit de alimentos»?"]
+    assert "tipo_apoyo" not in parecido.valores and parecido.problemas == ['El tipo de apoyo es dudoso; ¿es "kit de alimentos"?']
     desconocido = normalizar_fila(2, ["Cali", "bicicleta"], mapeo)
-    assert "tipo_apoyo" not in desconocido.valores and desconocido.problemas == ["El tipo de apoyo «bicicleta» no se pudo clasificar."]
+    assert "tipo_apoyo" not in desconocido.valores and desconocido.problemas == ["El tipo de apoyo no se pudo clasificar."]

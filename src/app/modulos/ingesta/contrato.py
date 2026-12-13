@@ -6,9 +6,10 @@ lenguaje queda apagado mientras no haya llave, #11), validan fila por fila y gua
 La IA propone y una persona confirma: nada se guarda hasta que una persona de la entidad confirma.
 
 Sigue marcado `# SIMULADO: lo reemplaza el issue #15` lo que todavía depende de algo que no existe:
-el resumen de cada importación vive en la memoria del proceso (`nucleo/simulacion.py`) porque las
-tablas `importacion` y `parte_importacion` las pide el carril 1 por el issue 03. Los registros sí son
-reales: pasan por el repositorio, con RLS, anulación y auditoría.
+el resumen de cada importación vive en la memoria del proceso (`nucleo/simulacion.py`, ver `resumen.py`)
+porque las tablas `importacion` y `parte_importacion` las pide el carril 1 por el issue 03. Los registros
+sí son reales: pasan por el repositorio, con RLS, anulación y auditoría. El resumen solo lo leen las
+personas de la entidad y ningún motivo repite el contenido de una celda.
 
 Queda fuera de este corte, con su motivo:
 - CA-5 (fila original conservada) y CL-7 (conservar la columna sin usar): dependen de la decisión B1.
@@ -19,20 +20,20 @@ Queda fuera de este corte, con su motivo:
   contrato ya pasa el modelo y el control de costo a `analisis`, pero hoy no hay ninguno.
 - CA-17 (recalcular el puntaje) lo hace puntaje al recibir `ImportacionGuardada`.
 - CA-20 (asignar zona) depende de la tabla de zonas del observatorio (#20) y de latitud y longitud.
-- CL-13 (volver a importar un archivo ya importado): se avisa en la vista previa; importarlo de nuevo
-  con confirmación necesita la tabla `importacion`.
+- CL-13 (volver a importar un archivo ya importado): se avisa en la vista previa y guardarlo otra vez con
+  otro nombre exige `confirmar_repeticion`; con el mismo nombre repetir no duplica (CA-13). Queda parcial
+  porque la comparación usa la suma del archivo en la memoria del proceso, no la tabla `importacion`.
 """
 
 from __future__ import annotations
 
-import copy
 import hashlib
 from datetime import datetime, timedelta, timezone
 from pathlib import PureWindowsPath
 from typing import Any
 from uuid import UUID
 
-from ...nucleo import eventos, simulacion
+from ...nucleo import eventos
 from ...nucleo.datos.protocolo import (
     Conflicto,
     Fila,
@@ -44,6 +45,7 @@ from ...nucleo.datos.protocolo import (
 )
 from ..identidad import contrato as identidad
 from . import guardado
+from . import resumen as resumenes
 from .analisis import (
     ESTADO_PAUSADA_POR_COSTO,
     ESTADO_REQUIERE_ENCABEZADO,
@@ -58,6 +60,7 @@ from .guardado import AlmacenDeRegistros
 from .limites import MAX_FILAS, ArchivoInvalido
 from .mapeo import CAMPOS_DESTINO, PropuestaDeMapeo
 from .modelo import ControlDeCosto, ModeloDeExtraccion, aviso_de_proveedor
+from .resumen import ESTADO_CONFIRMADA, ESTADO_DESCARTADA, ESTADO_SUBIDA
 from .trabajador import modo_de_proceso, procesar_importacion
 from .validacion import (
     CERTEZA_MAXIMA,
@@ -73,22 +76,23 @@ from .validacion import (
 ISSUE = 15
 
 CERTEZA_MAXIMA_DE_FUENTE = CERTEZA_MAXIMA  # ADR 0007: una entrega confirmada siempre pesa más que una histórica
-ESTADO_SUBIDA = "subida"
-ESTADO_CONFIRMADA = "confirmada"
-ESTADO_DESCARTADA = "descartada"
 ACCION_SUBIR = "importacion.subir"
 ACCION_GUARDAR = "importacion.guardar"
 ACCION_DESCARTAR = "importacion.descartar"
 ENTIDAD_AUDITADA = "importacion"
 ESTADOS_QUE_NO_REGISTRAN_SUBIDA = (ESTADO_REQUIERE_HOJA, ESTADO_REQUIERE_ENCABEZADO)
 ZONA_HORARIA_DE_BOGOTA = timezone(timedelta(hours=-5))
-CLAVES_INTERNAS_DEL_RESUMEN = frozenset({"organizacion_id", "suma_de_verificacion"})
 SIN_ORGANIZACION = "sin-organizacion"
 MAX_CARACTERES_NOMBRE = 255
 MENSAJE_SIN_PERMISO = "Solo las entidades importan archivos."
 MENSAJE_SIN_FILAS_LISTAS = "Ninguna fila está lista para guardar: corrija el archivo o el mapeo y vuelva a cargarlo."
 MENSAJE_YA_IMPORTADO = "Este archivo ya fue importado el {fecha}. ¿Desea importarlo de nuevo?"
-MENSAJE_DESCARTADA = "Esta importación se descartó el {fecha}; un registro anulado no se reabre."
+MENSAJE_OTRA_DECISION = (
+    "Este archivo ya se guardó con otro mapeo o con otra certeza; descártelo con su motivo y vuelva a cargarlo."
+)
+MENSAJE_REPETIDO_SIN_CONFIRMAR = (
+    "Este archivo ya fue importado el {fecha}; para guardarlo otra vez confirme la repetición."
+)
 MENSAJE_MOTIVO_OBLIGATORIO = "Descartar una importación exige un motivo."
 MENSAJE_MAPEO_INVALIDO = "El mapeo debe indicar, para cada columna, su número y el campo de TRAZA o nada."
 MENSAJE_HOJA = "El libro tiene varias hojas; elija la que importa: {hojas}."
@@ -203,38 +207,9 @@ def _usuario_de(sesion: Sesion) -> str | None:
     return None if usuario is None else str(usuario)
 
 
-# Copy of the stored summary if it belongs to the organization, else None (CA-16).
-def _resumen_de(organizacion_id: UUID | str, importacion_id: UUID | str) -> dict[str, Any] | None:
-    with simulacion.lock:
-        resumen = simulacion.importaciones.get(str(importacion_id))
-        if resumen is None or resumen["organizacion_id"] != str(organizacion_id):
-            return None
-        return copy.deepcopy(resumen)
-
-
-# Stores the summary of an import in the process memory (until the importacion tables exist).
-def _guardar_resumen(importacion_id: UUID | str, resumen: dict[str, Any]) -> None:
-    with simulacion.lock:
-        simulacion.importaciones[str(importacion_id)] = copy.deepcopy(resumen)
-
-
-# A confirmed import of the organization with the same checksum and sheet, if there is one (CL-13).
-def _confirmada_con_la_misma_suma(organizacion_id: UUID, suma: str, hoja: str | None) -> dict[str, Any] | None:
-    with simulacion.lock:
-        for resumen in simulacion.importaciones.values():
-            if (
-                resumen["organizacion_id"] == str(organizacion_id)
-                and resumen["estado"] == ESTADO_CONFIRMADA
-                and resumen["suma_de_verificacion"] == suma
-                and resumen["hoja"] == hoja
-            ):
-                return copy.deepcopy(resumen)
-    return None
-
-
-# Summary without the keys that are only for the server.
-def _resumen_publico(resumen: dict[str, Any]) -> dict[str, Any]:
-    return {clave: valor for clave, valor in resumen.items() if clave not in CLAVES_INTERNAS_DEL_RESUMEN}
+# The (column, field) pairs of a mapping: what the person decided, not who proposed it.
+def _decision_de_mapeo(mapeo: list[dict[str, Any]]) -> frozenset[tuple[Any, Any]]:
+    return frozenset((asignacion["columna"], asignacion["campo"]) for asignacion in mapeo)
 
 
 # The mapping as the review screen shows it: column, field, certainty and who decided.
@@ -279,37 +254,35 @@ def _obligatorios_sin_columna(propuesta: PropuestaDeMapeo | None) -> list[str]:
     return [campo.nombre for campo in CAMPOS_DESTINO if campo.obligatorio and campo.nombre not in asignados]
 
 
-# Records the upload of a readable file once: summary in memory and audit with the counts (CA-15).
-def _registrar_subida(
-    sesion: Sesion, organizacion_id: UUID, importacion_id: UUID, nombre: str, resultado: ResultadoDeAnalisis,
-    suma: str, conteos: dict[str, int | None],
+# Summary of a file that was uploaded and not saved yet (it holds counts, never cell values).
+def _resumen_de_subida(
+    sesion: Sesion, organizacion_id: UUID, importacion_id: UUID, nombre: str, nombre_archivo: str, hoja: str | None,
+    suma: str, filas_leidas: int, conteos: dict[str, int | None],
 ) -> dict[str, Any]:
-    # 1. The same upload seen again (a new preview with other choices) is not a new upload.
-    existente = _resumen_de(organizacion_id, importacion_id)
-    if existente is not None:
-        return existente
-    resumen: dict[str, Any] = {
+    return {
         "importacion_id": str(importacion_id),
         "organizacion_id": str(organizacion_id),
         "suma_de_verificacion": suma,
         "estado": ESTADO_SUBIDA,
         "archivo": nombre,
-        "formato": _formato(nombre),
-        "hoja": resultado.hoja,
+        "formato": _formato(nombre_archivo),
+        "hoja": hoja,
         "cargado_por": _usuario_de(sesion),
         "cargado_en": _ahora().isoformat(),
-        "filas_leidas": resultado.filas_leidas,
+        "filas_leidas": filas_leidas,
         "filas_listas": conteos["listas"],
         "filas_por_revisar": conteos["por_revisar"],
         "filas_excluidas": conteos["excluidas"],
     }
-    # 2. The audit goes first and the summary last: if the audit fails, no summary is left behind.
+
+
+# Audits the upload with the counts (CA-15); `conteos` holds None when the rows were not validated.
+def _auditar_subida(
+    sesion: Sesion, importacion_id: UUID, nombre: str, filas_leidas: int, conteos: dict[str, int | None]
+) -> None:
     sesion.repo("ingesta").auditar(
-        ACCION_SUBIR, ENTIDAD_AUDITADA, importacion_id,
-        {"archivo": nombre, "leidas": resultado.filas_leidas, **conteos},
+        ACCION_SUBIR, ENTIDAD_AUDITADA, importacion_id, {"archivo": nombre, "leidas": filas_leidas, **conteos}
     )
-    _guardar_resumen(importacion_id, resumen)
-    return resumen
 
 
 # --- MAIN -----------------------------------------------------------------
@@ -333,13 +306,19 @@ def previsualizar_importacion(
     )
     nombre = _nombre_limpio(nombre_archivo)
     suma = _suma_de_verificacion(contenido)
-    importacion_id = guardado.id_de_importacion(organizacion, nombre, suma, resultado.hoja)
+    importacion_id, existente = resumenes.importacion_vigente(sesion, organizacion, nombre, suma, resultado.hoja)
     conteos = _conteos(resultado.informe)
     # 1. A file that is still waiting for a sheet or a header is not an import yet: nothing is recorded.
-    existente = None
-    if resultado.estado not in ESTADOS_QUE_NO_REGISTRAN_SUBIDA:
-        existente = _registrar_subida(sesion, organizacion, importacion_id, nombre, resultado, suma, conteos)
-    previa = _confirmada_con_la_misma_suma(organizacion, suma, resultado.hoja)
+    if resultado.estado in ESTADOS_QUE_NO_REGISTRAN_SUBIDA:
+        existente = None
+    elif existente is None:
+        # 2. The audit goes first and the summary last: if the audit fails, no summary is left behind.
+        _auditar_subida(sesion, importacion_id, nombre, resultado.filas_leidas, conteos)
+        existente = _resumen_de_subida(
+            sesion, organizacion, importacion_id, nombre, nombre_archivo, resultado.hoja, suma, resultado.filas_leidas, conteos
+        )
+        resumenes.publicar(sesion, importacion_id, existente)
+    previa = resumenes.confirmada_con_la_misma_suma(sesion, organizacion, suma, resultado.hoja)
     con_problemas, omitidas = _filas_con_problemas(resultado.informe)
     propuesta = resultado.propuesta
     return {
@@ -389,14 +368,18 @@ def previsualizar_archivo(sesion: Sesion, *, nombre_archivo: str, contenido: byt
 def confirmar_importacion(
     sesion: Sesion, *, nombre_archivo: str, contenido: bytes, certeza_fuente: float, hoja: str | None = None,
     primera_fila_es_encabezado: bool | None = None, mapeo: dict[Any, str | None] | None = None,
+    confirmar_repeticion: bool = False,
 ) -> UUID:
     """Una persona de la entidad confirma la importación: guarda las filas listas y devuelve su id.
 
     Guarda con el mapeo que la persona dejó (el editado, no el propuesto: CA-2). Solo las filas listas
     pasan a `registro_ayuda`; las por revisar y las excluidas quedan contadas en el resumen con su motivo
     (CA-3). Si falta decidir la hoja, el encabezado o un mapeo en conflicto, o la certeza no es un número
-    de 0 a 1, no se guarda nada (CA-4, CL-12, CL-14). Repetir la confirmación no duplica registros
-    (CA-13). La certeza de la fuente se topa en 0,90. Deja en la auditoría los conteos de filas listas,
+    de 0 a 1, no se guarda nada (CA-4, CL-12, CL-14). Repetir la confirmación con las mismas decisiones no
+    duplica registros (CA-13); repetirla con otro mapeo u otra certeza es un conflicto: se descarta y se
+    vuelve a cargar. El mismo contenido con otro nombre exige `confirmar_repeticion` (CL-13). Tras un
+    descarte, el mismo archivo se importa de nuevo como una importación nueva. La certeza de la fuente se
+    topa en 0,90. Deja en la auditoría la subida (si no hubo vista previa), los conteos de filas listas,
     por revisar y excluidas (CA-15) y publica `ImportacionGuardada` en la misma transacción.
     """
     organizacion = _exigir_operador(sesion)
@@ -416,12 +399,32 @@ def confirmar_importacion(
     if not preparacion.lista_para_procesar or resultado.propuesta is None:
         raise ValorInvalido(MENSAJES_DE_ESTADO[resultado.estado])
     nombre = _nombre_limpio(nombre_archivo)
-    importacion_id = guardado.id_de_importacion(organizacion, nombre, _suma_de_verificacion(contenido), resultado.hoja)
-    anterior = _resumen_de(organizacion, importacion_id)
-    if anterior is not None and anterior["estado"] == ESTADO_DESCARTADA:
-        raise Conflicto(MENSAJE_DESCARTADA.format(fecha=_fecha_para_mostrar(anterior["descartado_en"])))
-    # 3. The rows go by parts through the repository; ids derived from the import make a retry harmless.
+    suma = _suma_de_verificacion(contenido)
+    importacion_id, anterior = resumenes.importacion_vigente(sesion, organizacion, nombre, suma, resultado.hoja)
+    mapeo_decidido = _mapeo_para_pantalla(resultado.propuesta)
+    # 3. The same import again only repeats what was decided; another mapping or certainty would leave records
+    #    saved with one decision and a summary of another. The same content under another name needs a yes (CL-13).
+    if anterior is not None and anterior["estado"] == ESTADO_CONFIRMADA:
+        if (
+            _decision_de_mapeo(anterior["mapeo"]) != _decision_de_mapeo(mapeo_decidido)
+            or anterior["certeza_de_la_fuente"] != certeza
+        ):
+            raise Conflicto(MENSAJE_OTRA_DECISION)
+    else:
+        previa = resumenes.confirmada_con_la_misma_suma(sesion, organizacion, suma, resultado.hoja)
+        if previa is not None and not confirmar_repeticion:
+            raise Conflicto(MENSAJE_REPETIDO_SIN_CONFIRMAR.format(fecha=_fecha_para_mostrar(previa["confirmado_en"])))
     repo = sesion.repo("ingesta")
+    # 4. Without a preview the upload is audited now, with the counts it can give (CA-15).
+    subida = anterior
+    if anterior is None:
+        conteos_sin_validar = _conteos(None)
+        _auditar_subida(sesion, importacion_id, nombre, len(preparacion.registros), conteos_sin_validar)
+        subida = _resumen_de_subida(
+            sesion, organizacion, importacion_id, nombre, nombre_archivo, resultado.hoja, suma,
+            len(preparacion.registros), conteos_sin_validar,
+        )
+    # 5. The rows go by parts through the repository; ids derived from the import make a retry harmless.
     almacen = AlmacenDeRegistros(repo, importacion_id, nombre)
     avance = procesar_importacion(
         importacion_id, preparacion.registros, resultado.propuesta, certeza_fuente, almacen,
@@ -429,23 +432,22 @@ def confirmar_importacion(
     )
     if almacen.listas == 0:
         raise ValorInvalido(MENSAJE_SIN_FILAS_LISTAS)
-    # 4. The summary keeps counts and reasons, never cell values.
+    # 6. The summary keeps counts and reasons, never cell values.
     ahora = _ahora().isoformat()
-    previo = anterior or {}
     con_problemas = almacen.por_revisar + almacen.excluidas
     resumen: dict[str, Any] = {
         "importacion_id": str(importacion_id),
         "organizacion_id": str(organizacion),
-        "suma_de_verificacion": _suma_de_verificacion(contenido),
+        "suma_de_verificacion": suma,
         "estado": ESTADO_CONFIRMADA,
         "archivo": nombre,
         "formato": _formato(nombre_archivo),
         "hoja": resultado.hoja,
-        "cargado_por": previo.get("cargado_por", _usuario_de(sesion)),
-        "cargado_en": previo.get("cargado_en", ahora),
+        "cargado_por": subida["cargado_por"] if subida else _usuario_de(sesion),
+        "cargado_en": subida["cargado_en"] if subida else ahora,
         "confirmado_por": _usuario_de(sesion),
         "confirmado_en": ahora,
-        "mapeo": _mapeo_para_pantalla(resultado.propuesta),
+        "mapeo": mapeo_decidido,
         "origen_del_mapeo": resultado.origen_del_mapeo,
         "certeza_de_la_fuente": certeza,
         "modo": modo_de_proceso(len(preparacion.registros)),
@@ -460,6 +462,7 @@ def confirmar_importacion(
         "con_problemas": con_problemas,
         "filas_con_problemas": [fila.a_dict() for fila in almacen.con_motivo],
         "problemas_omitidos": almacen.omitidas_con_motivo,
+        resumenes.CLAVE_TESTIGO: almacen.registro_testigo,
     }
     repo.auditar(
         ACCION_GUARDAR, ENTIDAD_AUDITADA, importacion_id,
@@ -470,8 +473,12 @@ def confirmar_importacion(
         },
     )
     eventos.publicar(eventos.ImportacionGuardada(importacion_id=importacion_id, organizacion_id=organizacion), sesion)
-    # 5. The summary is stored last: a failing event handler rolls the transaction back and leaves no summary.
-    _guardar_resumen(importacion_id, resumen)
+    # 7. The summary is stored last: a failing event handler rolls the transaction back and leaves no summary.
+    if anterior is None and subida is not None:
+        # The upload born with this save is backed by the same witness: if the transaction rolls back, both go.
+        subida[resumenes.CLAVE_TESTIGO] = almacen.registro_testigo
+        resumenes.publicar(sesion, importacion_id, subida)
+    resumenes.publicar(sesion, importacion_id, resumen)
     return importacion_id
 
 
@@ -489,7 +496,8 @@ def importar_archivo(
     Guarda solo las filas listas (las demás quedan en `resumen_importacion` con su motivo) y no vincula
     nada: una coincidencia con el padrón la propone conciliación y la confirma una persona (regla 1). El
     id de la importación nace del contenido, así que repetirla no duplica registros. La certeza de la
-    fuente se topa en 0,90.
+    fuente se topa en 0,90. Repetir el archivo con otro mapeo, o el mismo contenido con otro nombre, es un
+    conflicto: para eso está `confirmar_importacion`.
     """
     return confirmar_importacion(
         sesion, nombre_archivo=nombre_archivo, contenido=contenido, certeza_fuente=certeza_fuente
@@ -503,17 +511,18 @@ def descartar_importacion(sesion: Sesion, importacion_id: UUID, motivo: str) -> 
     Si estaba guardada, anula sus registros con el motivo (nada se borra); si solo estaba subida, no
     había nada guardado y solo se anota. Un registro ya vinculado a un beneficiario no se anula desde
     aquí: es un conflicto. Repetir el descarte devuelve el resumen sin cambiar nada. Deja en la
-    auditoría cuántos registros se anularon (CA-15).
+    auditoría cuántos registros se anularon (CA-15). El mismo archivo puede importarse de nuevo, con
+    otro mapeo si hace falta, como una importación nueva.
     """
     organizacion = _exigir_operador(sesion)
     motivo = (motivo or "").strip()
     if not motivo:
         raise ValorInvalido(MENSAJE_MOTIVO_OBLIGATORIO)
-    resumen = _resumen_de(organizacion, importacion_id)
+    resumen = resumenes.vigente(sesion, organizacion, importacion_id)
     if resumen is None:
         raise NoEncontrado("La importación no existe o la sesión no puede verla.")
     if resumen["estado"] == ESTADO_DESCARTADA:
-        return _resumen_publico(resumen)
+        return resumenes.publico(resumen)
     repo = sesion.repo("ingesta")
     registros = registros_de_importacion(sesion, importacion_id)
     # 1. A record already linked to a beneficiary is conciliation's business: refuse before touching anything.
@@ -529,19 +538,22 @@ def descartar_importacion(sesion: Sesion, importacion_id: UUID, motivo: str) -> 
         ACCION_DESCARTAR, ENTIDAD_AUDITADA, importacion_id,
         {"archivo": resumen["archivo"], "anuladas": len(registros), "motivo": motivo},
     )
-    _guardar_resumen(importacion_id, resumen)
-    return _resumen_publico(resumen)
+    resumenes.publicar(sesion, importacion_id, resumen)
+    return resumenes.publico(resumen)
 
 
 # SIMULADO: lo reemplaza el issue #15
 def resumen_importacion(sesion: Sesion, importacion_id: UUID) -> dict[str, Any] | None:
     """Qué se leyó, qué se guardó y qué filas quedaron con problemas, o None si no existe.
 
-    Solo la ve la organización que importó (CA-16). No lleva datos personales: solo conteos, el mapeo
-    y los motivos de cada fila que no se guardó.
+    Solo la ve una persona de la entidad que importó, con cualquier rol de entidad (CA-16): para un
+    comerciante, un entregador o otra organización es como si no existiera. No lleva datos personales:
+    solo conteos, el mapeo y los motivos de cada fila que no se guardó, y ningún motivo repite una celda.
     """
-    resumen = _resumen_de(_organizacion_de(sesion), importacion_id)
-    return None if resumen is None else _resumen_publico(resumen)
+    if not sesion.claims.es_de_entidad:
+        return None
+    resumen = resumenes.vigente(sesion, _organizacion_de(sesion), importacion_id)
+    return None if resumen is None else resumenes.publico(resumen)
 
 
 # SIMULADO: lo reemplaza el issue #15
@@ -551,7 +563,7 @@ def registros_de_importacion(sesion: Sesion, importacion_id: UUID) -> list[Fila]
     Un registro anulado (por un descarte) ya no sale. Sus ids nacen de la importación y del número de
     fila, así que se encuentran sin guardar nada más en la tabla.
     """
-    resumen = _resumen_de(_organizacion_de(sesion), importacion_id)
+    resumen = resumenes.vigente(sesion, _organizacion_de(sesion), importacion_id)
     filas = MAX_FILAS if resumen is None else int(resumen.get("filas_leidas") or MAX_FILAS)
     ids = {guardado.id_de_registro(UUID(str(importacion_id)), n) for n in range(1, filas + 1)}
     return [f for f in sesion.repo("ingesta").listar("registro_ayuda") if f["id"] in ids]
