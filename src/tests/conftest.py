@@ -220,6 +220,7 @@ ARCHIVOS_CI_API = frozenset({
     "test_sesion.py",
     "test_enlace.py",
     "test_entregas_operativo_sse.py",
+    "test_matriz_acceso.py",
 })
 ARCHIVOS_CI_DB = frozenset({
     "test_postgres.py",
@@ -234,6 +235,7 @@ ARCHIVOS_CI_DB = frozenset({
     "test_registro_deuda.py",
     "test_entregas_jornada.py",
     "test_cruce.py",
+    "test_matriz_acceso.py",
 })
 
 
