@@ -115,6 +115,8 @@ Pasos manuales que no puede hacer el repositorio:
 3. Aplicar el firewall en la VPS y en el panel de Hetzner. Comprobar desde fuera que 80, 8000 y 5432 no responden y que el 443 rechaza IPs que no sean de Cloudflare.
 4. Cuando production y staging ya sirvan TLS, retirar el sitio histórico de 8000 con `sudo /usr/local/sbin/transparencia-deploy --retirar-legado`. El wrapper lo conserva durante la transición para no cortar el otro entorno.
 
+> **Salvedad:** un certificado autofirmado solo sirve para validar el pipeline. **No actives Full (strict)** ni retires el sitio de 8000 hasta instalar el Origin CA Certificate real de Cloudflare; Full (strict) rechaza un certificado autofirmado.
+
 Cloudflare advierte que permitir sus IP no prueba que una petición haya pasado por la zona propia. Authenticated Origin Pulls cierra ese hueco con TLS mutuo entre Cloudflare y el origen; no forma parte de esta decisión. Cloudflare no envía avisos de vencimiento de los certificados de origen.
 
 ## Secrets y configuración
