@@ -56,8 +56,8 @@ def fugas_del_embudo(v: dict[str, int | None], reservados: set[str], k: int) -> 
     """
     reg, ap, en, att = (v.get(m) for m in EMBUDO)
     prog, rep_, conf = v.get("entregas_programadas"), v.get("entregas_reportadas"), v.get("entregas_confirmadas")
-    todas = prog + rep_ + conf if None not in (prog, rep_, conf) else _INF
-    hechas = rep_ + conf if None not in (rep_, conf) else _INF
+    todas = prog + rep_ + conf if prog is not None and rep_ is not None and conf is not None else _INF
+    hechas = rep_ + conf if rep_ is not None and conf is not None else _INF
     fijo = lambda x, tope: [x, x] if x is not None else [0, tope]  # noqa: E731
     i_reg = fijo(reg, _INF)
     i_att = fijo(att, min(i_reg[1], conf if conf is not None else _INF))
@@ -316,13 +316,14 @@ def verificar(corte: dict[str, Any]) -> list[str]:
             if conocidos[m] is None and m not in SOLO_CIUDAD and zs and all(valor(z["cifras"][m]) is not None for z in zs):
                 conocidos[m] = sum(valor(z["cifras"][m]) for z in zs)
                 problemas.append(f"{ciudad['ciudad']}: {m} está oculto pero se obtiene sumando sus zonas")
-        publicados = [(m, conocidos[m]) for m in EMBUDO if conocidos.get(m) is not None]
+        publicados: list[tuple[str, int]] = [(m, n) for m in EMBUDO if (n := conocidos.get(m)) is not None]
         for i, (m_alto, alto) in enumerate(publicados):
             for m_bajo, bajo in publicados[i + 1:]:
                 if 1 <= abs(alto - bajo) < k:
                     problemas.append(f"{ciudad['ciudad']}: {m_alto} menos {m_bajo} deja {alto - bajo}")
         reservados = {m for m in SOLO_CIUDAD if m in ciudad["cifras"] and ciudad["cifras"][m]["suprimida"] in (SECUNDARIA, COMPLEMENTO)}
-        hechas = None if None in (conocidos.get("entregas_reportadas"), conocidos.get("entregas_confirmadas")) else conocidos["entregas_reportadas"] + conocidos["entregas_confirmadas"]
+        reportadas, confirmadas = conocidos.get("entregas_reportadas"), conocidos.get("entregas_confirmadas")
+        hechas = None if reportadas is None or confirmadas is None else reportadas + confirmadas
         for dim, filas in ciudad.get("desgloses", {}).items():
             for f in filas:
                 if f["valor"] is not None and 1 <= f["valor"] < k:

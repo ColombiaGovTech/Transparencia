@@ -166,8 +166,8 @@ def cruzar(oferta: Mapping[str, Any], negocio: Mapping[str, Any]) -> dict[str, A
         por_confirmar.append("Pide certificado de afectación por el sismo")
     poblaciones = lista(oferta.get("poblaciones"))
     if poblaciones:
-        nombres = ", ".join(ETIQUETAS_POBLACION.get(p, p.replace("_", " ")) for p in poblaciones)
-        por_confirmar.append(f"Es para {nombres}")
+        texto_poblaciones = ", ".join(ETIQUETAS_POBLACION.get(p, p.replace("_", " ")) for p in poblaciones)
+        por_confirmar.append(f"Es para {texto_poblaciones}")
     if oferta.get("verificacion") != "verificada":
         por_confirmar.append("Condiciones por verificar con la entidad")
     return {"oferta_codigo": oferta["codigo"], "motivos": motivos, "por_confirmar": por_confirmar}
