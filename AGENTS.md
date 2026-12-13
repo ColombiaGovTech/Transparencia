@@ -37,7 +37,7 @@ La base de PostgreSQL con PostGIS está montada en la VPS. Staging y production 
 3. Los permisos viven en la base: RLS forzado en toda tabla nueva, con su política y su prueba que intenta romperla. La aplicación nunca se conecta con un rol que salte las políticas.
 4. Nada público es personal. El observatorio solo lee cortes agregados con k mayor o igual a 5.
 5. La IA propone y una persona confirma. Ningún modelo recibe documento, nombre ni teléfono.
-6. Solo datos ficticios, rotulados como tales. Ningún secreto en el repositorio, en registros ni en mensajes de commit; toda llave va como secret del Environment ([ADR 0003](./docs/adr/0003-configuracion-y-secretos.md)).
+6. Solo datos ficticios; la interfaz no los rotula en pantalla. Ningún secreto en el repositorio, en registros ni en mensajes de commit; toda llave va como secret del Environment ([ADR 0003](./docs/adr/0003-configuracion-y-secretos.md)).
 7. Este repositorio es público.
 
 ## Cómo se trabaja
