@@ -5,11 +5,12 @@ import { cn } from "./cn.js";
 
 export function EtiquetaEstado({ estado, texto, className }) {
   const alarma = ESTADOS_EN_ALARMA.has(estado);
+  const verificada = estado === "confirmada"; // la única que cuenta como verificada: va en cielo
   return (
     <span
       className={cn(
         "inline-flex items-center rounded-chip border px-2 py-0.5 text-xs font-semibold whitespace-nowrap",
-        alarma ? "border-alarma bg-alarma-fondo text-alarma" : "border-control bg-panel text-tinta",
+        alarma ? "border-alarma bg-alarma-fondo text-alarma" : verificada ? "border-cielo-tinta bg-cielo-fondo text-cielo-tinta" : "border-control bg-panel text-tinta",
         className,
       )}
     >

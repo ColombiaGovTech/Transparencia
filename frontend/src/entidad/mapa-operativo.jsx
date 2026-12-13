@@ -118,7 +118,7 @@ export default function MapaOperativoPagina() {
               </thead>
               <tbody>
                 {resumen.map((r) => (
-                  <tr key={r.jornadaId} className={cn("border-b border-regla", r.jornadaId === jornadaId && "bg-hundido font-semibold")}>
+                  <tr key={r.jornadaId} className={cn("border-b border-regla", r.jornadaId === jornadaId && "bg-cielo-fondo font-semibold")}>
                     <th scope="row" className="px-2 py-2 text-left font-normal">{r.jornada}</th>
                     <td className="px-2 py-2">{r.zona ?? "sin dato"}</td>
                     {GRUPOS.map((g) => <td key={g.clave} className="cifras px-2 py-2 text-right">{formatearNumero(r[g.clave])}</td>)}
@@ -155,7 +155,7 @@ export default function MapaOperativoPagina() {
               </thead>
               <tbody>
                 {visibles.map((x) => (
-                  <tr key={x.id} aria-current={seleccion === x.id || undefined} className={cn("border-b border-regla", seleccion === x.id && "bg-hundido font-semibold")}>
+                  <tr key={x.id} aria-current={seleccion === x.id || undefined} className={cn("border-b border-regla", seleccion === x.id && "bg-cielo-fondo font-semibold")}>
                     <td className="px-2 py-2">
                       <EtiquetaEstado estado={x.etiqueta === "Cancelada" ? "cancelada" : x.estado} texto={x.etiqueta} />
                     </td>

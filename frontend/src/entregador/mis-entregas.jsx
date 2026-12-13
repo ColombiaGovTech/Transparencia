@@ -376,7 +376,7 @@ export default function MisEntregas() {
         grupos
           .filter((g) => g.items.length > 0)
           .map((g) => (
-            <section key={g.clave} aria-labelledby={`grupo-${g.clave}`} className={cn("mb-8", g.clave === "sigue" && "border-t-2 border-tinta pt-3")}>
+            <section key={g.clave} aria-labelledby={`grupo-${g.clave}`} className={cn("mb-8", g.clave === "sigue" && "border-t-2 border-cielo pt-3")}>
               <h2 id={`grupo-${g.clave}`} className="m-0 text-lg">
                 {g.titulo} {g.clave !== "sigue" && <span className="cifras font-normal text-secundario">({g.items.length})</span>}
               </h2>

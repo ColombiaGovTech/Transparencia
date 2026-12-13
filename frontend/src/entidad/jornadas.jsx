@@ -303,9 +303,9 @@ export default function Jornadas() {
                 {ordenadas.map((j) => {
                   const activa = seleccionada?.id === j.id;
                   return (
-                    <tr key={j.id} className={cn("border-b border-regla", activa && "bg-hundido font-semibold")}>
+                    <tr key={j.id} className={cn("border-b border-regla", activa && "bg-cielo-fondo font-semibold")}>
                       <td className="py-2 pr-4">
-                        <span className="cifras inline-block rounded-pildora border border-control px-2.5 py-0.5 text-xs whitespace-nowrap">{formatearFecha(j.fecha)}</span>
+                        <span className="cifras inline-block rounded-pildora border border-cielo bg-cielo-fondo px-2.5 py-0.5 text-xs whitespace-nowrap">{formatearFecha(j.fecha)}</span>
                       </td>
                       <td className="py-2 pr-4">{j.nombre}</td>
                       <td className="py-2 pr-4 whitespace-nowrap">{j.zona_codigo}</td>
@@ -326,7 +326,7 @@ export default function Jornadas() {
       )}
 
       {seleccionada && (
-        <section ref={detalle} tabIndex={-1} aria-labelledby="titulo-detalle" className="mt-10 border-t-2 border-tinta pt-4 outline-none">
+        <section ref={detalle} tabIndex={-1} aria-labelledby="titulo-detalle" className="mt-10 border-t-2 border-cielo pt-4 outline-none">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="m-0 text-xs font-semibold uppercase tracking-[0.15em] text-secundario">Detalle de la jornada</p>
