@@ -243,6 +243,21 @@ TABLAS: dict[str, Tabla] = {
             ),
             chequeos=(_anulacion_completa, _documento_con_version),
         ),
+        Tabla(
+            # QR opaco del beneficiario (#24). Dueño: registro. La tabla se crea en el núcleo
+            # (migración 0006) para no depender del orden de los módulos.
+            "identificador_qr", "registro", "identificadores_qr.json",
+            (
+                _id(),
+                _org(),
+                Columna("beneficiario_id", "uuid", obligatoria=True, referencia="beneficiario"),
+                Columna("codigo_hmac", "bytea", obligatoria=True, sensible=True, longitud_bytes=32),
+                Columna("version_llave", "smallint", obligatoria=True, sensible=True, minimo=1),
+                Columna("codigo_cifrado", "bytea", obligatoria=True, sensible=True),
+                *_cola(),
+            ),
+            chequeos=(_anulacion_completa,),
+        ),
     )
 }
 
@@ -261,12 +276,15 @@ INMUTABLES = ("creado_en", "anulado_en", "anulado_por", "anulado_motivo", "organ
 # quién la hizo y por qué, y solo se anula.
 INMUTABLES_POR_TABLA: dict[str, tuple[str, ...]] = {
     "toma_registro": ("beneficiario_id", "tomado_por", "motivo"),
+    # Un QR no se rota ni se reasigna en el sitio: se revoca y se crea otro (#24 CA-6).
+    "identificador_qr": ("organizacion_id", "beneficiario_id", "codigo_hmac", "version_llave", "codigo_cifrado"),
 }
 
 # Combinaciones de columnas que no se repiten entre las filas vigentes (sin anular). En SQL es un
 # índice único parcial (WHERE anulado_en IS NULL); el almacén JSON lo emula.
 UNICOS_VIGENTES: dict[str, tuple[str, ...]] = {
     "toma_registro": ("organizacion_id", "beneficiario_id"),
+    "identificador_qr": ("beneficiario_id",),  # un QR vigente por beneficiario
 }
 
 
