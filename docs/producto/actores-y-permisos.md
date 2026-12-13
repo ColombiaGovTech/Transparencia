@@ -1,0 +1,37 @@
+# Actores y permisos
+
+TRAZA es una sola plataforma con cuatro áreas de trabajo, no cuatro aplicaciones. Los permisos son parte del alcance desde el primer issue, no un detalle posterior.
+
+| Actor | Entra por | Puede | No puede ver |
+|---|---|---|---|
+| Comerciante (beneficiario) | Web ligera o chat | Registrarse, consultar su QR y sus apoyos, confirmar recepciones | Datos de otros beneficiarios ni de la operación |
+| Entidad (alcaldía, fundación, empresa, veedor) | Portal de gestión | Importar datos, revisar coincidencias, ver el puntaje de recepción previa y sus motivos, crear jornadas, asignar entregadores, ver su mapa operativo | Registros de otras entidades para los que no tiene autorización |
+| Entregador | Web móvil | Ver sus entregas asignadas, marcar avance, escanear QR, registrar la entrega | Jornadas o beneficiarios que no le fueron asignados, ni puntajes |
+| Ciudadanía | Observatorio público | Consultar mapas y cifras agregadas | Cualquier dato personal, puntajes individuales, ubicación exacta de comerciantes o de entregadores |
+
+## Dónde se atiende cada área
+
+Decisión del equipo (ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)): las áreas con sesión comparten dominio con la API para que las cookies sean del mismo origen, y el observatorio es una pieza aparte, sin sesión, que solo recibe agregados.
+
+| Actor | Dónde entra |
+|---|---|
+| Comerciante | Formulario de registro sin JavaScript, servido por la API, y chat web propio (ADR [0004](../adr/0004-canal-conversacional.md)) |
+| Entidad | Interfaz privada, con su mapa operativo |
+| Entregador | Interfaz privada en versión web móvil |
+| Ciudadanía | Observatorio público en Cloudflare Pages |
+
+## Matriz de acceso por dato
+
+Esta matriz es una inferencia del equipo a partir de la tabla anterior y de las reglas de los flujos; la propuesta no la incluye. El issue de identidad y permisos la confirma o la corrige antes de implementarla.
+
+| Dato | Comerciante | Entidad | Entregador | Ciudadanía |
+|---|---|---|---|---|
+| Datos personales del beneficiario | Solo los suyos | Los de su padrón o con permiso | Lo necesario para la entrega asignada (negocio, apoyo) | No |
+| QR | El suyo | No | Lo escanea; no lo almacena | No |
+| Puntaje de recepción previa | No | Sí. Los motivos de su propia entidad, con detalle; los de otra entidad, como una sola línea "evidencia de otra entidad" (ADR [0007](../adr/0007-calculo-del-puntaje-de-recepcion-previa.md)) | No | No |
+| Coincidencias entre registros | No | Las de sus registros; con registros de otra entidad, solo "posible duplicado" o "posible complemento" (ADR [0006](../adr/0006-conciliacion-de-registros.md)) | No | No |
+| Jornadas y entregas | Las suyas | Las de su entidad | Las asignadas a él | Solo agregados por zona |
+| Ubicación del entregador | No | Durante la jornada, en su mapa operativo | La propia | No |
+| Cifras por zona | Sí | Sí | Sí | Sí, con umbral de anonimización (ADR [0008](../adr/0008-umbral-de-anonimizacion-en-agregados-publicos.md)) |
+
+Cada fila de esta matriz se convierte en una política de acceso en la base de datos (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)) y en una prueba automática que intenta romperla.

@@ -19,4 +19,14 @@ Este directorio registra las decisiones arquitectónicas y técnicas relevantes 
 
 | ID | Título | Estado | Fecha | Issue / PR |
 | -- | ------ | ------ | ----- | ---------- |
-| — | *Aún no hay ADRs registrados* | — | — | — |
+| [0001](./0001-topologia-y-lenguaje-de-la-api.md) | Topología híbrida por sensibilidad del dato y API en Python | Aceptado | 2026-12-12 | #9 |
+| [0002](./0002-postgresql-con-permisos-en-la-base.md) | PostgreSQL en la VPS con permisos por fila y sin borrados | Aceptado | 2026-12-12 | #9 |
+| [0003](./0003-configuracion-y-secretos.md) | Configuración en appsettings.json y llaves solo como secrets | Aceptado | 2026-12-12 | #9 |
+| [0004](./0004-canal-conversacional.md) | Chat web propio en el MVP y adaptador de WhatsApp por webhook | Aceptado | 2026-12-12 | #9 |
+| [0005](./0005-transcripcion-de-audio.md) | Transcripción de voz con una interfaz por capacidad y Azure AI Speech | Aceptado | 2026-12-12 | #9 |
+| [0006](./0006-conciliacion-de-registros.md) | Conciliación en el servidor con reglas exactas y comparación difusa | Aceptado | 2026-12-12 | #9 |
+| [0007](./0007-calculo-del-puntaje-de-recepcion-previa.md) | Puntaje de recepción previa como combinación probabilística de evidencias | Aceptado | 2026-12-12 | #9 |
+| [0008](./0008-umbral-de-anonimizacion-en-agregados-publicos.md) | Mínimo de 5 personas por zona en toda cifra pública | Aceptado | 2026-12-12 | #9 |
+| [0009](./0009-mapas-y-graficas.md) | Mapas con Leaflet y zonas hexagonales, gráficas con Chartist | Aceptado | 2026-12-12 | #9 |
+| [0010](./0010-actualizacion-en-vivo.md) | Observatorio por cortes cacheados y mapa operativo con eventos del servidor | Aceptado | 2026-12-12 | #9 |
+| [0011](./0011-modelo-de-lenguaje-para-la-extraccion.md) | Claude de Anthropic por API para la extracción de campos, con inferencia en Estados Unidos | Aceptado | 2026-12-12 | #9 |

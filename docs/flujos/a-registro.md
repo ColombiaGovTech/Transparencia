@@ -1,0 +1,86 @@
+# Registro del comerciante (flujo A)
+
+El comerciante declara negocio, ubicación, afectación y necesidades, por texto o nota de voz. Sale con un perfil y un QR personal para confirmar futuras entregas, sin aprender una plataforma.
+
+Funciones imprescindibles que cubre: 1 (registro web), 2 (registro conversacional con texto y audio) y 3 (QR único por beneficiario).
+
+## Pasos
+
+1. Inicia por web ligera o por chat.
+2. Escribe o envía audio. Si es audio, se transcribe y sigue el mismo flujo que el texto.
+3. El sistema extrae los campos: nombre, negocio, ciudad, ubicación, afectaciones y necesidades. Cuando la capacidad de IA está activa, los propone un modelo de lenguaje, y el comerciante los confirma en el paso 5.
+4. Pregunta solo por lo obligatorio que falta.
+5. Muestra un resumen y el comerciante lo confirma o corrige.
+6. Se crea el registro y se genera el QR.
+7. Se calcula su puntaje inicial con la información que ya exista en TRAZA.
+
+La voz es solo para el registro inicial. No se construye un asistente de voz: audio entrante, transcripción y el mismo flujo de texto.
+
+```mermaid
+flowchart LR
+  W[Web ligera] --> X[Extraer campos]
+  C[Chat] --> X
+  V[Nota de voz] --> T[Transcribir] --> X
+  X --> F{¿Falta algo obligatorio?}
+  F -- sí --> P[Preguntar solo eso] --> X
+  F -- no --> R[Resumen]
+  R --> K{¿Confirma?}
+  K -- corrige --> X
+  K -- sí --> G[Guardar registro] --> Q[Generar QR opaco] --> S[Calcular puntaje inicial]
+```
+
+## Canales
+
+Todos los canales llevan al mismo motor de registro, de modo que el resultado no depende de por dónde entró el comerciante.
+
+| Canal | Qué es | Estado en el MVP |
+|---|---|---|
+| Web ligera | Formulario sin JavaScript, servido por la API, que carga en celulares de gama baja con conexión lenta (ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)) | Incluido |
+| Chat | Chat web propio sobre el motor de registro (ADR [0004](../adr/0004-canal-conversacional.md)) | Incluido |
+| WhatsApp | Adaptador de la WhatsApp Cloud API, la API oficial de Meta, conectado por webhook con clave de idempotencia (ADR [0004](../adr/0004-canal-conversacional.md)) | Se conecta cuando el número esté aprobado |
+
+El canal conversacional recibe el registro del comerciante (texto, audio y la ubicación puntual de su negocio) y, fuera de él, solo notifica. La ubicación del entregador no pasa por él: va por la web móvil del entregador (flujo C). Mientras WhatsApp no esté aprobado, un aviso enviado por el chat web solo llega si el comerciante tiene la página abierta.
+
+## Voz
+
+La nota de voz entra por una interfaz de transcripción con un proveedor gestionado de voz a texto (ADR [0005](../adr/0005-transcripcion-de-audio.md)): Azure AI Speech, de Microsoft, con el recurso en la región East US 2, en Estados Unidos.
+
+- El audio pasa por memoria y no se guarda.
+- El aviso previo, descrito más abajo, dice a qué proveedor y a qué país va la voz.
+- Escribir es siempre una alternativa.
+
+## Texto y modelo de lenguaje
+
+El texto que el comerciante escribe, o la transcripción de su voz, pasa a un modelo de lenguaje que propone los campos del paso 3. El proveedor es Anthropic, por su API de Claude, con la inferencia solo en Estados Unidos (ADR [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md)).
+
+- Hay un solo aviso previo, antes del primer mensaje del comerciante que se procese. Nombra los dos destinos y sus países: la voz va a Microsoft (Azure AI Speech) y se procesa en Estados Unidos; el texto y la transcripción van a Anthropic, también con inferencia en Estados Unidos. Dice que TRAZA no guarda el audio y que se puede escribir.
+- Si el comerciante rechaza el aviso, completa el formulario campo por campo, sin modelo de lenguaje, y el registro resultante es el mismo.
+- El documento de identidad no pasa por el modelo: se pide en un campo propio del formulario o del chat web y lo valida el servidor con reglas. WhatsApp no lo pide (ADR [0004](../adr/0004-canal-conversacional.md)).
+
+## Reglas
+
+- El QR contiene un identificador aleatorio y revocable; nunca documento, nombre ni teléfono.
+- Fotografiar el QR no debe revelar datos personales.
+- Nada se guarda sin que el comerciante confirme el resumen. Antes de guardar, acepta el aviso de tratamiento de sus datos.
+- La extracción de campos es una sugerencia (regla 1): el comerciante es quien confirma.
+- Si la capacidad de IA está apagada, el chat pide los campos uno a uno y el registro se completa igual (ADR [0003](../adr/0003-configuracion-y-secretos.md)).
+- Un mensaje que el canal reenvía no crea un segundo registro: cada mensaje entrante lleva una clave de idempotencia.
+- Si se captura el documento de identidad, se guarda solo como seudónimo; los datos de contacto se cifran por campo (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
+
+## Decisión del equipo (ADR 0001 al 0005 y 0011)
+
+La propuesta deja la gestión de consentimiento para después de la hackatón y no fija canal ni proveedores de voz o de lenguaje. Lo siguiente lo añadió el equipo y no está en la propuesta:
+
+- El aviso de tratamiento aceptado antes de guardar, y el aviso previo con el proveedor y el país de la voz y del texto (ADR [0005](../adr/0005-transcripcion-de-audio.md) y [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md)).
+- La clave de idempotencia en cada mensaje entrante (ADR [0004](../adr/0004-canal-conversacional.md)).
+- El seudónimo del documento y el cifrado por campo de los datos de contacto (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
+- El formulario web sin JavaScript (ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)) y el chat web propio (ADR [0004](../adr/0004-canal-conversacional.md)).
+- La capacidad de IA que se apaga si falta su llave (ADR [0003](../adr/0003-configuracion-y-secretos.md)).
+
+## Módulos que toca
+
+Registro y canales, Identidad y acceso, Puntaje (recálculo), Auditoría. Ver [arquitectura/vista-general.md](../arquitectura/vista-general.md).
+
+## Criterios de aceptación (resumen)
+
+Los criterios completos van en el issue. Como mínimo: registro completo por chat en una conversación; una nota de voz produce el mismo registro que su equivalente escrito y el audio no queda almacenado; solo se pregunta lo que falta; resumen corregible antes de guardar; el QR decodificado devuelve solo un identificador sin significado; un QR revocado deja de identificar; el mismo mensaje entrante recibido dos veces produce un solo registro; antes de enviar voz o texto, el comerciante ve a qué proveedor y a qué país va; la vista web funciona en un celular de gama baja con conexión lenta.
