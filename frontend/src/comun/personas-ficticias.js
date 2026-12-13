@@ -41,6 +41,14 @@ export const PERSONAS = [
     organizacion: "Alcaldía Ficticia de Cali",
   },
   {
+    id: "veedor-alcaldia",
+    nombre: "Veedor de la Alcaldía",
+    rol: "consulta",
+    usuarioId: "3ce22fe8-041a-5211-9421-abd93971fb58",
+    organizacionId: ALCALDIA,
+    organizacion: "Alcaldía Ficticia de Cali",
+  },
+  {
     id: "analista-fundacion",
     nombre: "Analista de la Fundación",
     rol: "entidad",

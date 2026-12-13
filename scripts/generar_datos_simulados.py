@@ -141,6 +141,8 @@ def main() -> None:
         "entregador_a2": ("entregador", org_a, "Entregador Dos (FICTICIO)"),
         "entregador_a3": ("entregador", org_a, "Entregador Tres (FICTICIO)"),
         "entregador_b": ("entregador", org_b, "Entregador Fundación (FICTICIO)"),
+        # Veedor: rol de solo lectura en la Alcaldía (decisión del 2026-12-12, CA-27).
+        "consulta_a": ("consulta", org_a, "Veedor Alcaldía (FICTICIO)"),
     }
     usuario = {clave: uid(f"usuario/{clave}") for clave in personas}
     filas_usuarios = [
