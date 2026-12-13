@@ -32,7 +32,8 @@ permissions:
 jobs:
   migraciones:
     name: Migraciones y esquema
-    runs-on: self-hosted
+    runs-on:
+      group: Default
     env:
       GIT_DEFAULT_HASH: sha256
       PGPASSWORD: postgres_ci
