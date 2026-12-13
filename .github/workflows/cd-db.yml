@@ -12,7 +12,7 @@ on:
           - staging
           - production
       run_id:
-        description: "ID de la ejecución de CI que generó el artefacto (opcional; si se omite, usa el último de main)"
+        description: "ID de la ejecución de ci-api.yml que probó con PostgreSQL (opcional; si se omite, usa la última exitosa de main)"
         required: false
         type: string
 
@@ -21,8 +21,42 @@ permissions:
   actions: read
 
 jobs:
+  resolve:
+    name: Resolve CI run
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.ctx.outputs.run_id }}
+    steps:
+      - name: Resolve a successful ci-api.yml run from main
+        id: ctx
+        env:
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          RUN_ID="${INPUT_RUN_ID:-}"
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/ci-api.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].id // empty')
+          fi
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No hay una ejecución exitosa de ci-api.yml en main."
+            exit 1
+          fi
+
+          BRANCH=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq '.head_branch')
+          if [ "$BRANCH" != "main" ]; then
+            echo "::error::La ejecución ${RUN_ID} es de la rama ${BRANCH}, no de main."
+            exit 1
+          fi
+
+          echo "run_id=${RUN_ID}" >> "$GITHUB_OUTPUT"
+          echo "Artefacto de ci-api.yml run_id=${RUN_ID} (main)"
+
   migrar:
     name: Migraciones DB (${{ inputs.environment }})
+    needs: resolve
     runs-on: ubuntu-latest
     environment:
       name: ${{ inputs.environment }}
@@ -36,16 +70,16 @@ jobs:
       VPS_USER: ${{ vars.VPS_USER || 'hackathon' }}
 
     steps:
-      - name: Check out repository
+      - name: Check out repository (main)
         uses: actions/checkout@v4
+        with:
+          ref: main
 
-      - name: Download API source
+      - name: Download API source from the tested CI run
         uses: dawidd6/action-download-artifact@v6
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          workflow: ci-api.yml
-          run_id: ${{ inputs.run_id }}
-          branch: main
+          run_id: ${{ needs.resolve.outputs.run_id }}
           name: api-source
           path: ./artifact
           search_artifacts: true
@@ -66,39 +100,72 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
 
-          if [ -n "${VPS_KNOWN_HOSTS:-}" ]; then
-            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            echo "::warning::VPS_KNOWN_HOSTS no está definido; usando ssh-keyscan."
-            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts
+          if [ -z "${VPS_KNOWN_HOSTS:-}" ]; then
+            echo "::error::Falta el secret VPS_KNOWN_HOSTS en el environment ${TARGET_ENV}."
+            exit 1
           fi
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Upload source to VPS
+      - name: Upload source to VPS (without touching the running API)
         run: |
           ROOT="/opt/transparencia-api-${TARGET_ENV}"
-          ssh "${VPS_USER}@${VPS_HOST}" "mkdir -p '${ROOT}/src'"
+          MIGRATIONS="${ROOT}/migraciones/latest"
+          ssh "${VPS_USER}@${VPS_HOST}" "mkdir -p '${MIGRATIONS}'"
           rsync -az --delete \
             --exclude venv \
             --exclude .venv \
             --exclude __pycache__ \
-            ./source/ "${VPS_USER}@${VPS_HOST}:${ROOT}/src/"
+            ./source/ "${VPS_USER}@${VPS_HOST}:${MIGRATIONS}/"
 
-      - name: Backup and apply migrations
+      - name: Backup, verify restore, encrypt and apply migrations
         env:
           ADMIN_URL_SECRET: ${{ secrets.TRAZA_ADMIN_DATABASE_URL }}
+          RESPALDO_URL_SECRET: ${{ secrets.TRAZA_RESPALDO_DATABASE_URL }}
+          RESPALDO_PUBLICA_SECRET: ${{ secrets.TRAZA_RESPALDO_PUBLICA }}
+          RESPALDO_DESTINO_SECRET: ${{ secrets.TRAZA_RESPALDO_DESTINO }}
         run: |
+          set -euo pipefail
           if [ -z "${ADMIN_URL_SECRET:-}" ]; then
             echo "::error::Falta el secret TRAZA_ADMIN_DATABASE_URL en el environment ${TARGET_ENV}."
             exit 1
           fi
+          if [ -z "${RESPALDO_URL_SECRET:-}" ]; then
+            echo "::error::Falta el secret TRAZA_RESPALDO_DATABASE_URL en el environment ${TARGET_ENV}."
+            exit 1
+          fi
+          if [ -z "${RESPALDO_PUBLICA_SECRET:-}" ]; then
+            echo "::error::Falta el secret TRAZA_RESPALDO_PUBLICA en el environment ${TARGET_ENV}."
+            exit 1
+          fi
 
-          # La URL viaja por la entrada estándar de la sesión SSH, no en argumentos.
+          ROOT="/opt/transparencia-api-${TARGET_ENV}"
+          # Las URLs y la llave pública viajan por la entrada estándar, no en argumentos.
           {
             echo "read -r ADMIN_URL"
             printf '%s\n' "$ADMIN_URL_SECRET"
+            echo "read -r RESPALDO_URL"
+            printf '%s\n' "$RESPALDO_URL_SECRET"
+            echo "read -r TRAZA_RESPALDO_PUBLICA"
+            printf '%s\n' "$RESPALDO_PUBLICA_SECRET"
+            echo "read -r TRAZA_RESPALDO_DESTINO"
+            printf '%s\n' "${RESPALDO_DESTINO_SECRET:-}"
             cat deploy/postgres/migrar-remoto.sh
-          } | ssh "${VPS_USER}@${VPS_HOST}" "TARGET_ENV='${TARGET_ENV}' bash -s"
+          } | ssh "${VPS_USER}@${VPS_HOST}" \
+            "TARGET_ENV='${TARGET_ENV}' SRC_DIR='${ROOT}/migraciones/latest' bash -s"
+
+      - name: Copy encrypted backup off the VPS
+        run: |
+          mkdir -p ./backup
+          scp "${VPS_USER}@${VPS_HOST}:/opt/transparencia-api-${TARGET_ENV}/backups/ultimo-${TARGET_ENV}.dump.age" ./backup/
+
+      - name: Publish encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ inputs.environment }}-${{ github.run_id }}
+          path: ./backup/*.age
+          retention-days: 90
+          if-no-files-found: error
 
       - name: Deployment summary
         run: |
@@ -107,6 +174,7 @@ jobs:
             echo
             echo "- Servidor: \`${VPS_HOST}\`"
             echo "- Base: \`traza_${TARGET_ENV}\`"
-            echo "- Código y migraciones: \`/opt/transparencia-api-${TARGET_ENV}/src\`"
-            echo "- Respaldo previo: \`/opt/transparencia-api-${TARGET_ENV}/backups\`"
+            echo "- Código y migraciones: \`/opt/transparencia-api-${TARGET_ENV}/migraciones/latest\`"
+            echo "- Respaldo previo, cifrado y verificado con restauración: \`/opt/transparencia-api-${TARGET_ENV}/backups\`"
+            echo "- Copia fuera de la VPS: artefacto \`db-backup-${TARGET_ENV}-${GITHUB_RUN_ID}\`"
           } >> "$GITHUB_STEP_SUMMARY"

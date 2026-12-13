@@ -7,12 +7,12 @@ Estado real del despliegue en `main` (commit 0273438, PR #8), estado objetivo de
 | Pieza | Dónde | Cómo se despliega |
 |---|---|---|
 | Interfaz: observatorio público y áreas con sesión | Cloudflare Pages, rama `main` para production y rama `staging` para staging | `ci-frontend.yml` y `cd-frontend.yml`; el GeoJSON de las zonas y `public/_headers` viajan en el build. Interfaz y API se publican por separado: la API acepta como origen la interfaz de su entorno |
-| API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` y `cd-api.yml`, que ya despliegan la API FastAPI de demostración y se amplían |
+| API | VPS: unidad de systemd por entorno, en `127.0.0.1` (puerto 3001 en production, 5001 en staging) | `ci-api.yml` (PostGIS, pruebas, lint, tipos, auditoría y gitleaks) y `cd-api.yml` (staging automático y production manual) |
 | Proceso trabajador | VPS: segunda unidad de systemd por entorno, con el mismo código | Lo instala `transparencia-deploy` junto con la unidad de la API |
 | PostgreSQL con PostGIS | VPS: un clúster con una base por entorno, sin puerto público | Aprovisionamiento una sola vez; migraciones en el CD |
 | Nginx | VPS: puerto 443 con certificado de origen de Cloudflare; enruta por `server_name` | `transparencia-deploy` |
 | Regla de caché del corte público | Cloudflare, sobre la ruta pública de la API | Panel de Cloudflare; se describe más abajo |
-| Respaldos | Fuera de la VPS | Tarea programada en la VPS que cifra y copia |
+| Respaldos | VPS y fuera de la VPS | `migrar-remoto.sh` cifra y publica el respaldo en cada migración; la tarea diaria está pendiente |
 
 Staging y production comparten la VPS y se separan por base de datos, directorio, unidades de systemd, secrets del GitHub Environment, nombre de host y puerto local.
 
@@ -25,18 +25,19 @@ La interfaz de Pages consulta la API desde otro origen. La API responde CORS sol
 - `main` exige un PR, no pide aprobación humana y usa cola de merge.
 - Staging se despliega solo en cada merge a `main`. Production se despliega a mano y espera la aprobación del Environment.
 
-Los workflows de hoy no automatizan staging ni piden aprobación en production: `cd-api.yml` y `cd-frontend.yml` corren solo por `workflow_dispatch`, para staging y para production, y toman el artefacto del `run_id` indicado o del último CI exitoso de `main`. Los cambios:
+Los workflows actuales ya aplican el flujo:
 
-| Tema | Hoy | Cambio |
-|---|---|---|
-| Staging | Manual | Cada CD de staging se dispara cuando el CI correspondiente termina bien sobre `main` (por ejemplo con el evento `workflow_run`) y despliega el artefacto de esa ejecución |
-| Production | Manual. El README indica que los revisores requeridos del Environment se pueden activar; no consta si lo están | Sigue siendo manual (`workflow_dispatch`) y el Environment `production` exige revisores: el job no accede a los secrets hasta que alguien aprueba |
-| Cola de merge | `ci-api.yml` y `ci-frontend.yml` escuchan `push`, `pull_request` y `workflow_dispatch` | GitHub exige el evento `merge_group` en los workflows que hacen de check; sin él, el check requerido no se reporta y el merge falla ([cola de merge](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)). Se agrega `merge_group` a los dos CI |
-| Concurrencia | `cd-api.yml` define un grupo por entorno sin cancelar los despliegues en curso; `cd-frontend.yml` no define ninguno | Se agrega el mismo grupo a `cd-frontend.yml`, porque con staging automático dos merges seguidos lanzan dos despliegues |
+| Tema | Estado |
+|---|---|
+| Staging de la API | `cd-api.yml` se dispara con `workflow_run` cuando `ci-api.yml` termina bien sobre `main` y despliega el artefacto de esa ejecución |
+| Staging del frontend | `cd-frontend.yml` sigue siendo manual; Cloudflare Pages publica por rama |
+| Production | Manual (`workflow_dispatch`) y el Environment `production` tiene revisores requeridos: el job no accede a los secrets hasta que alguien aprueba |
+| Cola de merge | `ci-api.yml`, `ci-frontend.yml` y `ci-db.yml` escuchan `merge_group`; sin ese evento el check requerido no se reporta |
+| Concurrencia | Cada CD define un grupo por entorno sin cancelar los despliegues en curso |
 
 ## Lo que existe hoy
 
-Leído del repositorio en el commit 0273438 de `main` (12 de diciembre de 2026).
+Leído del repositorio en `main` (diciembre de 2026).
 
 | Pieza | Pipeline | Destino | Entornos |
 |---|---|---|---|
@@ -56,17 +57,15 @@ Otros hechos del repositorio que el cambio toca:
 
 ## Cambios que TRAZA exige a los pipelines
 
-| Archivo | Hoy | Cambio |
-|---|---|---|
-| `ci-api.yml` | Python 3.13, `pip install -r src/requirements.txt`, importación de `app.main` y empaquetado de `src/` | Versión de Python fijada en un archivo del repositorio, la misma de la VPS y 3.11 o superior; instalación desde un archivo de bloqueo; lint, tipos y pruebas; PostgreSQL con PostGIS como servicio del job; migraciones desde una base vacía; pruebas de políticas con el rol de la aplicación; prueba de reidentificación; prueba de fronteras entre módulos; gitleaks; empaquetado de fuente, migraciones y archivo de bloqueo; evento `merge_group`. El filtro `paths` cubre la carpeta de la API, las migraciones y el workflow. Se conserva `GIT_DEFAULT_HASH: sha256` |
-| `ci-frontend.yml` | Node 24, `npm ci`, `npm run build` y artefacto | Evento `merge_group`; el build incluye el GeoJSON de las zonas y `public/_headers`; la prueba de las zonas corre en el CI |
-| `cd-api.yml` | Descarga el artefacto, genera `appsettings.json`, copia por `rsync`, crea el entorno virtual, instala `requirements.txt` y ejecuta `transparencia-deploy`; solo manual | Staging automático tras el CI y production manual con aprobación; comprueba el archivo de bloqueo y las migraciones; instala las dependencias desde el archivo de bloqueo; hace el respaldo previo y aplica las migraciones. `rsync --delete` conserva el entorno virtual, las cachés y `appsettings.json` |
-| `cd-api.yml`, verificación final | `curl` a `/api/health` en el puerto local, hasta 15 intentos | Se conserva `/api/health` y se agrega la comprobación de que la unidad del trabajador está activa y de que la regla de caché del corte público responde con `HIT` en staging |
-| `cd-frontend.yml` | Manual, sin grupo de concurrencia | Staging automático tras el CI, production manual con aprobación y un grupo de concurrencia por entorno |
-| `transparencia-deploy.sh` | Unidad de `uvicorn` para la API; un sitio de Nginx en `LISTEN_PORT` 8000 que enruta por `Origin` | Segunda unidad del trabajador; se conservan `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem`, `ProtectHome` y `APPSETTINGS_PATH`; sitio de Nginx en 443, con proxy a `/api`, que enruta por nombre de host y no por `Origin` |
-| `bootstrap-vps.sh` | Instala `python3`, `python3-venv`, `python3-pip` y Nginx | Exige Python 3.11 o superior; instala PostgreSQL con PostGIS y los directorios de cada entorno (entorno virtual y respaldos); restringe el firewall a los rangos de Cloudflare |
-| `src/app/cors.py` | Agrega `Access-Control-Allow-Credentials: true` a todo origen permitido que no sea `*` | Las rutas públicas responden sin credenciales; las privadas responden CORS con credenciales solo a los orígenes permitidos |
-| Lectura de configuración | La API relee el archivo si cambia su fecha de modificación | La API lo lee y valida al arrancar; un cambio de configuración se aplica con el reinicio que hace cada despliegue |
+| Archivo | Estado actual |
+|---|---|
+| `ci-api.yml` | Matriz Python 3.11/3.13; PostgreSQL con PostGIS; migraciones desde una base vacía; pruebas de contrato, RLS y esquema; `ruff`, `mypy`, `pip-audit` y `gitleaks`; artefacto `api-source`; check final `API CI OK`; eventos `push`, `pull_request` y `merge_group` |
+| `ci-db.yml` | PostgreSQL con PostGIS; crea un dueño de migraciones NOSUPERUSER (`traza_admin_ci`) y aplica las migraciones como ese dueño; pruebas del esquema, RLS y migrador; `merge_group` |
+| `cd-api.yml` | Staging automático al terminar bien `ci-api.yml` sobre `main`; production manual con aprobación; artefacto del `run_id` indicado o del último CI exitoso de `main` |
+| `cd-db.yml` | Manual; toma el artefacto de una ejecución exitosa de `ci-api.yml` en `main`; sube las migraciones a `migraciones/latest` sin tocar el código en ejecución; respaldo con `pg_dump`, verificación con `pg_restore --list`, restauración real, cifrado con `age` y copia fuera de la VPS |
+| `ci-frontend.yml` | Node 24, `npm ci`, `npm run build`, artefacto y `merge_group` |
+| `cd-frontend.yml` | Manual, con grupo de concurrencia por entorno |
+| `transparencia-deploy.sh` | Unidad de la API y sitio de Nginx; la unidad del trabajador queda para #49 |
 
 PyPI publica ruedas `manylinux` para aarch64 de psycopg-binary, rapidfuzz y pydantic-core (verificado el 12 de diciembre de 2026): si la VPS es arm64, no necesita compilador para ellas. La arquitectura de la VPS no consta en el repositorio. El resto de las dependencias se verifica en el primer issue de la API.
 
@@ -135,8 +134,13 @@ Secrets que la arquitectura necesita, por propósito. El nombre de cada uno se f
 
 | Propósito | Entra a `appsettings.json` |
 |---|---|
-| URL de conexión del rol de la aplicación (existe hoy como `DATABASE_URL`) | Sí |
-| Credencial del rol administrador de migraciones | No: viaja por la entrada estándar de la sesión SSH que ejecuta las migraciones y no queda en disco ni en los argumentos de un proceso |
+| URL de conexión del rol de la aplicación (`DATABASE_URL`, por entorno) | Sí |
+| Credencial del rol administrador de migraciones (`TRAZA_ADMIN_DATABASE_URL`, por entorno) | No: viaja por la entrada estándar de la sesión SSH que ejecuta las migraciones y no queda en disco ni en los argumentos de un proceso |
+| Credencial del rol de respaldo (`TRAZA_RESPALDO_DATABASE_URL`, por entorno) | No: solo la usa `pg_dump` en la VPS |
+| Llave pública de `age` para cifrar respaldos (`TRAZA_RESPALDO_PUBLICA`) | No |
+| Llave privada de `age` para una restauración manual (`TRAZA_RESPALDO_PRIVADA`) | No; no está en la VPS |
+| Destino opcional de `rclone` para la copia fuera de la VPS (`TRAZA_RESPALDO_DESTINO`) | No |
+| Huellas SSH de la VPS (`VPS_KNOWN_HOSTS`, por entorno) | No; el CD falla si falta |
 | Llave HMAC de los seudónimos del documento, versionada | Sí |
 | Llave HMAC del índice ciego del teléfono, versionada | Sí |
 | Llave maestra del cifrado por campo, versionada | Sí |
@@ -159,13 +163,13 @@ Instalado en la VPS el 13 de diciembre de 2026 (UTC), antes de cargar cualquier 
 | Disco libre medido antes de instalar | 34 GB |
 | Bases | `traza_staging` y `traza_production` |
 | Registros | `log_statement=none`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0` |
-| Migraciones aplicadas | 7 por base: 3 del núcleo y 4 de módulos (`identidad`, `registro`, `ingesta`, `entregas`) |
+| Migraciones aplicadas | 17 por base: 6 del núcleo y 9 de módulos (`identidad`, `registro`, `ingesta`, `entregas`) |
 
-Los cinco roles se crean con `deploy/postgres/roles.sql`, no con las migraciones: `traza_admin` (administrador de migraciones, dueño de los objetos), `traza_conexion` (login de la aplicación), `traza_aplicacion` y `traza_publico` (sin login) y `traza_funciones` (dueño de funciones `SECURITY DEFINER`). Ninguno es superusuario y solo los dos primeros tienen login. `traza_admin` tiene `BYPASSRLS` para que `pg_dump` pueda respaldar tablas con RLS forzado; la aplicación nunca usa ese rol. `deploy/postgres/provision.sh` crea las bases, extensiones, permisos y contraseñas; `deploy/postgres/instalar.sh` instala y configura el clúster.
+Los roles compartidos se crean con `deploy/postgres/roles.sql` y no con las migraciones: `traza_aplicacion` y `traza_publico` (sin login, agrupan privilegios) y `traza_funciones` (sin login, dueño de las funciones `SECURITY DEFINER`). Cada entorno tiene sus propios roles con login: `traza_admin_<entorno>` (migraciones), `traza_conexion_<entorno>` (aplicación) y `traza_respaldo_<entorno>` (respaldo). Ninguno es superusuario. El administrador es NOCREATEROLE y NOBYPASSRLS; el respaldo es el único con `BYPASSRLS`, porque `pg_dump` debe leer todas las filas aunque RLS esté forzado. `traza_admin` y `traza_conexion` quedan como roles históricos sin login cuando termina la transición. `deploy/postgres/provision.sh` crea las bases, extensiones, permisos y contraseñas; `deploy/postgres/instalar.sh` instala el clúster y el verificador de restauraciones.
 
-Como PostgreSQL separa roles por clúster y no por base, ambos entornos comparten los mismos nombres de rol y la misma contraseña de rol; la separación efectiva es por base y por URL de conexión. La separación estricta de credenciales por entorno queda pendiente.
+La separación de credenciales es por entorno: cada base solo acepta la conexión de sus roles, y las contraseñas son distintas. PostgreSQL comparte nombres de rol en el clúster, por eso los roles con login llevan el sufijo del entorno.
 
-El respaldo previo a cada migración lo hace `deploy/postgres/migrar-remoto.sh` (`pg_dump -Fc` + `pg_restore --list`). El respaldo diario cifrado fuera de la VPS y la restauración de prueba siguen siendo pasos manuales; no se han ejecutado todavía. La carga de datos no forma parte de este issue: se hará desde CSV en otro issue.
+El respaldo previo a cada migración lo hace `deploy/postgres/migrar-remoto.sh`: `pg_dump -Fc` con el rol de respaldo, verificación con `pg_restore --list`, restauración real en una base temporal, cifrado con `age` y copia fuera de la VPS (artefacto del CD y, si se configura, `rclone`). La tarea diaria programada sigue pendiente; el CD ya deja un respaldo cifrado por cada migración. La carga de datos no forma parte de este issue: se hará desde CSV en otro issue.
 
 
 ## Migraciones
@@ -179,9 +183,10 @@ El respaldo previo a cada migración lo hace `deploy/postgres/migrar-remoto.sh` 
 
 ## Respaldos y reversión
 
-- Antes de cada migración, `pg_dump` en formato personalizado (`-Fc`) de la base del entorno, con la fecha en el nombre. El CD comprueba que el archivo se pueda listar con `pg_restore --list` y no migra si falla.
-- Cada día, un `pg_dump` de cada base, cifrado con una llave pública cuya llave privada no está en la VPS, y copiado a un almacenamiento fuera de la VPS.
-- Una restauración de prueba en una base aparte antes de cargar datos reales, y después de forma periódica. La restauración parte del script de aprovisionamiento de roles, porque `pg_dump` de una base no incluye los roles, y termina con las pruebas de políticas.
+- Antes de cada migración, `pg_dump` en formato personalizado (`-Fc`) de la base del entorno, con la fecha en el nombre, permisos 600 y el rol `traza_respaldo_<entorno>`. El CD comprueba que el archivo se pueda listar con `pg_restore --list` y que se restaure en una base temporal; si falla, no migra.
+- El volcado se cifra con `age` y se publica fuera de la VPS como artefacto del CD; si `TRAZA_RESPALDO_DESTINO` está configurado, también se copia con `rclone`. La llave privada no está en la VPS: vive como secret `TRAZA_RESPALDO_PRIVADA` del Environment.
+- Cada día, un `pg_dump` de cada base con el mismo procedimiento (cifrado y fuera de la VPS) queda pendiente de programar; el respaldo por migración ya sigue ese camino.
+- Una restauración de prueba se ejecuta antes de cada migración en `traza_restore_*`, con `restaurar-prueba.sh`, y la base temporal se descarta. La restauración completa de un entorno parte del script de aprovisionamiento de roles, porque `pg_dump` de una base no incluye los roles, y termina con las pruebas de políticas.
 - Límite del respaldo: la documentación de PostgreSQL señala que `pg_dump` no suele ser la herramienta de respaldo regular de una base en producción. Con un respaldo diario, la pérdida posible llega a las últimas 24 horas. Si un piloto exige menos, se agrega archivado continuo, que no forma parte de esta decisión.
 - La reversión de código es volver a desplegar un `run_id` anterior del CI; ambos CD ya lo permiten. Los artefactos se conservan 7 días, así que una reversión más antigua exige volver a correr el CI sobre ese commit.
 - La reversión de una migración se hace con otra migración hacia adelante, nunca borrando.
@@ -200,7 +205,7 @@ Desde ahí, para la API, el orden es el mismo en los dos entornos:
 
 1. El CD descarga el artefacto y genera `appsettings.json` con las variables y los secrets del entorno.
 2. Sube fuente y configuración al directorio del entorno, `/opt/transparencia-api-staging/` o `/opt/transparencia-api-production/`.
-3. Hace el respaldo previo y verifica que se pueda listar.
+3. Hace el respaldo previo, verifica que se pueda listar y restaurar, lo cifra y lo publica fuera de la VPS.
 4. Aplica con el rol administrador las migraciones que aún no se han aplicado.
 5. Crea o actualiza el entorno virtual e instala las dependencias.
 6. Ejecuta `transparencia-deploy`, que escribe las unidades de la API y del trabajador y el sitio de Nginx, valida `nginx -t`, reinicia las unidades y recarga Nginx.

@@ -168,8 +168,8 @@ map $http_origin $transparencia_api_upstream {
 
 ### PostgreSQL
 
-- **Hoy:** PostgreSQL 18.7 + PostGIS 3.7 en la VPS, escuchando en `127.0.0.1:5432`; bases `traza_staging` y `traza_production`; cinco roles; 7 migraciones aplicadas por base. Los datos cargados siguen siendo los JSON simulados: la carga CSV es otro issue.
-- **Respaldos:** `cd-db.yml` hace un `pg_dump` local y lo verifica antes de migrar. El respaldo diario cifrado fuera de la VPS y la restauración de prueba siguen pendientes.
+- **Hoy:** PostgreSQL 18.7 + PostGIS 3.7 en la VPS, escuchando en `127.0.0.1:5432`; bases `traza_staging` y `traza_production`; roles compartidos sin login más roles con login por entorno; 17 migraciones aplicadas por base. Los datos cargados siguen siendo los JSON simulados: la carga CSV es otro issue.
+- **Respaldos:** `cd-db.yml` hace un `pg_dump` con el rol de respaldo, verifica con `pg_restore --list`, restaura en una base temporal, cifra con `age` y publica el respaldo fuera de la VPS. La tarea diaria programada sigue pendiente.
 - **Scripts:** instalación, roles y aprovisionamiento en [`deploy/postgres/`](../../deploy/postgres/README.md).
 - **Objetivo:** PostgreSQL + PostGIS en la VPS, sin puerto público, una base por entorno, RLS forzado, roles separados y migraciones solo hacia adelante ([ADR 0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
 
@@ -179,16 +179,18 @@ map $http_origin $transparencia_api_upstream {
 |---|---|---|
 | `ci-frontend.yml` | push/PR a `main`, cambios en `frontend/**` | `npm ci`, build de Vite y artefacto `frontend-build` |
 | `cd-frontend.yml` | `workflow_dispatch` (staging/production) | Descarga el build y publica en Cloudflare Pages |
-| `ci-api.yml` | push/PR a `main`, cambios en `src/**` | Instala Python, valida FastAPI y publica `api-source` |
-| `cd-api.yml` | `workflow_dispatch` (staging/production) | Genera `appsettings.json`, sube fuente, crea/actualiza el venv, instala `requirements.txt`, ejecuta el wrapper y verifica `/api/health` |
+| `ci-api.yml` | push/PR/merge_group a `main` | Matriz Python 3.11/3.13, PostGIS, pruebas, `ruff`, `mypy`, `pip-audit`, `gitleaks` y artefacto `api-source` |
+| `cd-api.yml` | `workflow_run` del CI y `workflow_dispatch` | Staging automático; production manual con aprobación; genera `appsettings.json`, sube fuente, crea/actualiza el venv y verifica `/api/health` |
+| `ci-db.yml` | push/PR/merge_group con cambios de esquema o migraciones | PostGIS, dueño de migraciones NOSUPERUSER, migraciones y pruebas de RLS |
+| `cd-db.yml` | `workflow_dispatch` (staging/production) | Artefacto de `ci-api.yml` en `main`; respaldo cifrado, restauración de prueba y migraciones sin tocar el código en ejecución |
 
 - Artefactos: 7 días.
 - `GIT_DEFAULT_HASH: sha256` porque el repositorio es SHA-256.
 - Entornos de GitHub: `staging` y `production`, con variables y secrets propios.
 - Variables de entorno: `CORS_ALLOWED_ORIGINS`, `NGINX_SERVER_NAME`, `NGINX_LISTEN_PORT`, `GREETING`, `FEATURES__DEBUG`, `APPNAME`, entre otras.
-- Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` y `DATABASE_URL` (según el entorno).
+- Secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`, `DATABASE_URL`, `TRAZA_ADMIN_DATABASE_URL`, `TRAZA_RESPALDO_DATABASE_URL`, `TRAZA_RESPALDO_PUBLICA`, `TRAZA_RESPALDO_PRIVADA` y, si se usa, `TRAZA_RESPALDO_DESTINO` (según el entorno).
 - `main` exige PR y usa **merge queue**; las ramas se borran al fusionar.
-- Hoy ambos CD son manuales. El estado objetivo es staging automático al terminar el CI y production manual con aprobación del Environment ([despliegue](./despliegue.md#ramas-entornos-y-aprobaciones)).
+- Staging de la API es automático al terminar el CI; production es manual y exige aprobación del Environment ([despliegue](./despliegue.md#ramas-entornos-y-aprobaciones)).
 
 ## Flujo de una petición
 

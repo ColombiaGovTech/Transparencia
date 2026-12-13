@@ -188,6 +188,7 @@ def migrar(
     conn: psycopg.Connection,
     *,
     clave_conexion: str | None = None,
+    rol_conexion: str = "traza_conexion",
     dir_base: Path = DIR_BASE,
     dir_modulos: Path = DIR_MODULOS,
     modulos: Sequence[str] = MODULOS,
@@ -211,7 +212,7 @@ def migrar(
                 )
             hechas.append(m.clave)
         if clave_conexion:
-            fijar_clave_rol(conn, "traza_conexion", clave_conexion)
+            fijar_clave_rol(conn, rol_conexion, clave_conexion)
         return hechas
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (CLAVE_BLOQUEO,))
@@ -232,7 +233,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"{situacion:9} {clave}")
             return 0
         try:
-            hechas = migrar(conn, clave_conexion=os.environ.get("TRAZA_CONEXION_CLAVE"))
+            hechas = migrar(
+                conn,
+                clave_conexion=os.environ.get("TRAZA_CONEXION_CLAVE"),
+                rol_conexion=os.environ.get("TRAZA_CONEXION_ROL", "traza_conexion"),
+            )
         except MigracionInvalida as exc:
             print(f"Migración rechazada: {exc}", file=sys.stderr)
             return 1
