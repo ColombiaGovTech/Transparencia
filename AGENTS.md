@@ -4,15 +4,17 @@ TRAZA coordina, ejecuta y verifica entregas de apoyo a comerciantes afectados po
 
 ## Arquitectura en una línea
 
-Monolito modular en FastAPI con PostgreSQL y PostGIS en la VPS; observatorio público estático en Cloudflare Pages ([ADR 0001](./docs/adr/0001-topologia-y-lenguaje-de-la-api.md), [ADR 0002](./docs/adr/0002-postgresql-con-permisos-en-la-base.md)).
+Monolito modular en FastAPI con PostgreSQL y PostGIS en la VPS; toda la interfaz (observatorio y áreas con sesión) estática en Cloudflare Pages, que llama a la API con CORS y credenciales ([ADR 0001](./docs/adr/0001-topologia-y-lenguaje-de-la-api.md), [ADR 0002](./docs/adr/0002-postgresql-con-permisos-en-la-base.md), [ADR 0012](./docs/adr/0012-interfaz-unica-en-cloudflare-pages.md)).
 
 | Carpeta | Contenido | Quién escribe |
 |---|---|---|
 | `src/app/nucleo/` | Conexión, transacción con claims, eventos internos, seudónimo, cifrado, configuración | Carril 1 |
 | `src/app/modulos/<modulo>/` | `contrato.py` (funciones públicas), `rutas.py`, `migraciones/` | El carril dueño del módulo |
 | `db/migraciones/` | SQL base: roles, extensiones, trigger anti-borrado | Carril 1 |
-| `frontend/` | Observatorio público (Vite, Cloudflare Pages) | Carril 4 |
-| `frontend-privado/` | Interfaz de comerciante, entidad y entregador | Carriles 3 y 4 |
+| `frontend/` | Interfaz única (Vite, Cloudflare Pages, [ADR 0012](./docs/adr/0012-interfaz-unica-en-cloudflare-pages.md)): raíz, configuración y `scripts/` | Carril 1 |
+| `frontend/src/comun/` | Cliente de API, sesión simulada, enrutador, tabla, detalle y formato | Carril 1 |
+| `frontend/src/observatorio/`, `frontend/src/entidad/` | Observatorio público y área de la entidad | Carril 4 |
+| `frontend/src/comerciante/`, `frontend/src/entregador/` | Áreas del comerciante y del entregador | Carril 3 |
 | `.github/workflows/`, `deploy/` | CI, CD y aprovisionamiento | Carril 2 |
 
 ## Datos: JSON simulado ahora, PostgreSQL después

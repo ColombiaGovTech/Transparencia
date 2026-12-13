@@ -11,13 +11,13 @@ TRAZA es una sola plataforma con cuatro áreas de trabajo, no cuatro aplicacione
 
 ## Dónde se atiende cada área
 
-Decisión del equipo (ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)): las áreas con sesión comparten dominio con la API para que las cookies sean del mismo origen, y el observatorio es una pieza aparte, sin sesión, que solo recibe agregados.
+Decisión del equipo (ADR [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md), que reemplaza en esto al [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md)): toda la interfaz va en una sola aplicación en Cloudflare Pages, que llama a la API con CORS y credenciales. El observatorio es un área pública, sin sesión, que solo recibe agregados; las demás áreas exigen sesión en la API.
 
 | Actor | Dónde entra |
 |---|---|
 | Comerciante | Formulario de registro sin JavaScript, servido por la API, y chat web propio (ADR [0004](../adr/0004-canal-conversacional.md)) |
-| Entidad | Interfaz privada, con su mapa operativo |
-| Entregador | Interfaz privada en versión web móvil |
+| Entidad | Área de la entidad, con su mapa operativo |
+| Entregador | Área del entregador, en versión web móvil |
 | Ciudadanía | Observatorio público en Cloudflare Pages |
 
 ## Matriz de acceso por dato

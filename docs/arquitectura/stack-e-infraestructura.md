@@ -1,6 +1,6 @@
 # Stack e infraestructura
 
-Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `21e26a9`, 12 de diciembre de 2026). El detalle de arquitectura está en [vista-general](./vista-general.md), el estado y los cambios de despliegue en [despliegue](./despliegue.md) y las decisiones en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md) y [0003](../adr/0003-configuracion-y-secretos.md).
+Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `21e26a9`, 12 de diciembre de 2026). El detalle de arquitectura está en [vista-general](./vista-general.md), el estado y los cambios de despliegue en [despliegue](./despliegue.md) y las decisiones en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md), [0003](../adr/0003-configuracion-y-secretos.md) y [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md).
 
 > Este documento separa **lo que existe hoy** de **el estado objetivo**. Lo que falta se marca como pendiente y enlaza al documento que lo decide.
 
@@ -8,8 +8,8 @@ Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `21
 
 | Capa | Stack | Dónde corre |
 |---|---|---|
-| Observatorio público (UI) | Vite, JavaScript vanilla, CSS, HTML estático | Cloudflare Pages |
-| Interfaz privada (UI) | Vite + JavaScript (objetivo); formulario sin JavaScript servido por la API | VPS, servida por Nginx (pendiente) |
+| Interfaz (UI): observatorio público y áreas de comerciante, entregador y entidad | Vite, JavaScript vanilla, CSS, HTML estático | Cloudflare Pages |
+| Formulario de registro sin JavaScript | HTML generado por la API | VPS, servido por la API (pendiente) |
 | API | Python + FastAPI + Uvicorn, monolito modular de ocho módulos | VPS, systemd, `127.0.0.1` |
 | Datos | JSON ficticios (hoy) o PostgreSQL + PostGIS con RLS (objetivo) | Repositorio / VPS |
 | Entrada y TLS | Cloudflare (DNS, proxy, TLS y túnel) | Cloudflare |
@@ -18,25 +18,25 @@ Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `21
 
 ## UI
 
-### Observatorio público
+### Interfaz en Cloudflare Pages
 
-- Carpeta: `frontend/`.
+- Carpeta: `frontend/`. Una sola aplicación con el observatorio público y las áreas con sesión ([ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md)).
 - Stack: **Vite `^7.2.2`**, JavaScript vanilla, CSS y HTML. Sin framework de UI.
 - Build: `npm ci && npm run build` (Node 24 en CI) → `frontend/dist/`.
 - Entrega: `ci-frontend.yml` publica el artefacto `frontend-build`; `cd-frontend.yml` despliega con Wrangler en **Cloudflare Pages**.
 - Ramas de Pages: `main` para production, `staging` para staging.
 - Consumo de la API: `VITE_API_BASE_URL`, por defecto `https://api.arkoiot.com`.
-- Hoy es un sitio de demostración que muestra `greeting`, ambiente y `features` de la API. El observatorio completo (mapas y gráficas) es el estado objetivo:
+- Hoy trae la página "Estado de la API" del observatorio, que muestra `greeting`, ambiente y `features` de la API, y una página inicial por área con sesión simulada y datos ficticios. El observatorio completo (mapas y gráficas) es el estado objetivo:
   - Mapas con Leaflet y zonas hexagonales, gráficas con Chartist ([ADR 0009](../adr/0009-mapas-y-graficas.md)).
   - GeoJSON de zonas en `frontend/src/zonas/`, importado con `?url`.
   - `frontend/public/_headers` para caché de `/assets/*`.
   - Actualización por cortes y caché de Cloudflare ([ADR 0010](../adr/0010-actualizacion-en-vivo.md)).
 
-### Interfaz privada
+### Áreas con sesión
 
-- Carpeta objetivo: `frontend-privado/` (aún no existe).
-- Stack objetivo: Vite + JavaScript, servida por Nginx en la VPS, **mismo origen** que la API.
-- Las rutas privadas no responden CORS: interfaz y API comparten host.
+- Carpetas: `frontend/src/comerciante/`, `frontend/src/entregador/` y `frontend/src/entidad/`, con la base común en `frontend/src/comun/`. Cada área se registra con su `area.js`.
+- Se publican en el mismo sitio de Pages que el observatorio y llaman a la API por la dirección absoluta de `VITE_API_BASE_URL`, con `credentials: "include"`.
+- La API responde CORS con credenciales solo a los orígenes de `cors.allowedOrigins`; las rutas públicas se piden sin credenciales. En production la interfaz y la API son del mismo sitio (`arkoiot.com`); en staging no, y la cookie de sesión queda por resolver ([ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md)).
 - El formulario de registro sin JavaScript lo genera la API en el servidor.
 
 ## Backend
@@ -86,7 +86,7 @@ Endpoints actuales de demostración: `/api/health` y `/api/hello`. El resto de m
 - `appsettings.json` se genera en el CD desde `src/appsettings.example.json` + variables/secrets del GitHub Environment.
 - La API relee el archivo si cambia su `mtime`; las claves obligatorias se validan al arrancar.
 - Secrets: solo llaves y credenciales (por ejemplo `DATABASE_URL`) van como **secret**; lo demás va como variable.
-- CORS: lo aplica `src/app/cors.py`; el observatorio solo puede leer los orígenes configurados en `cors.allowedOrigins`.
+- CORS: lo aplica `src/app/cors.py`; la interfaz (observatorio y áreas con sesión) solo puede leer desde los orígenes configurados en `cors.allowedOrigins`, y con credenciales.
 
 ### Desarrollo local
 
@@ -193,8 +193,7 @@ map $http_origin $transparencia_api_upstream {
 
 ```mermaid
 flowchart LR
-  UI["Observatorio público<br/>Vite · Cloudflare Pages"]
-  PRIV["Interfaz privada (objetivo)<br/>Vite en la VPS"]
+  UI["Interfaz: observatorio y áreas con sesión<br/>Vite · Cloudflare Pages"]
   CF["Cloudflare<br/>DNS · TLS · Tunnel"]
   NGX["Nginx :8000<br/>Origin map"]
   PROD["FastAPI production<br/>127.0.0.1:3001"]
@@ -202,7 +201,6 @@ flowchart LR
   DB[("PostgreSQL + PostGIS<br/>objetivo, sin puerto público")]
 
   UI -->|"HTTPS api.arkoiot.com"| CF
-  PRIV -->|"HTTPS"| CF
   CF -->|"túnel"| NGX
   NGX -->|"Origin staging"| STG
   NGX -->|"resto / sin Origin"| PROD
@@ -214,7 +212,7 @@ flowchart LR
 
 | Pendiente | Documento |
 |---|---|
-| Interfaz privada `frontend-privado/` y su build en el CI de la API | [despliegue](./despliegue.md#estado-objetivo) |
+| Dominio propio de staging bajo `arkoiot.com` o una sesión que no dependa de cookies entre sitios | [ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) |
 | PostgreSQL + PostGIS en la VPS, migraciones y respaldos | [despliegue](./despliegue.md#postgresql) · [ADR 0002](../adr/0002-postgresql-con-permisos-en-la-base.md) |
 | Nginx en `443` con certificado de origen y Cloudflare Full (strict) | [despliegue](./despliegue.md#tls-de-origen-y-firewall) |
 | Firewall restringido a rangos de Cloudflare y cierre del 8000 | [despliegue](./despliegue.md#tls-de-origen-y-firewall) |

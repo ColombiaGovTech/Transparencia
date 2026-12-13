@@ -1,6 +1,6 @@
 # Vista general de la arquitectura
 
-Arquitectura vigente de TRAZA. Las decisiones de fondo están registradas en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md) a [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md), todos aceptados el 12 de diciembre de 2026 (índice en [adr/README.md](../adr/README.md)). Este documento y los ADR dicen lo mismo; si alguna vez difieren, se corrige el que se desvió.
+Arquitectura vigente de TRAZA. Las decisiones de fondo están registradas en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md) a [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md), todos aceptados el 12 de diciembre de 2026 (índice en [adr/README.md](../adr/README.md)). Este documento y los ADR dicen lo mismo; si alguna vez difieren, se corrige el que se desvió.
 
 Lo que existe hoy en `main` (commit 0273438) es una API FastAPI de demostración con `/api/health` y `/api/hello`, un sitio de demostración en Vite desplegado en Cloudflare Pages y los pipelines de ambos. No hay base de datos, módulos de dominio, interfaz privada ni proceso trabajador; todo eso es la arquitectura que se describe aquí y se construye por issues. El detalle de lo que existe y de lo que cambia está en [despliegue](./despliegue.md).
 
@@ -10,8 +10,8 @@ TRAZA es una sola plataforma con cuatro áreas de trabajo: un monolito modular, 
 
 | División | Criterio | Resultado |
 |---|---|---|
-| Por sensibilidad del dato (despliegue) | Lo público no maneja datos personales; lo privado sí | Dos piezas desplegables: observatorio público y plataforma privada |
-| Por dominio (código) | Cada flujo de TRAZA toca un conjunto de responsabilidades | Ocho módulos dentro de la plataforma privada |
+| Por sensibilidad del dato (despliegue) | Lo público no maneja datos personales; lo privado sí | Dos piezas desplegables: la interfaz en Pages, con el observatorio público y las áreas con sesión, y la API privada en la VPS |
+| Por dominio (código) | Cada flujo de TRAZA toca un conjunto de responsabilidades | Ocho módulos dentro de la API |
 
 ## Diagrama de despliegue
 
@@ -21,12 +21,11 @@ flowchart LR
   USR["Comerciante, entidad y entregador"]
   META["WhatsApp Cloud API de Meta"]
   subgraph CF["Cloudflare"]
-    PAG["Pages: observatorio público estático"]
+    PAG["Pages: interfaz estática, observatorio y áreas con sesión"]
     PRX["Proxy y DNS, caché del corte público, TLS en modo Full strict"]
   end
   subgraph VPS["VPS arm64 con systemd"]
     NGX["Nginx en el puerto 443 con certificado de origen"]
-    UIP["Interfaz privada Vite, archivos estáticos"]
     API["API FastAPI, monolito modular"]
     WRK["Proceso trabajador, mismo código"]
     DB[("PostgreSQL con PostGIS, sin puerto público")]
@@ -38,10 +37,10 @@ flowchart LR
   BKP["Respaldos fuera de la VPS"]
   CIU --> PAG
   CIU -->|"GET de agregados, sin sesión"| PRX
-  USR -->|"HTTPS en un solo dominio"| PRX
+  USR --> PAG
+  USR -->|"HTTPS con CORS y credenciales"| PRX
   META -.->|"webhook con idempotencia"| PRX
   PRX --> NGX
-  NGX --> UIP
   NGX -->|"/api"| API
   API --> DB
   WRK --> DB
@@ -56,15 +55,15 @@ La línea punteada del webhook indica que el adaptador de WhatsApp se conecta cu
 
 | Pieza | Dónde | Qué maneja | Por qué ahí |
 |---|---|---|---|
-| Observatorio público | Cloudflare Pages (`ci-frontend` y `cd-frontend`) | Solo cifras agregadas por zona, sin sesión | La regla 4 se cumple por construcción: este sitio estático nunca recibe un dato personal |
-| Interfaz privada | VPS, servida por Nginx en el mismo dominio que la API | Sesiones de comerciante, entidad y entregador | Mismo origen: cookies propias y ningún CORS con credenciales |
+| Observatorio público | Cloudflare Pages (`ci-frontend` y `cd-frontend`) | Solo cifras agregadas por zona, sin sesión ni credenciales | La regla 4 se cumple por construcción: el observatorio solo lee cortes agregados y el paquete estático no lleva datos personales |
+| Áreas con sesión (comerciante, entidad y entregador) | Cloudflare Pages, en la misma aplicación que el observatorio ([ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md)) | Sesiones de comerciante, entidad y entregador, con los datos que la API entrega según el rol | Una sola interfaz y un solo pipeline; el dato personal llega por la API, que exige sesión y lo filtra por fila |
 | Formulario de registro sin JavaScript | VPS, servido por la API | Registro del comerciante desde celulares de gama baja | HTML generado en el servidor: carga con poca memoria y poca conectividad y no depende de un paquete de JavaScript |
 | API | VPS, una unidad de systemd por entorno | Toda la lógica de dominio, en ocho módulos | Una sola API con módulos internos |
 | Proceso trabajador | VPS, segunda unidad de systemd por entorno, con el mismo código | Importaciones grandes por partes, recálculo masivo del puntaje, regeneración periódica de agregados | Una importación larga no cabe en una petición HTTP |
 | PostgreSQL con PostGIS | VPS, sin puerto público | Datos, permisos por fila, auditoría, agregados y cola de trabajos | Las reglas 4, 5 y 6 se hacen cumplir en la base |
 | Proveedores externos | Fuera de la VPS | Voz a texto, modelo de lenguaje para la extracción y canal de WhatsApp | Cada uno detrás de una interfaz por capacidad; las capacidades de IA quedan apagadas si falta su llave |
 
-Las rutas públicas de agregados responden desde la API con CORS sin credenciales y solo a los orígenes de Pages que figuran en la configuración, sin `Set-Cookie` y con una regla de caché de Cloudflare que guarda el corte durante el intervalo (ADR [0010](../adr/0010-actualizacion-en-vivo.md)). Las rutas privadas no responden CORS: la interfaz y la API comparten origen.
+Las rutas públicas de agregados responden desde la API con CORS sin credenciales y solo a los orígenes de Pages que figuran en la configuración, sin `Set-Cookie` y con una regla de caché de Cloudflare que guarda el corte durante el intervalo (ADR [0010](../adr/0010-actualizacion-en-vivo.md)). Las rutas privadas responden CORS con credenciales solo a los orígenes permitidos: la interfaz y la API están en orígenes distintos (ADR [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md)).
 
 Los entornos se despliegan así: staging, solo en cada merge a `main`; production, a mano y con aprobación del Environment ([despliegue](./despliegue.md)).
 
@@ -155,7 +154,7 @@ Auditoría y permisos tocan todos los flujos, por eso se construyen primero.
 | Voz a texto | Azure AI Speech, transcripción rápida, región East US 2 | Servicio gestionado | [0005](../adr/0005-transcripcion-de-audio.md) |
 | Mapas | Leaflet | BSD-2-Clause | [0009](../adr/0009-mapas-y-graficas.md) |
 | Gráficas | Chartist, solo barras y líneas | MIT o WTFPL | [0009](../adr/0009-mapas-y-graficas.md) |
-| Interfaz privada y observatorio | Vite | MIT | [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md) |
+| Interfaz (observatorio y áreas con sesión) | Vite | MIT | [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) |
 | Tiempo real | Server-Sent Events de FastAPI y LISTEN/NOTIFY de PostgreSQL | No aplica | [0010](../adr/0010-actualizacion-en-vivo.md) |
 
 Las licencias salen de los metadatos de PyPI y npm consultados el 12 de diciembre de 2026. psycopg es LGPL: se usa como dependencia sin modificarla. `main` ya fija `fastapi` 0.168.0 y `uvicorn` 0.56.0 en `src/requirements.txt`; las demás versiones se fijan en el primer issue de la API y de la interfaz que las use, después de verificarlas. En sus versiones vigentes, FastAPI y rapidfuzz exigen Python 3.11 o superior; psycopg, Pydantic y DELM, 3.10; openpyxl, 3.8. El mínimo del proyecto es 3.11.
@@ -194,7 +193,7 @@ El mapa usa Leaflet 1.9.4, tanto en el observatorio público como en la interfaz
 - Las zonas son celdas hexagonales que genera la base con PostGIS y guarda en una tabla de zonas, cada una con un identificador estable. La malla cubre toda el área de la ciudad que atiende TRAZA, haya o no registros: si solo tuviera celdas con registros, la existencia de una celda diría dónde hay negocios. PostGIS asigna cada negocio a su zona al registrarlo o importarlo; la ubicación exacta no sale de la base.
 - La geometría es un GeoJSON por ciudad, con el identificador de zona como única propiedad y coordenadas en WGS84 de 6 decimales. Un script exporta la malla de la base y el archivo se versiona en `frontend/`; Vite le pone el hash del contenido en el nombre y Cloudflare Pages lo sirve con `Cache-Control: public, max-age=31536000, immutable`, fijado en `frontend/public/_headers`. No lleva cifras, y una prueba comprueba que sus identificadores son los de la tabla de zonas.
 - Las cifras son un JSON aparte, el corte vigente que sirve la API, y el navegador las une a la geometría por el identificador de zona.
-- Hay una capa pública (afectación, necesidad y cobertura) en el observatorio y una capa privada de operación logística (entregadores, rutas y entregas) que solo existe en la interfaz privada, con sesión y permisos por fila; el paquete público no incluye su código.
+- Hay una capa pública (afectación, necesidad y cobertura) en el observatorio y una capa privada de operación logística (entregadores, rutas y entregas) que solo existe en las áreas con sesión, con permisos por fila; el ADR [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) deja pendiente cargar ese código por separado para que el observatorio no lo incluya.
 - Las gráficas usan Chartist, con solo barras y líneas, y todas pasan por un solo módulo de la interfaz para que cambiar de librería cueste un archivo.
 - Debajo de cada mapa hay una tabla por ciudad, con una fila por zona y las mismas cifras; las celdas suprimidas dicen "menos de 5". El color no es el único canal de información.
 - El tamaño de celda es un parámetro de la migración que genera la malla; celdas pequeñas dejan más zonas por debajo del umbral de anonimización (ADR [0008](../adr/0008-umbral-de-anonimizacion-en-agregados-publicos.md)).
@@ -234,12 +233,12 @@ Ninguno de estos casos es necesario para el MVP. Quedan escritos para que la dec
 
 ## Decisiones tomadas
 
-El documento de producto dejó once decisiones técnicas al equipo; el ADR [0003](../adr/0003-configuracion-y-secretos.md) agrega la de configuración y secretos y el ADR [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md) la del modelo de lenguaje. Todas están aceptadas desde el 12 de diciembre de 2026.
+El documento de producto dejó once decisiones técnicas al equipo; el ADR [0003](../adr/0003-configuracion-y-secretos.md) agrega la de configuración y secretos y el ADR [0011](../adr/0011-modelo-de-lenguaje-para-la-extraccion.md) la del modelo de lenguaje y el ADR [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) la de la interfaz única. Todas están aceptadas desde el 12 de diciembre de 2026.
 
 | Decisión | Qué se decidió | ADR |
 |---|---|---|
-| Arquitectura | Monolito modular de ocho módulos con proceso trabajador del mismo código; observatorio estático en Pages y plataforma privada en la VPS bajo un solo dominio | [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md) |
-| Frontend y web móvil | Observatorio estático en Pages; interfaz privada Vite servida por Nginx en el mismo dominio que la API; formulario de registro sin JavaScript servido por la API; el entregador usa la web móvil | [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md) |
+| Arquitectura | Monolito modular de ocho módulos con proceso trabajador del mismo código; interfaz única en Pages, con el observatorio y las áreas con sesión, y API en la VPS | [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) |
+| Frontend y web móvil | Interfaz Vite única en Pages, con el observatorio público y las áreas con sesión; formulario de registro sin JavaScript servido por la API; el entregador usa la web móvil | [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) |
 | Backend y datos | API en Python con FastAPI y Pydantic; psycopg 3 con SQL explícito; PostgreSQL con PostGIS, RLS forzado, migraciones SQL por módulo y nada se borra | [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md) |
 | Configuración y secretos | `appsettings.json` generado por el CD con permisos 600; toda llave como secret del Environment; validación al arrancar; IA apagada sin llave; gitleaks en el CI | [0003](../adr/0003-configuracion-y-secretos.md) |
 | Canal conversacional | Chat web propio en el MVP; adaptador de WhatsApp Cloud API por webhook con idempotencia cuando el número esté aprobado; el canal recibe el registro y, fuera de él, solo notifica | [0004](../adr/0004-canal-conversacional.md) |
