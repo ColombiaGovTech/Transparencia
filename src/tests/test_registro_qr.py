@@ -180,7 +180,7 @@ def test_la_ruta_del_qr_es_privada_y_sin_cache(api, personas):
     assert FORMA.fullmatch(r.json()["codigo"])
     assert api.get("/api/registro/mi-qr").status_code == 401
     ajeno = api.get("/api/registro/mi-qr", headers=cab(personas["entidad_a"]))
-    assert ajeno.status_code == 200 and ajeno.json() == {"beneficiario_id": None, "codigo": None, "estado": "sin_registro"}
+    assert ajeno.status_code == 200 and ajeno.json() == {"beneficiario_id": None, "codigo": None, "estado": "sin_registro", "svg": None}
 
 
 def test_revocar_por_la_ruta_exige_sesion_y_motivo(api, personas):
@@ -211,3 +211,24 @@ def test_sin_sesion_la_resolucion_se_limita_por_ip(api):
         assert api.post("/api/registro/qr/resolucion", json={"codigo": "A" * 26}).status_code == 401
     r = api.post("/api/registro/qr/resolucion", json={"codigo": "A" * 26})
     assert r.status_code == 429 and r.headers["retry-after"]
+
+
+def test_la_imagen_va_detras_de_una_interfaz_y_sin_generador_no_hay_imagen(api, personas):
+    from app.modulos.registro import imagen_qr
+
+    juan = cab(personas["comerciante_a"])
+    assert api.get("/api/registro/mi-qr", headers=juan).json()["svg"] is None  # sin dependencia aprobada
+    vistos: list[str] = []
+
+    def doble(codigo: str) -> str:
+        vistos.append(codigo)
+        return '<svg xmlns="http://www.w3.org/2000/svg" data-doble="1"></svg>'
+
+    imagen_qr.usar_generador(doble)
+    try:
+        r = api.get("/api/registro/mi-qr", headers=juan).json()
+        assert r["svg"].startswith("<svg") and vistos == [r["codigo"]]
+        imagen_qr.usar_generador(lambda c: "<script>no</script>")
+        assert api.get("/api/registro/mi-qr", headers=juan).json()["svg"] is None
+    finally:
+        imagen_qr.usar_generador(None)

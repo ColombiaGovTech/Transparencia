@@ -27,7 +27,7 @@ from ...nucleo.datos import esquema
 from ...nucleo.datos.protocolo import Sesion
 from ...nucleo.lectura import errores_http, router_de_lectura
 from ...nucleo.sesion import claims_actuales
-from . import contrato, html, motor, seguridad
+from . import contrato, html, imagen_qr, motor, seguridad
 
 router = router_de_lectura("registro", {"negocios": "negocio"})
 
@@ -384,9 +384,11 @@ def mi_qr(claims: Claims = Depends(claims_actuales)) -> dict[str, Any]:
     Como toda lectura, a otro rol no le corresponde nada: `estado` "sin_registro" y ningún código (CA-8).
     """
     if claims.rol != ROL_COMERCIANTE:
-        return {"beneficiario_id": None, "codigo": None, "estado": "sin_registro"}
+        return {"beneficiario_id": None, "codigo": None, "estado": "sin_registro", "svg": None}
     with errores_http(), datos.sesion(claims) as s:
-        return contrato.qr_del_comerciante(s)
+        respuesta = contrato.qr_del_comerciante(s)
+    respuesta["svg"] = None if respuesta["codigo"] is None else imagen_qr.svg_del_codigo(respuesta["codigo"])
+    return respuesta
 
 
 class RevocacionQrEntrada(BaseModel):
