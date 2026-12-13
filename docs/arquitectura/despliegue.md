@@ -149,14 +149,24 @@ Las llaves versionadas conservan las versiones anteriores que hagan falta para l
 
 ## PostgreSQL
 
-No existe hoy: `appsettings.example.json` trae la clave `database.url`, pero el repositorio no tiene base de datos ni migraciones. El estado objetivo (ADR [0002](../adr/0002-postgresql-con-permisos-en-la-base.md)):
+Instalado en la VPS el 13 de diciembre de 2026 (UTC), antes de cargar cualquier dato:
 
-- PostgreSQL con la extensión PostGIS, instalado en la VPS con los paquetes de su sistema operativo. Escucha solo en la interfaz local y su puerto está cerrado en el firewall.
-- La versión mayor debe seguir con soporte durante todo el piloto. Según postgresql.org el 12 de diciembre de 2026 están soportadas las versiones 15 a 19, y la 15 termina su soporte el 11 de noviembre de 2027. La versión se fija en el primer issue de la base, después de verificar que PostGIS la soporta y que el paquete existe para la arquitectura y el sistema de la VPS.
-- Una base por entorno, con credenciales distintas.
-- Cinco roles por entorno, que crea un script de aprovisionamiento versionado y no las migraciones: el rol administrador de migraciones, que es dueño de los objetos; el rol de conexión de la aplicación, con login, sin superusuario y sin BYPASSRLS; el rol de aplicación, sin login, que la conexión asume en cada transacción; el rol de las rutas públicas, que solo lee el corte publicado; y el dueño sin login de las funciones SECURITY DEFINER.
-- `log_statement` en `none`, y `log_parameter_max_length` y `log_parameter_max_length_on_error` en 0, para que ningún parámetro con datos personales llegue a los registros.
-- Un clúster con una base por entorno comparte la memoria de la VPS con la API, el trabajador y Nginx; la memoria disponible se mide antes de instalar.
+| Dato | Valor |
+|---|---|
+| PostgreSQL | 18.7 (`18.7-1.pgdg26.04+5`), clúster `18/main` en `127.0.0.1:5432` |
+| PostGIS | 3.7.0 |
+| Memoria medida antes de instalar | 3.796 MB totales, 3.155 MB disponibles |
+| Disco libre medido antes de instalar | 34 GB |
+| Bases | `traza_staging` y `traza_production` |
+| Registros | `log_statement=none`, `log_parameter_max_length=0`, `log_parameter_max_length_on_error=0` |
+| Migraciones aplicadas | 7 por base: 3 del núcleo y 4 de módulos (`identidad`, `registro`, `ingesta`, `entregas`) |
+
+Los cinco roles se crean con `deploy/postgres/roles.sql`, no con las migraciones: `traza_admin` (administrador de migraciones, dueño de los objetos), `traza_conexion` (login de la aplicación), `traza_aplicacion` y `traza_publico` (sin login) y `traza_funciones` (dueño de funciones `SECURITY DEFINER`). Ninguno es superusuario y solo los dos primeros tienen login. `deploy/postgres/provision.sh` crea las bases, extensiones, permisos y contraseñas; `deploy/postgres/instalar.sh` instala y configura el clúster.
+
+Como PostgreSQL separa roles por clúster y no por base, ambos entornos comparten los mismos nombres de rol y la misma contraseña de rol; la separación efectiva es por base y por URL de conexión. La separación estricta de credenciales por entorno queda pendiente.
+
+El respaldo previo a cada migración lo hace `deploy/postgres/migrar-remoto.sh` (`pg_dump -Fc` + `pg_restore --list`). El respaldo diario cifrado fuera de la VPS y la restauración de prueba siguen siendo pasos manuales; no se han ejecutado todavía. La carga de datos no forma parte de este issue: se hará desde CSV en otro issue.
+
 
 ## Migraciones
 

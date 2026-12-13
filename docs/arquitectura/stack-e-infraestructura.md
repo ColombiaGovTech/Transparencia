@@ -1,6 +1,6 @@
 # Stack e infraestructura
 
-Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `21e26a9`, 12 de diciembre de 2026). El detalle de arquitectura está en [vista-general](./vista-general.md), el estado y los cambios de despliegue en [despliegue](./despliegue.md) y las decisiones en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md), [0003](../adr/0003-configuracion-y-secretos.md) y [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md).
+Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `c8b98d2`, 13 de diciembre de 2026). El detalle de arquitectura está en [vista-general](./vista-general.md), el estado y los cambios de despliegue en [despliegue](./despliegue.md) y las decisiones en los ADR [0001](../adr/0001-topologia-y-lenguaje-de-la-api.md), [0002](../adr/0002-postgresql-con-permisos-en-la-base.md), [0003](../adr/0003-configuracion-y-secretos.md) y [0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md).
 
 > Este documento separa **lo que existe hoy** de **el estado objetivo**. Lo que falta se marca como pendiente y enlaza al documento que lo decide.
 
@@ -11,7 +11,7 @@ Referencia rápida del stack y la infraestructura de TRAZA en `main` (commit `21
 | Interfaz (UI): observatorio público y áreas de comerciante, entregador y entidad | Vite, JavaScript vanilla, CSS, HTML estático | Cloudflare Pages |
 | Formulario de registro sin JavaScript | HTML generado por la API | VPS, servido por la API (pendiente) |
 | API | Python + FastAPI + Uvicorn, monolito modular de ocho módulos | VPS, systemd, `127.0.0.1` |
-| Datos | JSON ficticios (hoy) o PostgreSQL + PostGIS con RLS (objetivo) | Repositorio / VPS |
+| Datos | JSON ficticios (hoy) o PostgreSQL + PostGIS con RLS (instalado en la VPS; carga de datos pendiente) | Repositorio / VPS |
 | Entrada y TLS | Cloudflare (DNS, proxy, TLS y túnel) | Cloudflare |
 | Proxy y despliegue | Nginx + systemd + venv por entorno | VPS Hetzner |
 | CI/CD | GitHub Actions, artefactos, GitHub Environments y merge queue | GitHub |
@@ -168,8 +168,9 @@ map $http_origin $transparencia_api_upstream {
 
 ### PostgreSQL
 
-- **Hoy:** soporte en código, migraciones y pruebas; el clúster de PostgreSQL no está instalado en la VPS (`postgresql` inactivo).
-- **Local:** `docker compose` con `imresamu/postgis:17-3.6.1-bookworm` en `127.0.0.1:54340`.
+- **Hoy:** PostgreSQL 18.7 + PostGIS 3.7 en la VPS, escuchando en `127.0.0.1:5432`; bases `traza_staging` y `traza_production`; cinco roles; 7 migraciones aplicadas por base. Los datos cargados siguen siendo los JSON simulados: la carga CSV es otro issue.
+- **Respaldos:** `cd-db.yml` hace un `pg_dump` local y lo verifica antes de migrar. El respaldo diario cifrado fuera de la VPS y la restauración de prueba siguen pendientes.
+- **Scripts:** instalación, roles y aprovisionamiento en [`deploy/postgres/`](../../deploy/postgres/README.md).
 - **Objetivo:** PostgreSQL + PostGIS en la VPS, sin puerto público, una base por entorno, RLS forzado, roles separados y migraciones solo hacia adelante ([ADR 0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
 
 ### GitHub Actions
@@ -198,7 +199,7 @@ flowchart LR
   NGX["Nginx :8000<br/>Origin map"]
   PROD["FastAPI production<br/>127.0.0.1:3001"]
   STG["FastAPI staging<br/>127.0.0.1:5001"]
-  DB[("PostgreSQL + PostGIS<br/>objetivo, sin puerto público")]
+  DB[("PostgreSQL 18 + PostGIS 3.7<br/>VPS, sin puerto público")]
 
   UI -->|"HTTPS api.arkoiot.com"| CF
   CF -->|"túnel"| NGX
@@ -213,7 +214,7 @@ flowchart LR
 | Pendiente | Documento |
 |---|---|
 | Dominio propio de staging bajo `arkoiot.com` o una sesión que no dependa de cookies entre sitios | [ADR 0012](../adr/0012-interfaz-unica-en-cloudflare-pages.md) |
-| PostgreSQL + PostGIS en la VPS, migraciones y respaldos | [despliegue](./despliegue.md#postgresql) · [ADR 0002](../adr/0002-postgresql-con-permisos-en-la-base.md) |
+| Respaldo diario cifrado, restauración de prueba y separación estricta de credenciales por entorno | [despliegue](./despliegue.md#postgresql) · [deploy/postgres](../../deploy/postgres/README.md) |
 | Nginx en `443` con certificado de origen y Cloudflare Full (strict) | [despliegue](./despliegue.md#tls-de-origen-y-firewall) |
 | Firewall restringido a rangos de Cloudflare y cierre del 8000 | [despliegue](./despliegue.md#tls-de-origen-y-firewall) |
 | Proceso trabajador en una segunda unidad systemd | [vista-general](./vista-general.md) |
