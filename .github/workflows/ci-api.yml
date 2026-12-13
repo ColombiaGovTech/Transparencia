@@ -17,7 +17,7 @@ env:
 jobs:
   tests:
     name: Tests (Python 3.14)
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     services:
       db:
         image: postgis/postgis:18-3.7
@@ -100,8 +100,7 @@ jobs:
 
   lint:
     name: Lint
-    runs-on:
-      group: Default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -116,8 +115,7 @@ jobs:
 
   types:
     name: Types
-    runs-on:
-      group: Default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -132,8 +130,7 @@ jobs:
 
   audit:
     name: Dependencias
-    runs-on:
-      group: Default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -146,8 +143,7 @@ jobs:
 
   gitleaks:
     name: Secretos
-    runs-on:
-      group: Default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
@@ -170,8 +166,7 @@ jobs:
   package:
     name: Package API
     needs: [tests, lint, types, audit, gitleaks]
-    runs-on:
-      group: Default
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -198,8 +193,7 @@ jobs:
     name: API CI OK
     needs: [tests, lint, types, audit, gitleaks, package]
     if: always()
-    runs-on:
-      group: Default
+    runs-on: ubuntu-latest
     steps:
       - name: Comprobar resultados
         run: |
