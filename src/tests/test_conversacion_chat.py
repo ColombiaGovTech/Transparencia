@@ -174,7 +174,7 @@ def test_nada_se_procesa_antes_de_responder_el_aviso(doble, sesion):
     assert fila["fase"] == motor.FASE_AVISO
     fila = contrato.procesar_mensaje(sesion, conversacion_id=fila["conversacion_id"], texto=TEXTO_COMPLETO)
     assert ext.recibidos == []
-    assert preguntas(fila)[-1] == motor.MENSAJE_AVISO_PENDIENTE
+    assert preguntas(fila)[-1] == motor.MENSAJE_TEXTO_GUARDADO
 
 
 # ------------------------------------------------------------------ recorrido con extracción

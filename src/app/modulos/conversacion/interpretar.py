@@ -14,10 +14,19 @@ from typing import Any
 
 # Palabras con que una persona nombra cada afectación del catálogo del registro web.
 SINONIMOS_AFECTACION: Mapping[str, tuple[str, ...]] = {
-    "local_destruido": ("destrui", "destrozad", "se cayo", "colaps", "derrumb", "inutiliz", "se vino abajo", "grieta"),
-    "inventario_perdido": ("inventario", "mercancia", "mercaderia", "productos", "surtido"),
-    "equipos_danados": ("equipo", "herramienta", "maquina", "nevera", "horno", "vitrina", "computador"),
-    "perdida_ingresos": ("ingreso", "ventas", "no he podido vender", "no puedo vender", "sin trabajar", "cerrado"),
+    "local_destruido": (
+        "destrui", "destrozad", "se cayo", "se me cayo", "colaps", "derrumb", "inutiliz", "se vino abajo",
+        "grieta", "inund", "humedad", "sin techo", "techo", "inutilizable",
+    ),
+    "inventario_perdido": ("inventario", "mercancia", "mercaderia", "productos", "surtido", "se perdio todo"),
+    "equipos_danados": (
+        "equipo", "herramienta", "maquina", "nevera", "horno", "vitrina", "computador",
+        "sin luz", "sin energia", "se dano",
+    ),
+    "perdida_ingresos": (
+        "ingreso", "ventas", "no he podido vender", "no puedo vender", "sin trabajar", "cerrado",
+        "no vendo", "perdi el trabajo",
+    ),
 }
 SINONIMOS_DOCUMENTO: Mapping[str, tuple[str, ...]] = {
     "CC": ("cc", "c c", "cedula", "cedula de ciudadania"),
@@ -151,6 +160,15 @@ def documento(texto: str, tipos: Sequence[Mapping[str, str]]) -> tuple[str | Non
 def texto_libre(texto: str, maximo: int = 150) -> str | None:
     limpio = re.sub(r"\s+", " ", (texto or "").strip())
     return limpio[:maximo] if limpio else None
+
+
+def por_numero(texto: str, opciones: Sequence[Mapping[str, str]]) -> Mapping[str, str] | None:
+    """La opción que la persona eligió con un número de la lista (1, 2, 3...)."""
+    limpio = (texto or "").strip().rstrip(".")
+    if not limpio.isdigit():
+        return None
+    indice = int(limpio) - 1
+    return opciones[indice] if 0 <= indice < len(opciones) else None
 
 
 def sugerencias_validas(sugeridas: Mapping[str, Any], catalogo: Mapping[str, Any], ciudad_actual: str | None) -> dict[str, Any]:
