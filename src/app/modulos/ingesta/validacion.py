@@ -63,10 +63,14 @@ def validar_certeza(certeza_fuente: float | None) -> float:
 
 # Checks row issues, identical duplicates, and per-row confidence.
 def validar_filas(
-    filas: list[FilaNormalizada], certeza_fuente: float | None, filas_con_formula_sin_valor: frozenset[int] = frozenset()
+    filas: list[FilaNormalizada],
+    certeza_fuente: float | None,
+    filas_con_formula_sin_valor: frozenset[int] = frozenset(),
+    vistas: dict[str, int] | None = None,
 ) -> InformeDeCalidad:
     certeza_base = validar_certeza(certeza_fuente)
-    vistas: dict[str, int] = {}
+    # 0. The worker passes the same dict to every part, so a duplicate across parts is still caught.
+    vistas = {} if vistas is None else vistas
     validadas = []
     for posicion, fila in enumerate(filas):
         motivos = list(fila.problemas)
