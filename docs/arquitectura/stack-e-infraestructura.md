@@ -168,7 +168,7 @@ map $http_origin $transparencia_api_upstream {
 
 ### PostgreSQL
 
-- **Hoy:** PostgreSQL 18.7 + PostGIS 3.7 en la VPS, escuchando en `127.0.0.1:5432`; bases `traza_staging` y `traza_production`; roles compartidos sin login más roles con login por entorno; 14 migraciones aplicadas por base. Los datos cargados siguen siendo los JSON simulados: la carga CSV es otro issue.
+- **Hoy:** PostgreSQL 18.7 + PostGIS 3.7 en la VPS, escuchando en `127.0.0.1:5432`; bases `traza_staging` y `traza_production`; roles compartidos sin login más roles con login por entorno; 15 migraciones aplicadas por base. Los datos cargados siguen siendo los JSON simulados: la carga CSV es otro issue.
 - **Respaldos:** `cd-db.yml` hace un `pg_dump` con el rol de respaldo, verifica con `pg_restore --list`, restaura en una base temporal, cifra con `age` y publica el respaldo fuera de la VPS. La tarea diaria programada sigue pendiente.
 - **Scripts:** instalación, roles y aprovisionamiento en [`deploy/postgres/`](../../deploy/postgres/README.md).
 - **Objetivo:** PostgreSQL + PostGIS en la VPS, sin puerto público, una base por entorno, RLS forzado, roles separados y migraciones solo hacia adelante ([ADR 0002](../adr/0002-postgresql-con-permisos-en-la-base.md)).
