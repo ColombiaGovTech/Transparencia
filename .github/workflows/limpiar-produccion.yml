@@ -133,14 +133,15 @@ jobs:
                           f'UPDATE traza."{tabla}" SET "{columna}" = btrim('
                           f'  regexp_replace(regexp_replace("{columna}", \'\\s*\\(FICTICIO\\)\', \'\', \'gi\'),'
                           f'  \'Fictici[ao]\\s*\', \'\', \'gi\'))'
-                          f' WHERE "{columna}" ILIKE \'%FICTICIO%\''
+                          f' WHERE "{columna}" ILIKE \'%FICTICIO%\' AND anulado_en IS NULL'
                       )
                   conn.execute(
                       "UPDATE traza.organizacion SET nombre = 'Alcaldía de Cali'"
-                      " WHERE tipo = 'alcaldia' AND nombre ILIKE '%Cali%'"
+                      " WHERE tipo = 'alcaldia' AND nombre ILIKE '%Cali%' AND anulado_en IS NULL"
                   )
                   organizacion = conn.execute(
                       "SELECT id FROM traza.organizacion WHERE tipo = 'alcaldia' AND nombre = 'Alcaldía de Cali'"
+                      " AND anulado_en IS NULL"
                   ).fetchone()
                   if organizacion is None:
                       raise SystemExit("No quedó la organización Alcaldía de Cali.")
