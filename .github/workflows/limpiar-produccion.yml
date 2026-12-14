@@ -93,13 +93,23 @@ jobs:
                   for nombre in todas:
                       aplicar(conn, nombre, True)
 
-          # 2) Base limpia.
-          with psycopg.connect(url) as conn:
+          # 2) Base limpia. El trigger anti-borrado se desactiva solo mientras dura el TRUNCATE.
+          with psycopg.connect(url, autocommit=True) as conn:
               for nombre in todas:
-                  if nombre == "migracion_aplicada":
-                      continue
-                  conn.execute(f'TRUNCATE TABLE traza."{nombre}" RESTART IDENTITY CASCADE')
-              conn.commit()
+                  if nombre != "migracion_aplicada":
+                      conn.execute(f'ALTER TABLE traza."{nombre}" DISABLE TRIGGER USER')
+          try:
+              with psycopg.connect(url) as conn:
+                  for nombre in todas:
+                      if nombre == "migracion_aplicada":
+                          continue
+                      conn.execute(f'TRUNCATE TABLE traza."{nombre}" RESTART IDENTITY CASCADE')
+                  conn.commit()
+          finally:
+              with psycopg.connect(url, autocommit=True) as conn:
+                  for nombre in todas:
+                      if nombre != "migracion_aplicada":
+                          conn.execute(f'ALTER TABLE traza."{nombre}" ENABLE TRIGGER USER')
           print(f"tablas vaciadas: {len(todas) - 1}")
 
           # 3) Semilla: datos completos para que el portal se vea operativo.
