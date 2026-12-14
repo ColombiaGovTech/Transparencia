@@ -60,11 +60,11 @@ jobs:
 
           def tablas(conn):
               return [
-                  (r[0], r[1])
+                  r[0]
                   for r in conn.execute(
-                      "SELECT c.relname, c.relforcerowsecurity FROM pg_class c"
+                      "SELECT c.relname FROM pg_class c"
                       " JOIN pg_namespace n ON n.oid = c.relnamespace"
-                      " WHERE n.nspname = 'traza' AND c.relkind = 'r' AND c.relname <> 'migracion_aplicada'"
+                      " WHERE n.nspname = 'traza' AND c.relkind = 'r'"
                       " ORDER BY c.relname"
                   ).fetchall()
               ]
@@ -74,20 +74,33 @@ jobs:
                   f'ALTER TABLE traza."{nombre}" {"FORCE" if forzar else "NO FORCE"} ROW LEVEL SECURITY'
               )
 
-          # 1) Respaldo completo. FORCE RLS impide a pg_dump leer: se desactiva un momento.
+          # 0) Deja FORCE RLS como debe estar (un intento anterior lo dejó apagado al fallar).
           with psycopg.connect(url, autocommit=True) as conn:
-              original = tablas(conn)
-              for nombre, _ in original:
+              todas = tablas(conn)
+              for nombre in todas:
+                  aplicar(conn, nombre, True)
+          print(f"RLS forzado en {len(todas)} tablas")
+
+          # 1) Respaldo completo. FORCE RLS impide a pg_dump leer: se desactiva solo mientras dura.
+          with psycopg.connect(url, autocommit=True) as conn:
+              for nombre in todas:
                   aplicar(conn, nombre, False)
-          subprocess.run(["pg_dump", url, "-Fc", "-f", respaldo], check=True)
-          print(f"Respaldo: {respaldo}")
+          try:
+              subprocess.run(["pg_dump", url, "-Fc", "-f", respaldo], check=True)
+              print(f"Respaldo: {respaldo}")
+          finally:
+              with psycopg.connect(url, autocommit=True) as conn:
+                  for nombre in todas:
+                      aplicar(conn, nombre, True)
 
           # 2) Base limpia.
           with psycopg.connect(url) as conn:
-              for nombre, _ in original:
+              for nombre in todas:
+                  if nombre == "migracion_aplicada":
+                      continue
                   conn.execute(f'TRUNCATE TABLE traza."{nombre}" RESTART IDENTITY CASCADE')
               conn.commit()
-          print(f"tablas vaciadas: {len(original)}")
+          print(f"tablas vaciadas: {len(todas) - 1}")
 
           # 3) Semilla: datos completos para que el portal se vea operativo.
           codigo = semilla.main([])
@@ -148,11 +161,11 @@ jobs:
                   aplicar(conn, "cuenta_acceso", True)
           print(f"admin {email} en {usuario_id} (cuenta {'creada' if creada else 'ya existía'})")
 
-          # 5) Se restaura FORCE RLS como estaba.
+          # 5) Se confirma FORCE RLS en todas las tablas.
           with psycopg.connect(url, autocommit=True) as conn:
-              for nombre, forzado in original:
-                  aplicar(conn, nombre, forzado)
-          print("RLS restaurado")
+              for nombre in todas:
+                  aplicar(conn, nombre, True)
+          print("RLS forzado en todas las tablas")
           PY
           REMOTE
 
