@@ -113,6 +113,7 @@ jobs:
           print(f"tablas vaciadas: {len(todas) - 1}")
 
           # 3) Semilla: datos completos para que el portal se vea operativo.
+          os.environ["TRAZA_ADMIN_DATABASE_URL"] = url
           codigo = semilla.main([])
           if codigo != 0:
               raise SystemExit(f"La semilla falló con código {codigo}.")
